@@ -52,9 +52,43 @@ PART_LIMIT = 6 * 1024 * 1024   # Discord refuses anything much bigger
 MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
 
 
+def build_intents() -> discord.Intents:
+    """The intents this bot actually needs — and nothing else.
+
+    ``Intents.default()`` leaves **message_content** off, and a prefix bot with
+    that off never sees a command: Discord sends empty content and the command
+    silently does not exist. That is why it is turned on explicitly here. It has
+    to be enabled in the Developer Portal as well (Bot -> Message Content
+    Intent); if it is not, Discord refuses the connection and ``run.py`` explains
+    exactly that instead of dumping a traceback.
+
+    Nothing else is requested: no members, no presences, no reactions. The bot
+    reads messages in the channels it is allowed to read and answers them.
+    """
+    intents = discord.Intents.default()
+    intents.message_content = True      # required for prefix commands
+    intents.guild_reactions = False     # buttons, not reactions
+    intents.voice_states = False        # no voice support, by design
+    return intents
+
+
+def silence_voice_warnings() -> None:
+    """Stop discord.py from advertising a feature this bot does not have.
+
+    discord.py 2.7 warns at client construction that PyNaCl/davey are missing
+    and "voice will NOT be supported". CatLog has no voice code at all — no
+    ``connect``, no audio, no ``VoiceClient`` — so the warning is noise about a
+    feature that was never offered. The flags exist for exactly this; voice
+    channels still raise a clear RuntimeError if anything ever tries to use them.
+    """
+    discord.VoiceClient.warn_nacl = False
+    discord.VoiceClient.warn_dave = False
+
+
 class CatLogBot(commands.Bot):
     def __init__(self, cfg: Config) -> None:
-        super().__init__(command_prefix=".", intents=discord.Intents.default(),
+        silence_voice_warnings()
+        super().__init__(command_prefix=".", intents=build_intents(),
                          help_command=None, allowed_mentions=None)
         self.cfg = cfg
         self.sem = asyncio.Semaphore(cfg.concurrency)
@@ -64,6 +98,8 @@ class CatLogBot(commands.Bot):
 
     async def on_ready(self) -> None:
         LOG.info("logged in as %s (%s)", self.user, getattr(self.user, "id", "?"))
+        if not self.intents.message_content:
+            LOG.error("message_content intent is off: prefix commands will not work")
         await self.change_presence(activity=discord.Activity(
             type=discord.ActivityType.watching, name="obfuscated scripts · .help"))
 

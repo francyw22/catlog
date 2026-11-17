@@ -39,6 +39,16 @@ build step. To refresh them: `scripts/fetch_luau.sh` (official release) or
 `scripts/fetch_luau.sh some.zip`. If they live elsewhere, point `LUAU_BIN` at
 that directory; a missing binary is reported plainly instead of failing later.
 
+**Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
+A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing
+else — no members, no presences, no reactions, no voice. If it is off, Discord
+refuses the connection and `run.py` prints exactly that sentence instead of a
+traceback.
+
+**No voice.** There is no voice code in this project, so `PyNaCl`/`davey` are not
+needed and the "voice will NOT be supported" warning is switched off — it
+advertised a feature that was never offered.
+
 ```dotenv
 DISCORD_TOKEN=...                         # required
 SUPPORT_SERVER=https://discord.gg/2aDSEyhcq
@@ -57,7 +67,7 @@ DOCS_URL=
 | `catlog/redact.py` | strips every comment, keeps the banner, and refuses to deliver code that no longer compiles |
 | `bot/archive.py` | reads a `.zip` in memory (no extraction to disk) and hands its files back |
 | `bot/chunker.py` | splits an oversized result at a point that cannot be inside a string |
-| `bot/` | Discord front end: prefix commands only, no slash commands |
+| `bot/` | Discord front end: prefix commands only, no slash commands, no voice |
 
 ## Security (tested, not promised)
 
@@ -101,7 +111,7 @@ scripts/run_tests.sh
 
 | suite | what it proves |
 |---|---|
-| `tests/test_bot.py` — 23 checks | zips (entry point, traversal, bombs, corrupt archives), splitting, hostile filenames, reply-to-attachment, deployment sanity |
+| `tests/test_bot.py` — 30 checks | zips (entry point, traversal, bombs, corrupt archives), splitting, hostile filenames, reply-to-attachment, startup (intents, silence of the voice warning, missing binaries), deployment sanity |
 | `tests/test_flow.py` — 5 checks | `.l` and `.detect` run end to end with a fake context; the uploaded bytes are read back from the file object, which is how the closed-file bug was caught |
 | `tests/test_security.py` — 15 checks | the attack table below |
 

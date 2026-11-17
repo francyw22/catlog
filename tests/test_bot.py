@@ -163,6 +163,71 @@ class ReplyAttachment(unittest.TestCase):
         self.assertIsNone(_attachment_of(ctx))
 
 
+class Startup(unittest.TestCase):
+    """The two warnings in the user's log, turned into tests so they stay fixed."""
+
+    def test_message_content_intent_is_on(self) -> None:
+        from bot.main import build_intents
+        intents = build_intents()
+        self.assertTrue(intents.message_content,
+                        "a prefix bot without message_content sees no commands at all")
+        self.assertTrue(intents.guilds)
+
+    def test_no_privileged_intent_is_asked_for_by_accident(self) -> None:
+        from bot.main import build_intents
+        intents = build_intents()
+        for name in ("members", "presences", "guild_reactions", "voice_states"):
+            self.assertFalse(getattr(intents, name), f"{name} is not needed")
+        self.assertTrue(intents.dm_messages, "`.l` in a DM is useful and needs nothing extra")
+
+    def test_voice_warnings_are_disabled(self) -> None:
+        """discord.py 2.7 warns about PyNaCl/davey; this bot has no voice code."""
+        import discord
+        import logging
+        from bot.main import silence_voice_warnings, CatLogBot
+        from bot.config import Config
+
+        records: list[str] = []
+
+        class Collect(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                records.append(record.getMessage())
+
+        logger = logging.getLogger("discord.client")
+        handler = Collect()
+        logger.addHandler(handler)
+        try:
+            silence_voice_warnings()
+            CatLogBot(Config.from_env())          # this is what logs the warnings
+        finally:
+            logger.removeHandler(handler)
+        noisy = [r for r in records if "voice will NOT be supported" in r]
+        self.assertEqual(noisy, [], f"voice warnings still logged: {noisy}")
+        self.assertFalse(discord.VoiceClient.warn_nacl)
+        self.assertFalse(discord.VoiceClient.warn_dave)
+
+    def test_there_is_no_voice_code_to_support(self) -> None:
+        """The warning is only silenced because the feature is genuinely absent."""
+        for path in (ROOT / "bot").glob("*.py"):
+            text = path.read_text()
+            for word in ("VoiceClient(", "channel.connect(", ".play(", "voice_states=True"):
+                self.assertNotIn(word, text, f"{path.name} uses voice: {word}")
+
+    def test_startup_reports_missing_binaries(self) -> None:
+        import run
+        import binpath
+        saved = binpath.BIN
+        binpath.BIN = "/nonexistent-catlog-bin"
+        os.environ["LUAU_BIN"] = "/nonexistent-catlog-bin"
+        try:
+            missing = run.check_luau()
+        finally:
+            binpath.BIN = saved
+            os.environ.pop("LUAU_BIN", None)
+        self.assertEqual(len(missing), 2, missing)
+        self.assertTrue(any("luau" in m for m in missing))
+
+
 class Deployment(unittest.TestCase):
     def test_binaries_are_executable(self) -> None:
         """A committed-but-not-executable luau is the bug that bit us once."""
