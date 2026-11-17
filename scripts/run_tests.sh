@@ -13,6 +13,9 @@ echo
 echo "== end-to-end .l and .detect, no Discord needed"
 python3 tests/test_flow.py
 echo
+echo "== pasted code blocks"
+python3 tests/test_code.py
+echo
 echo "== links and the fetch guards"
 python3 tests/test_fetch.py
 echo

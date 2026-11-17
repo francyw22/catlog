@@ -5,9 +5,9 @@ and writes back everything the script actually did, as readable Luau. It ships
 with a Discord bot that does the same thing from a chat upload.
 
 ```
-.l          dump a script: attach it, reply `.l` to a message that has one,
-            or paste a link — a whole loadstring(game:HttpGet("https://…"))()
-            line is understood
+.l          dump a script: attach it, paste it in a ``` code block ``` (or
+            `inline`), reply `.l` to a message that has one, or paste a link —
+            a whole loadstring(game:HttpGet("https://…"))() line works
 .get        fetch the script behind a link and send it back untouched
 .detect     name the obfuscator, nothing is executed
 .help       what the bot does (two-page panel)
@@ -106,6 +106,19 @@ DOCS_URL=
 Run the bot as a **non-root user** in a container with no inbound ports and no
 other secrets in its environment. Nothing here replaces that.
 
+## Three ways to give it a script
+
+| you send | what happens |
+|---|---|
+| a `.lua`/`.luau`/`.txt` attachment | dumped |
+| ``` ```lua … ``` ``` in the message (or a single `inline` span) | dumped; the command word, the prose around it and the fence are not part of the script |
+| a link, or a whole `loadstring(game:HttpGet("…"))()` line | fetched, then dumped (`.get` sends it back untouched instead) |
+| `.l` as a **reply** to any of the above | same, without uploading twice |
+
+Precedence when a message has several: attachment, then pasted code, then link —
+the link is last because it is the only source that leaves the machine. A URL
+*inside* the pasted script is never mistaken for a link.
+
 ## Links
 
 `.l` and `.get` (and `.detect`) accept a URL in the message. Because the bot is
@@ -169,6 +182,19 @@ scripts/run_tests.sh
 The result is what the script did during one run, written back as Luau. Not
 every obfuscator can be followed to the end; when CatLog cannot finish, the file
 says so instead of pretending otherwise.
+
+## Three ways to give it a script
+
+| you send | what happens |
+|---|---|
+| a `.lua`/`.luau`/`.txt` attachment | dumped |
+| ``` ```lua … ``` ``` in the message (or a single `inline` span) | dumped; the command word, the prose around it and the fence are not part of the script |
+| a link, or a whole `loadstring(game:HttpGet("…"))()` line | fetched, then dumped (`.get` sends it back untouched instead) |
+| `.l` as a **reply** to any of the above | same, without uploading twice |
+
+Precedence when a message has several: attachment, then pasted code, then link —
+the link is last because it is the only source that leaves the machine. A URL
+*inside* the pasted script is never mistaken for a link.
 
 ## Links
 

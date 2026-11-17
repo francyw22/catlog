@@ -84,8 +84,8 @@ class HelpView(discord.ui.View):
                 "close to Roblox as possible, then writes back everything the script "
                 "actually did.",
                 fields=[
-                    (".l", "Dump a script. Attach it, reply `.l` to a message that has one, "
-                           "or paste a link — a whole "
+                    (".l", "Dump a script. Attach it, paste it in a code block, "
+                           "reply `.l` to a message that has one, or paste a link — a whole "
                            "`loadstring(game:HttpGet(\"https://…\"))()` line works too.", False),
                     (".get", "Fetch the script behind a link and send it back exactly as it "
                              "was served, without running anything.", False),

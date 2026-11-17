@@ -41,6 +41,7 @@ from catlog.redact import clean_output  # noqa: E402
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
 from .chunker import split_safe  # noqa: E402
+from .code import extract_code, has_code  # noqa: E402
 from .fetch import fetch, find_url  # noqa: E402
 from .config import Config
 from .detector import best as detect_obfuscator
@@ -143,14 +144,23 @@ def _attachment_of(ctx: commands.Context) -> discord.Attachment | None:
 
 
 async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
-    """(bytes, name, error) from an attachment, a replied message, or a link."""
+    """(bytes, name, error) from an attachment, pasted code, or a link.
+
+    In that order: an attachment is unambiguous, pasted code is what the person
+    clearly wants dumped, and a link is the one source that leaves the machine,
+    so it goes last. The URL is searched for in the text *outside* the code
+    block, so a script that itself contains a URL is never mistaken for a link.
+    """
     attachment = _attachment_of(ctx)
     if attachment is not None:
         data = await _download(attachment)
         if data is None:
             return None, attachment.filename, "I cannot read that file"
         return data, attachment.filename, ""
-    url = find_url(ctx.message.content)
+    pasted = extract_code(ctx.message.content, ".")
+    if pasted:
+        return pasted.encode("utf-8"), "pasted.lua", ""
+    url = find_url(_strip_code(ctx.message.content))
     if not url:
         return None, "", "nothing to work on"
     result = await fetch(url, max_bytes=MAX_ATTACHMENT_BYTES)
@@ -158,6 +168,11 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
         return None, url, result.error or "that link could not be fetched"
     name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
     return result.data, name, ""
+
+
+def _strip_code(content: str) -> str:
+    """The message without its code blocks, so a URL inside the script is not a link."""
+    return extract_code(content, ".") and content.split("```")[0] or content
 
 
 async def _download(attachment: discord.Attachment) -> bytes | None:
@@ -214,11 +229,12 @@ def register(b: CatLogBot) -> None:
     @b.command(name="l")
     async def dump(ctx: commands.Context) -> None:
         """Dump an obfuscated script in a fake environment that tries to be as Roblox as possible."""
-        if _attachment_of(ctx) is None and not find_url(ctx.message.content):
+        if (_attachment_of(ctx) is None and not find_url(ctx.message.content)
+                and not has_code(ctx.message.content)):
             await ctx.reply(embed=ui.embed(
-                "Attach a file or paste a link",
-                "Use `.l` with a script attached, as a reply to a message that has one, "
-                "or with a link in the message — including a whole "
+                "Attach a file, paste the code, or send a link",
+                "Use `.l` with the script attached, pasted inside a code block, as a "
+                "reply to a message that has one, or with a link — including a whole "
                 "`loadstring(game:HttpGet(...))()` line.",
                 fields=[("Links", ui.link_lines(b.links) or "—", False)]))
             return
@@ -316,7 +332,8 @@ def register(b: CatLogBot) -> None:
         if data is None:
             await ctx.reply(embed=ui.embed(
                 "Nothing to look at",
-                "Use `.detect` with a script attached, a reply to one, or a link: "
+                "Use `.detect` with a script attached, pasted in a code block, "
+                "a reply to one, or a link: "
                 + (problem or "nothing was found"), colour=ui.WARN))
             return
         text = data.decode("utf-8", "replace")
@@ -361,7 +378,7 @@ def register(b: CatLogBot) -> None:
     @b.command(name="get")
     async def get_cmd(ctx: commands.Context) -> None:
         """Fetch the script behind a link and send it back untouched."""
-        url = find_url(ctx.message.content)
+        url = find_url(_strip_code(ctx.message.content)) or find_url(ctx.message.content)
         if not url:
             await ctx.reply(embed=ui.embed(
                 "Paste a link",
