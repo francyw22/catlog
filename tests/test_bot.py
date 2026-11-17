@@ -1,0 +1,186 @@
+"""Functional tests for the bot's own logic: zips, splitting, names, replies.
+
+These do not need a Discord connection and do not run the engine (the security
+suite covers the engine side). Everything here is the part that turns an
+attachment into files, which is where a quiet bug costs a user their upload.
+
+    python tests/test_bot.py
+"""
+from __future__ import annotations
+
+import io
+import os
+import sys
+import unittest
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "catlog"))
+
+from bot.archive import PER_FILE, is_zip, read_zip          # noqa: E402
+from bot.chunker import split_safe                          # noqa: E402
+
+
+def make_zip(files: dict[str, str | bytes], *, method: int = zipfile.ZIP_DEFLATED) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", method) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+class ZipHandling(unittest.TestCase):
+    def test_plain_script_is_not_a_zip(self) -> None:
+        self.assertFalse(is_zip(b'print("hi")'))
+
+    def test_detects_zip(self) -> None:
+        self.assertTrue(is_zip(make_zip({"a.lua": "x"})))
+
+    def test_entry_point_is_chosen(self) -> None:
+        data = make_zip({"pkg/util.lua": "return 1",
+                         "pkg/init.lua": 'print("main")',
+                         "pkg/other.lua": "return 2"})
+        archive = read_zip(data)
+        self.assertEqual(archive.pick_main().name, "pkg/init.lua")
+        self.assertEqual(archive.entries[0].name, "pkg/init.lua", "main must be first")
+
+    def test_biggest_script_wins_without_an_entry_point(self) -> None:
+        data = make_zip({"a.lua": "x" * 10, "b.lua": "y" * 500, "c.lua": "z" * 20})
+        self.assertEqual(read_zip(data).pick_main().name, "b.lua")
+
+    def test_directories_are_ignored(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("pkg/", "")
+            z.writestr("pkg/a.lua", "return 1")
+        archive = read_zip(buf.getvalue())
+        self.assertEqual([e.name for e in archive.entries], ["pkg/a.lua"])
+
+    def test_extras_exclude_the_main_file(self) -> None:
+        data = make_zip({"init.lua": "print(1)", "lib.lua": "return 2", "huge.lua": "return 3"})
+        archive = read_zip(data)
+        main = archive.pick_main()
+        names = [n for n, _ in archive.extras(main)]
+        self.assertNotIn(main.name, names)
+        self.assertEqual(sorted(names), ["huge.lua", "lib.lua"])
+        self.assertTrue(all(isinstance(blob, bytes) for _, blob in archive.extras(main)))
+
+    def test_binary_and_markdown_are_skipped_not_guessed(self) -> None:
+        data = make_zip({"a.lua": "return 1", "pic.png": b"\x89PNG\r\n", "notes.md": "# hi"})
+        archive = read_zip(data)
+        self.assertEqual([e.name for e in archive.entries], ["a.lua"])
+        self.assertEqual(len(archive.skipped), 2)
+
+    def test_corrupt_zip_does_not_raise(self) -> None:
+        archive = read_zip(b"PK\x03\x04this is not really a zip")
+        self.assertFalse(archive)
+        self.assertTrue(archive.skipped)
+
+    def test_too_many_files_is_capped(self) -> None:
+        data = make_zip({f"f{i}.lua": "return 1" for i in range(120)})
+        archive = read_zip(data)
+        self.assertLessEqual(len(archive.entries), 40)
+        self.assertTrue(archive.skipped)
+
+    def test_oversize_member_refused_by_header(self) -> None:
+        big = "x" * (PER_FILE + 1)
+        archive = read_zip(make_zip({"big.lua": big}, method=zipfile.ZIP_STORED))
+        self.assertEqual(archive.entries, [])
+        self.assertTrue(any("big.lua" in s for s in archive.skipped))
+
+    def test_windows_separators_are_normalised_not_escaped(self) -> None:
+        data = make_zip({"pkg\\sub\\a.lua": "return 1"})
+        archive = read_zip(data)
+        self.assertEqual([e.name for e in archive.entries], ["pkg/sub/a.lua"])
+
+
+class Splitting(unittest.TestCase):
+    def test_small_source_is_one_part(self) -> None:
+        self.assertEqual(split_safe("print(1)\n", 1000), ["print(1)\n"])
+
+    def test_parts_rebuild_the_source(self) -> None:
+        src = "local t = {}\n" * 50_000
+        parts = split_safe(src, 100_000)
+        self.assertGreater(len(parts), 1)
+        self.assertEqual("".join(parts), src)
+        self.assertTrue(all(len(p) <= 200_000 for p in parts))
+
+    def test_never_cuts_inside_a_string(self) -> None:
+        src = 'local s = "' + "a" * 200_000 + '"\nprint(s)\n'
+        parts = split_safe(src, 50_000)
+        self.assertEqual("".join(parts), src)
+        for part in parts:                       # a cut would leave one unbalanced quote
+            self.assertEqual(part.count('"') % 2, 0, "a cut landed inside a string")
+
+    def test_never_cuts_inside_a_long_bracket(self) -> None:
+        src = "local s = [==[\n" + ("line\n" * 50_000) + "]==]\n"
+        self.assertEqual("".join(split_safe(src, 50_000)), src)
+
+
+class AttachmentNames(unittest.TestCase):
+    """The attachment name must never reach the filesystem."""
+
+    def test_hostile_names_become_input(self) -> None:
+        from bot.runner import _safe_name
+        for hostile in ("../../etc/passwd", "; rm -rf ~", "a b c.sh", "", ".env",
+                        "x" * 300 + ".lua", "script.LUA"):
+            name = _safe_name(hostile)
+            self.assertIn(name, {"input.lua", "input.LUA", "input.luau", "input.txt", "input.zip"},
+                          f"{hostile!r} -> {name!r}")
+            self.assertNotIn("/", name)
+            self.assertNotIn(" ", name)
+
+    def test_allowed_extensions_survive(self) -> None:
+        from bot.runner import _safe_name
+        self.assertEqual(_safe_name("my script.lua"), "input.lua")
+        self.assertEqual(_safe_name("weird.luau"), "input.luau")
+        self.assertEqual(_safe_name("pack.zip"), "input.zip")
+
+
+class ReplyAttachment(unittest.TestCase):
+    def test_falls_back_to_the_replied_message(self) -> None:
+        from bot.main import _attachment_of
+        attachment = object()
+        ctx = SimpleNamespace(message=SimpleNamespace(
+            attachments=[],
+            reference=SimpleNamespace(resolved=SimpleNamespace(attachments=[attachment]))))
+        self.assertIs(_attachment_of(ctx), attachment)
+
+    def test_own_attachment_wins(self) -> None:
+        from bot.main import _attachment_of
+        own = object()
+        ctx = SimpleNamespace(message=SimpleNamespace(
+            attachments=[own],
+            reference=SimpleNamespace(resolved=SimpleNamespace(attachments=[object()]))))
+        self.assertIs(_attachment_of(ctx), own)
+
+    def test_no_attachment_anywhere(self) -> None:
+        from bot.main import _attachment_of
+        ctx = SimpleNamespace(message=SimpleNamespace(attachments=[], reference=None))
+        self.assertIsNone(_attachment_of(ctx))
+
+
+class Deployment(unittest.TestCase):
+    def test_binaries_are_executable(self) -> None:
+        """A committed-but-not-executable luau is the bug that bit us once."""
+        for name in ("luau", "luau-compile"):
+            path = ROOT / "catlog" / "bin" / name
+            if not path.is_file():
+                self.skipTest(f"{name} not present (run scripts/fetch_luau.sh)")
+            self.assertTrue(os.access(path, os.X_OK), f"{path} is not executable")
+
+    def test_engine_reports_ready(self) -> None:
+        from bot.runner import engine_available
+        self.assertTrue(engine_available())
+
+    def test_gitignore_covers_the_binaries_and_env(self) -> None:
+        text = (ROOT / ".gitignore").read_text()
+        self.assertIn(".env", text)
+        self.assertIn("catlog/bin/luau", text)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
