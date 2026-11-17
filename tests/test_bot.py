@@ -176,10 +176,32 @@ class Deployment(unittest.TestCase):
         from bot.runner import engine_available
         self.assertTrue(engine_available())
 
-    def test_gitignore_covers_the_binaries_and_env(self) -> None:
+    def test_gitignore_covers_the_secrets(self) -> None:
         text = (ROOT / ".gitignore").read_text()
         self.assertIn(".env", text)
-        self.assertIn("catlog/bin/luau", text)
+        self.assertNotIn("catlog/bin/luau", text, "the binaries ship with the repo")
+
+    def test_no_env_file_is_committed(self) -> None:
+        self.assertFalse((ROOT / ".env").exists(), "an .env in the tree would leak the token")
+
+    def test_no_leaked_tokens_in_the_tree(self) -> None:
+        import re
+        pattern = re.compile(r"(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,})", re.I)
+        token_assign = re.compile(r"discord_token\s*=\s*['\"]?[A-Za-z0-9._-]{20,}", re.I)
+        for path in ROOT.rglob("*"):
+            if not path.is_file() or ".git/" in str(path) or path.suffix in {".pyc", ".luau"}:
+                continue
+            if path.name in {"luau", "luau-compile"}:
+                continue
+            try:
+                text = path.read_text(errors="ignore")
+            except OSError:
+                continue
+            if path.name in {"test_bot.py", ".env.example"}:   # patterns and a placeholder
+                text = "\n".join(line for line in text.splitlines()
+                                 if "pattern" not in line and "token_assign" not in line)
+            if pattern.search(text) or token_assign.search(text):
+                self.fail(f"a credential-looking string is in {path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

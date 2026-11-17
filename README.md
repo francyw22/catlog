@@ -29,16 +29,15 @@ Every delivered file carries **exactly one comment**, and it is this one:
 
 ```bash
 pip install -r requirements.txt          # discord.py + lupa
-scripts/fetch_luau.sh                    # luau + luau-compile  (~6 MB, not committed)
+# luau + luau-compile come with the repo, in catlog/bin/
 cp .env.example .env                     # then edit it
 python run.py
 ```
 
-`scripts/fetch_luau.sh` downloads the official Luau release into `catlog/bin/`
-and marks it executable; `scripts/fetch_luau.sh some.zip` uses a zip you already
-have. If the binaries live elsewhere, point `LUAU_BIN` at that directory. The
-binary is gitignored because it is 3 MB of compiled C++, not source — but it is
-**required**, and `python run.py` says so plainly if it is missing.
+The Luau binaries are committed in `catlog/bin/` so a fresh clone runs without a
+build step. To refresh them: `scripts/fetch_luau.sh` (official release) or
+`scripts/fetch_luau.sh some.zip`. If they live elsewhere, point `LUAU_BIN` at
+that directory; a missing binary is reported plainly instead of failing later.
 
 ```dotenv
 DISCORD_TOKEN=...                         # required

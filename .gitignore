@@ -2,5 +2,3 @@
 __pycache__/
 *.pyc
 .cache/
-catlog/bin/luau
-catlog/bin/luau-compile
