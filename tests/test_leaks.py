@@ -175,7 +175,9 @@ class StatusIsClean(unittest.TestCase):
 class EngineOutputIsClean(unittest.TestCase):
     def test_result_header_is_short_and_nameless(self) -> None:
         """The engine's own header must not describe the harness or the host."""
-        from bot.runner import run_job
+        from bot.runner import engine_available, run_job
+        if not engine_available():
+            self.skipTest("no luau built for this host (scripts/build_luau.sh)")
         result = asyncio.run(run_job(b'local x = 1 print(x)', timeout=90))
         self.assertTrue(result.ok, result.status)
         text = (result.output or b"").decode()
