@@ -27,6 +27,7 @@ hurt us yet".
 from __future__ import annotations
 
 import asyncio
+import os
 import ipaddress
 import re
 import socket
@@ -39,6 +40,22 @@ MAX_BYTES = 4 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT = 25
 USER_AGENT = "CatLog/1.0 (+script fetcher)"
+
+# Services whose whole purpose is to tell you the caller's IP (or geolocate it,
+# or log it). Fetching one turns `.get` into "what is my server's address, and
+# where is it". The list cannot be complete - anyone can run their own - which
+# is why it is combined with the allowlist and the documentation below.
+ECHO_HOSTS = {
+    "ipinfo.io", "ipify.org", "ifconfig.me", "ifconfig.co", "icanhazip.com",
+    "ip-api.com", "ipapi.co", "ipwho.is", "ipwhois.app", "myip.com", "myip.io",
+    "api.my-ip.io", "ip.me", "ip.sb", "api.ip.sb", "ipchicken.com", "ipaddress.my",
+    "whatismyip.com", "whatismyipaddress.com", "wtfismyip.com", "checkip.amazonaws.com",
+    "checkip.dyndns.org", "ipleak.net", "ipleak.org", "dnsleaktest.com",
+    "httpbin.org", "postman-echo.com", "ipv4.icanhazip.com", "ipv6.icanhazip.com",
+    "geoip.co", "ipgeolocation.io", "db-ip.com", "ipinfo.co", "seeip.org",
+    "ident.me", "v4.ident.me", "monip.org", "ipfingerprints.com",
+}
+ECHO_PATHS = ("/ip", "/json", "/geoip", "/cdn-cgi/trace")   # only for the hosts above
 
 BLOCKED_NAMES = {"localhost", "localhost.localdomain", "ip6-localhost", "metadata",
                  "metadata.google.internal", "instance-data"}
@@ -57,6 +74,24 @@ class FetchResult:
     status: int = 0
 
 
+def mode() -> str:
+    """`on` (default), `off` (no link fetching at all) — from CATLOG_FETCH."""
+    return (os.environ.get("CATLOG_FETCH") or "on").strip().lower()
+
+
+def _env_hosts(name: str) -> list[str]:
+    raw = (os.environ.get(name) or "").replace(" ", ",")
+    return [h.strip().lower() for h in raw.split(",") if h.strip()]
+
+
+def _matches(host: str, entries: list[str]) -> bool:
+    for entry in entries:
+        entry = entry.lstrip("*.").lower()
+        if host == entry or host.endswith("." + entry):
+            return True
+    return False
+
+
 def find_url(text: str) -> str:
     """The first http(s) URL in a message, or ''."""
     match = URL_IN_TEXT.search(text or "")
@@ -70,6 +105,8 @@ def _bad_ip(ip: ipaddress._BaseAddress) -> bool:
 
 def validate_url(url: str) -> str:
     """A fixed sentence describing why this URL may not be fetched, or ''."""
+    if mode() == "off":
+        return "fetching links is turned off on this bot; attach the file instead"
     try:
         parts = urlsplit(url.strip())
     except ValueError:
@@ -81,6 +118,17 @@ def validate_url(url: str) -> str:
     if parts.username or parts.password:
         return "links with a username or password in them are not fetched"
     host = parts.hostname.lower().rstrip(".")
+
+    allow = _env_hosts("CATLOG_FETCH_ALLOW")
+    if allow and not _matches(host, allow):
+        return "that link is not on the list of allowed hosts"
+    if _matches(host, _env_hosts("CATLOG_FETCH_BLOCK")):
+        return "that link is not fetched by this bot"
+    if _matches(host, list(ECHO_HOSTS)):
+        return "that link looks up this server's address, which the bot will not do"
+    if (parts.path or "").startswith("/cdn-cgi/trace"):
+        return "that link looks up this server's address, which the bot will not do"
+
     if host in BLOCKED_NAMES or host.endswith(BLOCKED_SUFFIXES):
         return "that link points to a local address, which this bot will not fetch"
     try:

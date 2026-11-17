@@ -124,9 +124,20 @@ whatever it is given is a server-side request forgery hole:
 | redirects | followed by hand, max 3, every hop re-checked |
 | a 10 GB response | cut off at the size limit while streaming |
 | an image or a video | refused by content type |
+| `https://ipinfo.io/json`, `ipify.org`, `ifconfig.me`, `icanhazip.com`, `ip-api.com`, `httpbin.org/ip`, `checkip.amazonaws.com`, `/cdn-cgi/trace` | refused: they exist to report the caller's address |
+| `CATLOG_FETCH=off` | no link is fetched at all |
+| `CATLOG_FETCH_ALLOW=raw.githubusercontent.com` | only those hosts |
+| `CATLOG_FETCH_BLOCK=…` | extra hosts to refuse |
 
 `.get` sends the bytes **exactly** as served — no rewriting, no comments, no
 execution. `.l` runs the downloaded script through the engine like any other.
+
+**The address of the machine is still the address of the machine.** A blocklist
+cannot cover a service someone sets up themselves, so the only real fix is that
+the address is not your home line: run the bot on a VPS, or through WireGuard/Tor.
+`docs/SERVER.md` has the three setups and says plainly which part code cannot
+solve. Nothing about the caller is written to the log: no hostname, no port, no
+IP, no URL.
 
 ## A zip, without asking you to unzip it
 

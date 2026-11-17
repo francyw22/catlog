@@ -78,6 +78,57 @@ class UrlGuards(unittest.TestCase):
         self.assertEqual(result.status, 0, "a request was actually made")
 
 
+ECHO = ["https://ipinfo.io/json", "https://api.ipify.org", "https://icanhazip.com",
+        "https://ifconfig.me/ip", "https://ip-api.com/json", "https://ipapi.co/json/",
+        "https://httpbin.org/ip", "https://checkip.amazonaws.com",
+        "https://www.cloudflare.com/cdn-cgi/trace", "https://ipwho.is/",
+        "https://v4.ident.me", "https://ip.me"]
+
+
+class AddressEcho(unittest.TestCase):
+    """`.get https://ipinfo.io/json` must not tell anyone where the bot lives."""
+
+    def test_echo_services_are_refused(self) -> None:
+        for url in ECHO:
+            self.assertTrue(validate_url(url), f"allowed an address-lookup service: {url}")
+
+    def test_the_refusal_does_not_repeat_the_url(self) -> None:
+        text = validate_url("https://ipinfo.io/json")
+        self.assertNotIn("ipinfo", text)
+        self.assertLess(len(text), 120)
+
+    def test_a_normal_host_still_works(self) -> None:
+        self.assertEqual(validate_url("https://raw.githubusercontent.com/a/b.lua"), "")
+
+    def test_fetch_off_disables_links_entirely(self) -> None:
+        import os
+        os.environ["CATLOG_FETCH"] = "off"
+        try:
+            self.assertTrue(validate_url("https://raw.githubusercontent.com/a/b.lua"))
+        finally:
+            os.environ.pop("CATLOG_FETCH", None)
+
+    def test_allowlist_limits_everything_else(self) -> None:
+        import os
+        os.environ["CATLOG_FETCH_ALLOW"] = "raw.githubusercontent.com,github.com"
+        try:
+            self.assertEqual(validate_url("https://raw.githubusercontent.com/a/b.lua"), "")
+            self.assertTrue(validate_url("https://example.com/x.lua"))
+            # a lookalike must not slip through a substring check
+            self.assertTrue(validate_url("https://raw.githubusercontent.com.evil.test/x"))
+        finally:
+            os.environ.pop("CATLOG_FETCH_ALLOW", None)
+
+    def test_blocklist_adds_hosts(self) -> None:
+        import os
+        os.environ["CATLOG_FETCH_BLOCK"] = "pastebin.com"
+        try:
+            self.assertTrue(validate_url("https://pastebin.com/raw/abc"))
+            self.assertTrue(validate_url("https://sub.pastebin.com/raw/abc"))
+        finally:
+            os.environ.pop("CATLOG_FETCH_BLOCK", None)
+
+
 class FindsTheLink(unittest.TestCase):
     def test_whole_loadstring_line(self) -> None:
         line = ('.l loadstring(game:HttpGet("https://raw.githubusercontent.com/Main-Scripts-'
