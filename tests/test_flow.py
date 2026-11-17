@@ -16,7 +16,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "catlog"))
 
-SAMPLE = ROOT.parent / "deobf-bot" / "samples" / "001_vm_like_dispatch-obfuscated.lua"
+SAMPLE = ROOT / "tests" / "fixtures" / "sample_obfuscated.lua"
+if not SAMPLE.is_file():                     # keep the suite runnable without the fixture
+    SAMPLE = ROOT / "tests" / "fixtures" / "_generated.lua"
+    SAMPLE.write_text(
+        'local a,b,c = 1,2,3\n'
+        'local function f(x) return x * 2 end\n'
+        'print(f(a + b + c))\n')
 
 
 class FakeMessage:

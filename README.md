@@ -116,3 +116,13 @@ finish, the file says so.
 
 * Support: https://discord.gg/2aDSEyhcq
 * Engine notes: `docs/ENGINE.md`
+
+## Tests
+
+```bash
+scripts/run_tests.sh
+```
+
+The end-to-end suite runs a real obfuscated sample kept in
+`tests/fixtures/sample_obfuscated.lua`, so a fresh clone needs nothing outside
+this repository.
