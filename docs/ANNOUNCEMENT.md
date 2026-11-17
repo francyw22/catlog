@@ -26,8 +26,8 @@ WHAT YOU GET
 • A run status, the time it took, and any payload the script itself built
 
 COMMANDS (prefix is .)
-.l        dump a script — attach it, paste it in a ``` code block ```, reply .l to
-          a message that has one, or paste a link. A whole
+.l        dump a script — attach it, paste it in a code block, reply .l to a
+          message that has one, or paste a link. A whole
           loadstring(game:HttpGet("https://…"))() line works too.
 .get      fetch the script behind a link and send it back untouched
 .detect   tell you which obfuscator was used, without running anything
@@ -114,7 +114,7 @@ QUÉ TE LLEGA
 • El estado de la ejecución, lo que tardó y los payloads que el propio script construyó
 
 COMANDOS (el prefijo es .)
-.l        hace dump de un script — adjúntalo, pégalo en un bloque ``` ```,
+.l        hace dump de un script — adjúntalo, pégalo en un bloque de código,
           responde .l a un mensaje que lo tenga, o pega un enlace. Una línea
           entera de loadstring(game:HttpGet("https://…"))() también vale.
 .get      descarga el script de un enlace y te lo devuelve sin tocarlo
