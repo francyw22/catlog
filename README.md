@@ -5,8 +5,10 @@ and writes back everything the script actually did, as readable Luau. It ships
 with a Discord bot that does the same thing from a chat upload.
 
 ```
-.l          (attach .lua/.luau/.txt/.zip)  →  CatLog runs it, returns the file
-            (a .zip comes back as the result + every other file inside it)
+.l          dump a script: attach it, reply `.l` to a message that has one,
+            or paste a link — a whole loadstring(game:HttpGet("https://…"))()
+            line is understood
+.get        fetch the script behind a link and send it back untouched
 .detect     name the obfuscator, nothing is executed
 .help       what the bot does (two-page panel)
 .links      every official link
@@ -103,6 +105,28 @@ DOCS_URL=
 
 Run the bot as a **non-root user** in a container with no inbound ports and no
 other secrets in its environment. Nothing here replaces that.
+
+## Links
+
+`.l` and `.get` (and `.detect`) accept a URL in the message. Because the bot is
+the one making the request, every hop is checked first — a bot that fetches
+whatever it is given is a server-side request forgery hole:
+
+| what someone tries | what happens |
+|---|---|
+| `http://127.0.0.1:8080/admin` | refused: points to a private address |
+| `http://169.254.169.254/latest/meta-data/` (cloud credentials) | refused, before any connection |
+| `http://[::1]/`, `http://10.x`, `http://192.168.x`, `*.internal`, `*.local` | refused |
+| `http://2130706433/`, `http://0x7f000001/`, `http://127.1/` | refused after resolution |
+| `http://127.0.0.1.nip.io/` (DNS rebinding) | refused: the resolved address is checked and pinned |
+| `file://`, `ftp://`, `data:`, `javascript:` | refused by scheme |
+| `http://user:pass@host/x` | refused: credentials in a URL are not fetched |
+| redirects | followed by hand, max 3, every hop re-checked |
+| a 10 GB response | cut off at the size limit while streaming |
+| an image or a video | refused by content type |
+
+`.get` sends the bytes **exactly** as served — no rewriting, no comments, no
+execution. `.l` runs the downloaded script through the engine like any other.
 
 ## A zip, without asking you to unzip it
 

@@ -26,10 +26,11 @@ if not SAMPLE.is_file():                     # keep the suite runnable without t
 
 
 class FakeMessage:
-    def __init__(self, filename: str, data: bytes) -> None:
+    def __init__(self, filename: str, data: bytes, content: str = "") -> None:
         self.attachments = [SimpleNamespace(filename=filename, size=len(data),
                                             read=self._read(data))]
         self.reference = None
+        self.content = content
 
     @staticmethod
     def _read(data: bytes):

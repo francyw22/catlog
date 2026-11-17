@@ -80,12 +80,15 @@ class HelpView(discord.ui.View):
         if self.page == 0:
             return ui.embed(
                 "CatLog — what this bot does",
-                "Upload an obfuscated Roblox script and CatLog runs it once inside a fake "
-                "Roblox/executor, then writes back everything the script actually did.",
+                "CatLog dumps an obfuscated script in a fake environment built to be as "
+                "close to Roblox as possible, then writes back everything the script "
+                "actually did.",
                 fields=[
-                    (".l", "Attach a `.lua`, `.luau`, `.txt` or `.zip` and it runs CatLog on it. "
-                                   "A zip comes back as the result **plus** the other files inside it, "
-                                   "so you never need to unzip anything yourself.", False),
+                    (".l", "Dump a script. Attach it, reply `.l` to a message that has one, "
+                           "or paste a link — a whole "
+                           "`loadstring(game:HttpGet(\"https://…\"))()` line works too.", False),
+                    (".get", "Fetch the script behind a link and send it back exactly as it "
+                             "was served, without running anything.", False),
                     (".detect", "Name the obfuscator used — nothing is executed.", False),
                     (".support", "Open a private ticket with a link you can share.", False),
                     (".links", "Every official link for this bot.", False),

@@ -2,7 +2,8 @@
 
 Commands
 --------
-``.l``      (with an attached .lua/.luau/.txt/.zip) run CatLog and return the file
+``.l``      run CatLog on an attached script **or** on a link in the message
+``.get``    fetch a script from a link and send it back, untouched
 ``.detect``  (with an attachment) name the obfuscator, nothing is executed
 ``.links``   every official link
 ``.support`` open a private support ticket (modal) plus the support link
@@ -40,6 +41,7 @@ from catlog.redact import clean_output  # noqa: E402
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
 from .chunker import split_safe  # noqa: E402
+from .fetch import fetch, find_url  # noqa: E402
 from .config import Config
 from .detector import best as detect_obfuscator
 from .runner import JobResult, engine_available, engine_problem, run_job
@@ -140,6 +142,24 @@ def _attachment_of(ctx: commands.Context) -> discord.Attachment | None:
     return files[0] if files else None
 
 
+async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
+    """(bytes, name, error) from an attachment, a replied message, or a link."""
+    attachment = _attachment_of(ctx)
+    if attachment is not None:
+        data = await _download(attachment)
+        if data is None:
+            return None, attachment.filename, "I cannot read that file"
+        return data, attachment.filename, ""
+    url = find_url(ctx.message.content)
+    if not url:
+        return None, "", "nothing to work on"
+    result = await fetch(url, max_bytes=MAX_ATTACHMENT_BYTES)
+    if not result.ok or result.data is None:
+        return None, url, result.error or "that link could not be fetched"
+    name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
+    return result.data, name, ""
+
+
 async def _download(attachment: discord.Attachment) -> bytes | None:
     suffix = "." + attachment.filename.rsplit(".", 1)[-1].lower() if "." in attachment.filename else ""
     if suffix not in ALLOWED:
@@ -193,13 +213,13 @@ def register(b: CatLogBot) -> None:
 
     @b.command(name="l")
     async def dump(ctx: commands.Context) -> None:
-        """Run CatLog on an attached script (`.l`)."""
-        attachment = _attachment_of(ctx)
-        if attachment is None:
+        """Dump an obfuscated script in a fake environment that tries to be as Roblox as possible."""
+        if _attachment_of(ctx) is None and not find_url(ctx.message.content):
             await ctx.reply(embed=ui.embed(
-                "Attach a file",
-                "Use `.l` **with** a `.lua`, `.luau`, `.txt` or `.zip` attached — "
-                "or reply `.l` to a message that has one.",
+                "Attach a file or paste a link",
+                "Use `.l` with a script attached, as a reply to a message that has one, "
+                "or with a link in the message — including a whole "
+                "`loadstring(game:HttpGet(...))()` line.",
                 fields=[("Links", ui.link_lines(b.links) or "—", False)]))
             return
         refusal = b.check_user(ctx.author.id)
@@ -215,16 +235,14 @@ def register(b: CatLogBot) -> None:
                 "This is a problem on the bot's side, not with your file.",
                 colour=ui.BAD))
             return
-        data = await _download(attachment)
+        data, file_name, problem = await _source_of(ctx)
         if data is None:
-            await ctx.reply(embed=ui.embed(
-                "I cannot read that file",
-                "Allowed: `.lua`, `.luau`, `.txt`, `.zip`, up to 4 MB.", colour=ui.WARN))
+            await ctx.reply(embed=ui.embed("I cannot use that", problem, colour=ui.WARN))
             return
 
         # A zip is opened here, in memory, and its files are handed back to you
         # as ordinary attachments. Nothing is extracted to disk.
-        source, source_name, extras, skipped = data, attachment.filename, [], []
+        source, source_name, extras, skipped = data, file_name, [], []
         if is_zip(data):
             archive = read_zip(data)
             skipped = archive.skipped
@@ -294,17 +312,12 @@ def register(b: CatLogBot) -> None:
     @b.command(name="detect")
     async def detect(ctx: commands.Context) -> None:
         """Name the obfuscator used, without running anything."""
-        attachment = _attachment_of(ctx)
-        if attachment is None:
-            await ctx.reply(embed=ui.embed("Attach a file",
-                                           "Use `.detect` with a script attached, "
-                                           "or reply it to a message that has one."))
-            return
-        data = await _download(attachment)
+        data, file_name, problem = await _source_of(ctx)
         if data is None:
-            await ctx.reply(embed=ui.embed("I cannot read that file",
-                                           "Allowed: `.lua`, `.luau`, `.txt`, `.zip`, up to 4 MB.",
-                                           colour=ui.WARN))
+            await ctx.reply(embed=ui.embed(
+                "Nothing to look at",
+                "Use `.detect` with a script attached, a reply to one, or a link: "
+                + (problem or "nothing was found"), colour=ui.WARN))
             return
         text = data.decode("utf-8", "replace")
         if is_zip(data):
@@ -315,7 +328,7 @@ def register(b: CatLogBot) -> None:
                                                "Nothing to identify.", colour=ui.WARN))
                 return
             text = main_entry.text
-            attachment = attachment                        # name kept for the embed
+            file_name = main_entry.name
         top, hits = detect_obfuscator(text)
         fields = [("Obfuscator", top.display if top else "unknown", True),
                   ("Confidence", f"{top.weight:.0%}" if top else "—", True),
@@ -324,7 +337,7 @@ def register(b: CatLogBot) -> None:
             fields.append(("Could also be",
                            "\n".join(f"• {h.display} ({h.weight:.0%})" for h in hits[1:5]), False))
         await ctx.reply(embed=ui.embed(
-            "Detection", f"`{attachment.filename}`" +
+            "Detection", f"`{file_name}`" +
             (" — read from inside the zip" if is_zip(data) else ""),
             fields=fields))
 
@@ -344,6 +357,39 @@ def register(b: CatLogBot) -> None:
     @b.command(name="ticket")
     async def ticket(ctx: commands.Context) -> None:
         await ctx.send_modal(views.SupportModal(b.links, status=""))
+
+    @b.command(name="get")
+    async def get_cmd(ctx: commands.Context) -> None:
+        """Fetch the script behind a link and send it back untouched."""
+        url = find_url(ctx.message.content)
+        if not url:
+            await ctx.reply(embed=ui.embed(
+                "Paste a link",
+                "Use `.get` with an http(s) link in the message. "
+                "It sends you the file exactly as the server gave it.",
+                fields=[("Links", ui.link_lines(b.links) or "—", False)]))
+            return
+        refusal = b.check_user(ctx.author.id)
+        if refusal:
+            await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
+            return
+        b.busy.add(ctx.author.id)
+        try:
+            async with b.sem:
+                result = await fetch(url, max_bytes=b.cfg.max_input_bytes)
+                if not result.ok or result.data is None:
+                    await ctx.reply(embed=ui.embed("I could not fetch that", result.error,
+                                                   colour=ui.WARN))
+                    return
+                name = (result.url.rstrip("/").rsplit("/", 1)[-1] or "script.lua").split("?")[0]
+                await ctx.reply(
+                    embed=ui.embed("Fetched", f"`{ui.clip(name, 200)}` · "
+                                   f"{ui.human_bytes(len(result.data))}",
+                                   footer="Sent exactly as received · .l to run it through CatLog"),
+                    file=discord.File(fp=io.BytesIO(result.data), filename=name[:80]))
+        finally:
+            b.busy.discard(ctx.author.id)
+            b.cooldown[ctx.author.id] = time.monotonic()
 
     @b.command(name="ping")
     async def ping(ctx: commands.Context) -> None:

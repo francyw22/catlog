@@ -44,13 +44,15 @@ def fresh_bot():
 
 
 class FakeCtx:
-    def __init__(self, filename="x.lua", data=b'print("hi")') -> None:
+    def __init__(self, filename="x.lua", data=b'print("hi")', content=".l") -> None:
         async def read() -> bytes:
             return data
 
         self.message = SimpleNamespace(
-            attachments=[SimpleNamespace(filename=filename, size=len(data), read=read)],
-            reference=None)
+            content=content, attachments=[], reference=None)
+        if filename:
+            self.message.attachments.append(
+                SimpleNamespace(filename=filename, size=len(data), read=read))
         self.author = SimpleNamespace(id=1)
         self.replies: list[dict] = []
 
@@ -114,8 +116,7 @@ class TextsAreClean(unittest.TestCase):
 
     def test_no_attachment_reply_is_clean(self) -> None:
         bot = fresh_bot()
-        ctx = FakeCtx()
-        ctx.message.attachments = []
+        ctx = FakeCtx(filename="", content=".l")
         run_cmd(bot, "l", ctx)
         check_ctx(ctx, "no attachment")
 

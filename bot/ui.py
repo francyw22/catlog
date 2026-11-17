@@ -47,11 +47,13 @@ def link_lines(links: dict[str, str]) -> str:
 
 
 def human_bytes(n: int) -> str:
+    """146791 -> '143.4 KB'. It used to divide twice and print '0.1 KB'."""
+    size = float(n)
     for unit in ("B", "KB", "MB"):
-        if n < 1024 or unit == "MB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n / 1024:.1f} {unit}"
-        n /= 1024  # type: ignore[assignment]
-    return f"{n} B"
+        if size < 1024 or unit == "MB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} MB"
 
 
 def human_seconds(s: float) -> str:
