@@ -1,8 +1,8 @@
 """Obfuscator detection, driven by a data file instead of hardcoded guesses.
 
-`fingerprints.json` holds one entry per family: the regexes that identify it,
-the confidence of each, and what the pipeline can do with it. Adding a family
-means adding JSON, not editing code.
+`fingerprints.json` holds one entry per obfuscator: the regexes that identify
+it and the confidence of each. Adding an obfuscator means adding JSON, not
+editing code.
 
 Why the corpus fingerprinting (tools/derive_signatures.py) is not the whole
 story: the big families (IronBrew2, Prometheus, Luraph) generate the VM
@@ -25,7 +25,7 @@ HEAD_BYTES = 128 * 1024
 
 @dataclass
 class Hit:
-    family: str
+    obfuscator: str
     display: str
     weight: float
     rule: str
@@ -49,7 +49,7 @@ for _fam, _entry in _FP["families"].items():
 
 
 def detect(src: str) -> list[Hit]:
-    """Every family that fires, most confident first. Never raises."""
+    """Every obfuscator that fires, most confident first. Never raises."""
     head = src[:HEAD_BYTES]
     hits: list[Hit] = []
     for fam, rules in _COMPILED.items():
@@ -77,5 +77,5 @@ def best(src: str) -> tuple[Hit | None, list[Hit]]:
 
 
 def summary() -> list[tuple[str, str, str]]:
-    """(family, display, output) for every family known."""
+    """(obfuscator, display, output) for every obfuscator known."""
     return [(fam, e["display"], e["output"]) for fam, e in _FP["families"].items()]

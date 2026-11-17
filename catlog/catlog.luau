@@ -5742,7 +5742,8 @@ local header = {}
 -- ---------------------------------------------------------------------------
 -- Diagnostico del entorno: que se ejecuto, que falta y donde se paro. Es la
 -- cabecera de la salida y la lista de trabajo para cerrar huecos.
-R.insert(header, "-- environment logger")
+-- Public header: only what the person reading the result needs. Nothing here
+-- mentions the host, the harness or the executor.
 R.insert(header, "-- run status: " .. R.gsub(status, "\n", "\n--   "))
 R.insert(header, R.fmt("-- %d statements recorded in %.2fs", stmtCount, R.clock() - START))
 if #urls > 0 then

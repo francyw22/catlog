@@ -142,7 +142,7 @@ def test_detect_on_a_zip_reads_inside_it() -> None:
     ctx = FakeCtx(FakeMessage("pack.zip", buf.getvalue()))
     run_command("detect", ctx)
     embed = ctx.replies[0]["embed"]
-    family = embed.fields[0].value
+    family = embed.fields[0].value  # "Obfuscator"
     assert family and family != "unknown", f"family not identified: {family}"
 
 

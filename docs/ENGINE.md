@@ -2,6 +2,10 @@
 
 `deob.py <script> -o out.lua [--recover] [--http] [--timeout N]`
 
+Requires `luau` and `luau-compile` built for the host CPU
+(`scripts/build_luau.sh`). The engine refuses to start, in one sentence and with
+no paths, when they are missing or built for another architecture.
+
 1. **Load** — the script is placed in `catlog.luau`, a fake Roblox + executor
    runtime, and executed in a real Luau VM.
 2. **Record** — instances, property writes, method calls, remotes, errors,
@@ -22,11 +26,11 @@
 | `-- environment gaps: N missing APIs` | the mock lacks N APIs the script asked for — that is our bug, not the script's |
 | `-- non-standard globals touched:` | globals the script read that Roblox does not have |
 
-## Known state per family
+## Known state per obfuscator
 
 Honest, measured with `tests/test_families.py`:
 
-| family | state |
+| obfuscator | state |
 |---|---|
 | Boronide | runs to completion, full GUI trace |
 | IronBrew2, Ironbrew1 | runs to completion (trivial samples) |

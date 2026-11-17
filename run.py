@@ -43,19 +43,25 @@ def load_dotenv() -> None:
 
 
 def check_luau() -> list[str]:
-    """The engine cannot run without its two CLI tools. Say so up front."""
+    """The engine cannot run without its two CLI tools, built for this CPU."""
     try:
-        from binpath import tool
+        import binpath
     except Exception as exc:                       # noqa: BLE001
         return [f"could not import binpath.py: {exc}"]
-    missing = []
+    import platform
+    problems = []
     for name in ("luau", "luau-compile"):
-        path = tool(name)
+        path = binpath.tool(name)
+        label = os.path.basename(path)
         if not os.path.isfile(path):
-            missing.append(f"{name} not found (looked in catlog/bin, $LUAU_BIN and $PATH)")
+            problems.append(f"{label} not found — run scripts/build_luau.sh "
+                            f"(or scripts/fetch_luau.sh on x86-64)")
         elif not os.access(path, os.X_OK):
-            missing.append(f"{path} is not executable — chmod +x it")
-    return missing
+            problems.append(f"{label} is not executable — chmod +x it")
+        elif binpath.arch_problem(path):
+            problems.append(f"{label} is {binpath.arch_problem(path)} — "
+                            f"run scripts/build_luau.sh on this {platform.machine()} machine")
+    return problems
 
 
 def explain_startup_error(error: BaseException) -> None:

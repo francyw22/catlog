@@ -2,3 +2,8 @@
 __pycache__/
 *.pyc
 .cache/
+# Luau binaries are host-specific; build or download them (scripts/build_luau.sh)
+catlog/bin/luau
+catlog/bin/luau-compile
+catlog/bin/*.zip
+.luau-local/

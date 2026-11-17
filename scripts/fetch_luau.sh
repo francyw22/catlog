@@ -3,7 +3,14 @@
 #   scripts/fetch_luau.sh              # download the official release
 #   scripts/fetch_luau.sh luau.zip     # or use a zip you already have
 set -e
-dir="$(cd "$(dirname "$0")/../catlog/bin" && pwd)"
+arch="$(uname -m)"
+case "$arch" in
+    x86_64|amd64) ;;
+    *)  echo "the official Luau release is x86-64 only; this machine is $arch." >&2
+        echo "use scripts/build_luau.sh instead." >&2
+        exit 1 ;;
+esac
+dir="$(cd "$(dirname "$0")/../.luau-local" && pwd)"
 mkdir -p "$dir"
 if [ -n "$1" ]; then
     unzip -o "$1" -d "$dir"

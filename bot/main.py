@@ -3,11 +3,10 @@
 Commands
 --------
 ``.l``      (with an attached .lua/.luau/.txt/.zip) run CatLog and return the file
-``.detect``  (with an attachment) identify the family only, nothing is executed
-``.info``    what the engine does, its limits, and what the output really is
+``.detect``  (with an attachment) name the obfuscator, nothing is executed
 ``.links``   every official link
 ``.support`` open a private support ticket (modal) plus the support link
-``.help``    the same as .info, in a two-page panel
+``.help``    commands and how to reach a human (two pages)
 ``.ping``    liveness and queue depth
 
 Security rules enforced here
@@ -42,8 +41,8 @@ from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
 from .chunker import split_safe  # noqa: E402
 from .config import Config
-from .detector import best as detect_family
-from .runner import JobResult, engine_available, run_job
+from .detector import best as detect_obfuscator
+from .runner import JobResult, engine_available, engine_problem, run_job
 
 LOG = logging.getLogger("catlog.bot")
 
@@ -178,10 +177,9 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
                        False))
     return ui.embed(
         "CatLog finished" if result.ok else "CatLog could not finish",
-        f"Input: `{source_name}`\n"
-        "The attached file is the result. It contains **no comments** apart from the banner.",
+        f"Input: `{source_name}`" + ("\nThe result is attached." if result.ok else ""),
         colour=colour, fields=fields,
-        footer="A run trace is not the original source: only the paths that executed appear.")
+        footer="Powered by CatLog · .help for commands")
 
 
 # ---------------------------------------------------------------------------
@@ -208,10 +206,14 @@ def register(b: CatLogBot) -> None:
         if refusal:
             await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
             return
-        if not engine_available():
+        problem = engine_problem()
+        if problem:
+            # the reason is about THIS host, never about the user's file
+            LOG.error("engine unusable: %s", problem)
             await ctx.reply(embed=ui.embed(
-                "Engine not deployed", "CatLog's engine is missing on the host. "
-                "This is a deployment problem, not your file.", colour=ui.BAD))
+                "Engine unavailable", f"CatLog cannot run right now: {problem}. "
+                "This is a problem on the bot's side, not with your file.",
+                colour=ui.BAD))
             return
         data = await _download(attachment)
         if data is None:
@@ -291,7 +293,7 @@ def register(b: CatLogBot) -> None:
 
     @b.command(name="detect")
     async def detect(ctx: commands.Context) -> None:
-        """Identify the obfuscator family without running anything."""
+        """Name the obfuscator used, without running anything."""
         attachment = _attachment_of(ctx)
         if attachment is None:
             await ctx.reply(embed=ui.embed("Attach a file",
@@ -314,24 +316,17 @@ def register(b: CatLogBot) -> None:
                 return
             text = main_entry.text
             attachment = attachment                        # name kept for the embed
-        top, hits = detect_family(text)
-        fields = [("Family", top.display if top else "unknown", True),
+        top, hits = detect_obfuscator(text)
+        fields = [("Obfuscator", top.display if top else "unknown", True),
                   ("Confidence", f"{top.weight:.0%}" if top else "—", True),
                   ("SHA-256", f"`{hashlib.sha256(data).hexdigest()[:32]}`", False)]
         if len(hits) > 1:
-            fields.append(("Also matched",
+            fields.append(("Could also be",
                            "\n".join(f"• {h.display} ({h.weight:.0%})" for h in hits[1:5]), False))
-        if top is not None:
-            fields.append(("What CatLog does with it", top.output, False))
         await ctx.reply(embed=ui.embed(
             "Detection", f"`{attachment.filename}`" +
             (" — read from inside the zip" if is_zip(data) else ""),
             fields=fields))
-
-    @b.command(name="info")
-    async def info(ctx: commands.Context) -> None:
-        await ctx.reply(embed=views.HelpView(prefix_hint=".", links=b.links).page_embed(),
-                        view=views.HelpView(prefix_hint=".", links=b.links))
 
     @b.command(name="help")
     async def help_cmd(ctx: commands.Context) -> None:
@@ -340,9 +335,7 @@ def register(b: CatLogBot) -> None:
 
     @b.command(name="links")
     async def links_cmd(ctx: commands.Context) -> None:
-        await ctx.reply(embed=ui.embed(
-            "CatLog links", ui.link_lines(b.links) or "No links configured.",
-            footer="Set them with SUPPORT_SERVER / WEBSITE / SOURCE_REPO / DOCS_URL"))
+        await ctx.reply(embed=ui.embed("Links", ui.link_lines(b.links) or "—"))
 
     @b.command(name="support")
     async def support(ctx: commands.Context) -> None:
@@ -358,7 +351,8 @@ def register(b: CatLogBot) -> None:
             "Alive", "CatLog is up.",
             fields=[("Latency", f"{b.latency * 1000:.0f} ms", True),
                     ("Jobs running", str(len(b.busy)), True),
-                    ("Engine", "ready" if engine_available() else "missing", True)]))
+                    ("Engine", "ready" if engine_available() else (engine_problem() or "unavailable"),
+                     True)]))
 
 
 async def start(cfg: Config) -> None:

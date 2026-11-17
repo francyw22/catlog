@@ -7,9 +7,8 @@ with a Discord bot that does the same thing from a chat upload.
 ```
 .l          (attach .lua/.luau/.txt/.zip)  →  CatLog runs it, returns the file
             (a .zip comes back as the result + every other file inside it)
-.detect     identify the family, nothing is executed
+.detect     name the obfuscator, nothing is executed
 .help       what the bot does (two-page panel)
-.info       the engine and its limits
 .links      every official link
 .support    support link + a private ticket modal
 .ticket     open the ticket modal directly
@@ -29,15 +28,30 @@ Every delivered file carries **exactly one comment**, and it is this one:
 
 ```bash
 pip install -r requirements.txt          # discord.py + lupa
-# luau + luau-compile come with the repo, in catlog/bin/
+scripts/build_luau.sh                    # builds luau + luau-compile for THIS CPU
 cp .env.example .env                     # then edit it
 python run.py
 ```
 
-The Luau binaries are committed in `catlog/bin/` so a fresh clone runs without a
-build step. To refresh them: `scripts/fetch_luau.sh` (official release) or
-`scripts/fetch_luau.sh some.zip`. If they live elsewhere, point `LUAU_BIN` at
-that directory; a missing binary is reported plainly instead of failing later.
+### The Luau binaries are not in this repo, on purpose
+
+They are compiled C++ for one CPU. A binary built on x86-64 is useless on
+aarch64 (a Raspberry Pi, an ARM VPS, a Graviton instance) and dies with
+`Exec format error` — or, worse, `FileNotFoundError` from somewhere deep in
+`subprocess`. The official Luau release only ships **x86-64** (ubuntu, windows)
+and a universal macOS build, so on ARM there is nothing to download.
+
+| your machine | do this |
+|---|---|
+| x86-64 Linux | `scripts/fetch_luau.sh` (downloads the release, ~6 MB) |
+| aarch64 / arm64 / armv7 | `scripts/build_luau.sh` (git + cmake + C++ compiler, ~3 min) |
+| anywhere, no network rules | `scripts/build_luau.sh` always works if the toolchain is there |
+
+Both install into `.luau-local/` (gitignored). `LUAU_BIN=/some/dir` overrides
+the lookup. The bot checks **architecture**, not just presence: if `luau` was
+built for another CPU it says so in one sentence, and `.l` refuses with
+"CatLog cannot run right now: luau is built for x86_64, this machine is
+aarch64", instead of leaking a traceback to the user.
 
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing
@@ -115,24 +129,13 @@ scripts/run_tests.sh
 | `tests/test_flow.py` — 5 checks | `.l` and `.detect` run end to end with a fake context; the uploaded bytes are read back from the file object, which is how the closed-file bug was caught |
 | `tests/test_security.py` — 15 checks | the attack table below |
 
-## What the output is, honestly
+## What the output is
 
-A run trace is **not** the original source. Only the branches that executed
-appear, and for many families CatLog cannot see the payload at all (it lives in
-an encrypted constant block the VM decodes at run time). When CatLog cannot
-finish, the file says so.
+The result is what the script did during one run, written back as Luau. Not
+every obfuscator can be followed to the end; when CatLog cannot finish, the file
+says so instead of pretending otherwise.
 
 ## Links
 
 * Support: https://discord.gg/2aDSEyhcq
 * Engine notes: `docs/ENGINE.md`
-
-## Tests
-
-```bash
-scripts/run_tests.sh
-```
-
-The end-to-end suite runs a real obfuscated sample kept in
-`tests/fixtures/sample_obfuscated.lua`, so a fresh clone needs nothing outside
-this repository.

@@ -24,6 +24,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, "bin")
+LOCAL = os.path.join(os.path.dirname(HERE), ".luau-local")
 LUAU_URL = "https://github.com/luau-lang/luau/releases/latest/download/luau-windows.zip"
 
 
@@ -32,18 +33,26 @@ def find_luau():
     local = os.path.join(BIN, exe)
     # bin/ first, then $LUAU_BIN, then $PATH (see deobf/binpath.py). The
     # binaries are deliberately not committed, so a checkout alone has none.
-    if os.path.exists(local):
+    if os.path.isfile(local) and os.access(local, os.X_OK):
         return local
-    for d in (os.environ.get("LUAU_BIN", ""), *os.environ.get("PATH", "").split(os.pathsep)):
+    for d in (LOCAL, os.environ.get("LUAU_BIN", ""), *os.environ.get("PATH", "").split(os.pathsep)):
         p = os.path.join(d, exe)
-        if d and os.path.exists(p):
+        if d and os.path.isfile(p) and os.access(p, os.X_OK):
+            # a binary for the wrong CPU gives "Exec format error" and nothing else
+            try:
+                import binpath
+                problem = binpath.arch_problem(p)
+            except Exception:                     # noqa: BLE001
+                problem = None
+            if problem:
+                sys.exit("luau %s: run scripts/build_luau.sh on this machine" % problem)
             return p
     if os.name != "nt":
-        sys.exit("luau not found: build it with `python deobf/build_luau.py` (needs git, cmake, a C++ "
-                 "compiler) or put one in " + BIN)
-    print("[*] downloading Luau runtime...", file=sys.stderr)
-    print("[!] stock Luau lacks the Vector3 members (v:Dot, v.Magnitude, ...): build the patched "
-          "runtime with `python deobf/build_luau.py`", file=sys.stderr)
+        sys.exit("luau is not available on this host: put it in the engine's bin directory "
+                 "or point LUAU_BIN at one")
+    print("[*] downloading Luau runtime", file=sys.stderr)
+    print("[!] stock Luau lacks some Vector3 members; a patched runtime works better",
+          file=sys.stderr)
     os.makedirs(BIN, exist_ok=True)
     zpath = os.path.join(BIN, "luau.zip")
     urllib.request.urlretrieve(LUAU_URL, zpath)

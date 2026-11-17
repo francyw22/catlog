@@ -148,7 +148,7 @@ def _parses_luau(code):
         os.unlink(path)
 
 
-def deobfuscate(input_path, source, out_path, args):
+def _deobfuscate(input_path, source, out_path, args):
     """Ejecuta `source` en el mock y escribe la traza legible en `out_path`."""
     # 1) si hay backend estatico probado, manda el: es fuente, no traza
     name = getattr(args, "obfuscator", None) or _family_of(input_path)
@@ -199,3 +199,34 @@ def deobfuscate(input_path, source, out_path, args):
     trace.status_line(body)
     shutil.rmtree(workdir, ignore_errors=True)
     return out_path
+
+
+HOST_MARKERS = ("No such file or directory", "Permission denied", "Exec format error",
+                "is not available on this host", "Errno")
+
+
+def _host_problem(exc: BaseException) -> bool:
+    """A deployment problem is not a problem with the user's script."""
+    if isinstance(exc, (FileNotFoundError, PermissionError, SystemExit)):
+        return True
+    return any(marker in str(exc) for marker in HOST_MARKERS)
+
+
+def deobfuscate(input_path, source, out_path, args):
+    """Never let a host problem reach the log as a traceback.
+
+    A missing or non-executable Luau binary used to surface as a subprocess
+    traceback full of absolute paths. Those paths are somebody's home directory
+    and none of a Discord user's business. Everything host-shaped is caught here
+    and turned into one sentence, without paths.
+    """
+    try:
+        return _deobfuscate(input_path, source, out_path, args)
+    except (Exception, SystemExit) as exc:          # noqa: BLE001
+        if not _host_problem(exc):
+            raise
+        detail = str(exc) if isinstance(exc, SystemExit) else type(exc).__name__
+        if not detail or "Traceback" in detail:
+            detail = "the engine could not start"
+        print("[!] " + detail, file=sys.stderr)
+        sys.exit(2)

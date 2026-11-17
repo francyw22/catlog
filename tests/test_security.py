@@ -113,9 +113,10 @@ class Disclosure(unittest.TestCase):
         banned = {"eval", "exec", "sh", "shell", "run", "py", "lua", "cat", "ls",
                   "env", "source", "debug", "reload", "token", "config", "files"}
         self.assertFalse(names & banned, f"dangerous command registered: {names & banned}")
-        self.assertEqual(names, {"l", "detect", "help", "info", "links", "ping",
+        self.assertEqual(names, {"l", "detect", "help", "links", "ping",
                                  "support", "ticket"})
-        self.assertNotIn("deobf", names, "the old .deobf command must not exist")
+        for gone in ("deobf", "info"):
+            self.assertNotIn(gone, names, f".{gone} must not exist")
 
     def test_no_slash_commands(self) -> None:
         bot = botmain.CatLogBot(Config.from_env())

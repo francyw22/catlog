@@ -13,5 +13,8 @@ echo
 echo "== end-to-end .l and .detect, no Discord needed"
 python3 tests/test_flow.py
 echo
+echo "== what the user is allowed to see"
+python3 tests/test_leaks.py
+echo
 echo "== security"
 python3 tests/test_security.py

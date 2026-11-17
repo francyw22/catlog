@@ -8,14 +8,34 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import logging
+
+LOG = logging.getLogger("catlog.runner")
+
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent / "catlog" / "deob.py"
+
+
+# Anything that looks like a host detail. A status line is shown to Discord
+# users, so a path, a traceback or an errno must never survive into it.
+_LEAK = re.compile(r"(Traceback|File \"|/home/|/usr/|/tmp/|/root/|\\|Errno|"
+                   r"[A-Za-z]:\\\\|<module>|line \d+, in )")
+
+
+def redact(text: str, *, limit: int = 160) -> str:
+    """A status line safe to publish: no paths, no tracebacks, no errno soup."""
+    first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    first = re.sub(r"^\[\*\]\s*", "", first)        # the engine's own marker
+    if not first or _LEAK.search(first):
+        return ""
+    return first[:limit]
 
 
 class EngineMissing(RuntimeError):
@@ -85,11 +105,14 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
             await proc.wait()
             return JobResult(False, "the engine ran out of time", None, "", [],
                              time.monotonic() - started)
-        status = _status_line(out.decode("utf-8", "replace")) or \
-            err.decode("utf-8", "replace")[-300:].strip()
+        status = redact(_status_line(out.decode("utf-8", "replace")))
+        if not status:
+            # stderr belongs in the log, never in a Discord embed
+            LOG.log(logging.WARNING if proc.returncode else logging.DEBUG,
+                    "engine stderr: %s", _redact_for_log(err.decode("utf-8", "replace")))
         if not output_path.is_file():
-            return JobResult(False, status or "the engine produced no output", None, "", [],
-                             time.monotonic() - started)
+            return JobResult(False, status or "the engine stopped before writing a result",
+                             None, "", [], time.monotonic() - started)
         data = output_path.read_bytes()
         if len(data) > max_output:
             return JobResult(False,
@@ -114,20 +137,46 @@ def _safe_name(name: str) -> str:
     return "input" + (suffix if suffix in {".lua", ".luau", ".txt", ".zip"} else ".lua")
 
 
+def _redact_for_log(text: str) -> str:
+    """Keep the shape of an error for debugging, drop every absolute path."""
+    text = re.sub(r"(/[\w.\-]+){2,}", "<path>", text or "")
+    return text.strip()[-400:]
+
+
 def _status_line(text: str) -> str:
+    """The engine prints `[*] <status>` on stderr: take the status, not the marker."""
     for line in text.splitlines():
-        if line.startswith("-- run status:"):
-            return line.split(":", 1)[1].strip()
+        if line.startswith("[*] "):
+            return line[4:].strip()
     return ""
+
+
+def engine_problem() -> str | None:
+    """Why `.l` would fail right now, in words a user can act on — or None.
+
+    The architecture is part of the check: an x86-64 binary committed by mistake
+    on an aarch64 host looks present, is executable, and dies with
+    "Exec format error" the moment it runs.
+    """
+    if not ENGINE.is_file():
+        return "the engine is not installed on this host"
+    sys.path.insert(0, str(HERE.parent / "catlog"))
+    try:
+        import binpath                                # noqa: PLC0415
+    except Exception:                                # noqa: BLE001
+        return None                                  # let the engine report the real error
+    for name in ("luau", "luau-compile"):
+        path = binpath.tool(name)
+        if not os.path.isfile(path):
+            return f"{name} is not installed on this host"
+        if not os.access(path, os.X_OK):
+            return f"{name} is not executable on this host"
+        problem = binpath.arch_problem(path)
+        if problem:
+            return f"{name} is {problem}"
+    return None
 
 
 def engine_available() -> bool:
     """Engine present **and** runnable: the Luau binaries are part of the engine."""
-    if not ENGINE.is_file():
-        return False
-    sys.path.insert(0, str(HERE.parent / "catlog"))
-    try:
-        from binpath import tool                     # noqa: PLC0415
-    except Exception:                                # noqa: BLE001
-        return True                                  # let the engine report the real error
-    return all(os.path.isfile(tool(n)) for n in ("luau", "luau-compile"))
+    return engine_problem() is None

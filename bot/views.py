@@ -86,24 +86,21 @@ class HelpView(discord.ui.View):
                     (".l", "Attach a `.lua`, `.luau`, `.txt` or `.zip` and it runs CatLog on it. "
                                    "A zip comes back as the result **plus** the other files inside it, "
                                    "so you never need to unzip anything yourself.", False),
-                    (".detect", "Only identify the obfuscator family — nothing is executed.", False),
-                    (".info", "The engine, its limits and what each output really is.", False),
+                    (".detect", "Name the obfuscator used — nothing is executed.", False),
                     (".support", "Open a private ticket with a link you can share.", False),
                     (".links", "Every official link for this bot.", False),
-                    ("Honest note", "A run trace is **not** the original source: only the "
-                                    "branches that executed appear. Output files say so in their header.", False),
                 ],
                 footer="Page 1/2 · use the buttons to switch")
         return ui.embed(
             "Getting help",
-            "Something went wrong, or you want to report a family that CatLog cannot read yet?",
+            "Something went wrong, or a script came out wrong?",
             fields=[
                 ("Support", ui.link_lines({"Support server": self.links["Support server"]})
                  if "Support server" in self.links else "No support server configured.", False),
                 ("Links", ui.link_lines({k: v for k, v in self.links.items()
                                          if k != "Support server"}) or "—", False),
-                ("What to include", "The file (or its hash), the run status line shown under "
-                                    "your result, and what you expected to see.", False),
+                ("What to include", "The script you uploaded and a short description of "
+                                    "what you expected to see.", False),
             ],
             footer="Page 2/2 · use the buttons to switch")
 
@@ -132,7 +129,8 @@ def support_embed(links: dict[str, str], *, status: str = "") -> discord.Embed:
     if rest:
         fields.append(("Other links", ui.link_lines(rest), False))
     fields.append(("When you ask for help, include",
-                   "the file or its SHA-256, the run status line, and the family you expected.", False))
+                   "the script you uploaded and a short description of what you expected.",
+                   False))
     return ui.embed("CatLog support", "Here is how to reach a human.", fields=fields)
 
 
@@ -141,13 +139,13 @@ class SupportModal(discord.ui.Modal, title="CatLog support request"):
         label="What happened?",
         style=discord.TextStyle.paragraph,
         max_length=900,
-        placeholder="e.g. MoonVeil sample returns an unreadable trace")
+        placeholder="what went wrong, in your own words")
     details = discord.ui.TextInput(
         label="Anything else? (optional)",
         style=discord.TextStyle.paragraph,
         required=False,
         max_length=900,
-        placeholder="family, expected result, link to the file")
+        placeholder="what you expected to see")
 
     def __init__(self, links: dict[str, str], status: str) -> None:
         super().__init__()

@@ -216,35 +216,54 @@ class Startup(unittest.TestCase):
     def test_startup_reports_missing_binaries(self) -> None:
         import run
         import binpath
-        saved = binpath.BIN
-        binpath.BIN = "/nonexistent-catlog-bin"
+        saved = (binpath.BIN, binpath.LOCAL, os.environ.get("LUAU_BIN"))
+        binpath.BIN = binpath.LOCAL = "/nonexistent-catlog-bin"
         os.environ["LUAU_BIN"] = "/nonexistent-catlog-bin"
         try:
-            missing = run.check_luau()
+            problems = run.check_luau()
         finally:
-            binpath.BIN = saved
-            os.environ.pop("LUAU_BIN", None)
-        self.assertEqual(len(missing), 2, missing)
-        self.assertTrue(any("luau" in m for m in missing))
+            binpath.BIN, binpath.LOCAL = saved[0], saved[1]
+            if saved[2] is None:
+                os.environ.pop("LUAU_BIN", None)
+            else:
+                os.environ["LUAU_BIN"] = saved[2]
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(any("luau" in p for p in problems))
+        self.assertTrue(any("build_luau.sh" in p for p in problems),
+                        "the message must say how to fix it")
 
 
 class Deployment(unittest.TestCase):
-    def test_binaries_are_executable(self) -> None:
-        """A committed-but-not-executable luau is the bug that bit us once."""
+    def test_binaries_are_executable_and_match_this_cpu(self) -> None:
+        """Executable is not enough: a binary for another CPU dies at run time."""
+        import binpath
         for name in ("luau", "luau-compile"):
-            path = ROOT / "catlog" / "bin" / name
-            if not path.is_file():
-                self.skipTest(f"{name} not present (run scripts/fetch_luau.sh)")
+            path = binpath.tool(name)
+            if not path or not os.path.isfile(path):
+                self.skipTest(f"{name} not built here (run scripts/build_luau.sh)")
             self.assertTrue(os.access(path, os.X_OK), f"{path} is not executable")
+            self.assertIsNone(binpath.arch_problem(path), path)
 
     def test_engine_reports_ready(self) -> None:
         from bot.runner import engine_available
+        if not engine_available():
+            self.skipTest("engine not installed on this host (scripts/build_luau.sh)")
         self.assertTrue(engine_available())
 
-    def test_gitignore_covers_the_secrets(self) -> None:
+    def test_no_binary_is_committed(self) -> None:
+        """Binaries are per-CPU: committing one breaks everyone else's host."""
+        import subprocess
+        try:
+            tracked = subprocess.run(["git", "ls-files", "catlog/bin"], cwd=ROOT,
+                                     capture_output=True, text=True, timeout=20).stdout.split()
+        except (OSError, subprocess.SubprocessError):
+            self.skipTest("git not available")
+        self.assertEqual(tracked, [], f"binaries are tracked by git: {tracked}")
+
+    def test_gitignore_covers_the_secrets_and_the_binaries(self) -> None:
         text = (ROOT / ".gitignore").read_text()
         self.assertIn(".env", text)
-        self.assertNotIn("catlog/bin/luau", text, "the binaries ship with the repo")
+        self.assertIn("catlog/bin/luau", text)
 
     def test_no_env_file_is_committed(self) -> None:
         self.assertFalse((ROOT / ".env").exists(), "an .env in the tree would leak the token")
