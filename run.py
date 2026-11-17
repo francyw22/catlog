@@ -103,8 +103,8 @@ def main() -> None:
         print("CatLog will start, but `.l` cannot run:", file=sys.stderr)
         for line in missing:
             print(f"  - {line}", file=sys.stderr)
-        print("  fix: scripts/fetch_luau.sh   (or point LUAU_BIN at the directory "
-              "holding luau and luau-compile)\n", file=sys.stderr)
+        print("  one command fixes it: scripts/build_luau.sh "
+              "(x86-64 without a toolchain: scripts/fetch_luau.sh)\n", file=sys.stderr)
 
     try:
         asyncio.run(botmain.start(cfg))
