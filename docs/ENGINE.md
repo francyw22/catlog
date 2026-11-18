@@ -168,6 +168,14 @@ Those operations use CatLog's empty virtual filesystem; they never access the
 host filesystem. File reads/listings are now explicit trace statements, and a
 caught fake-file error does not include the temporary harness path.
 
+The larger WeAreDevs v1.0.0 sample attached by the user initially stopped at
+`attempt to compare userdata < number`: a generated global such as
+`snK2IZ6g6O6TO7` was being modeled as a truthy proxy instead of an absent
+identifier. The Prometheus-mode filter now also recognizes long mixed-case
+identifiers with several interleaved digits. The regression fixture finishes
+with two statements and zero missing APIs; its virtual filesystem remains
+empty, so this envlog is not a recovered hidden payload.
+
 The user-provided reference is
 [Prometheus-WeAre-Devs-Dumper](https://github.com/hutaoshusband/Prometheus-WeAre-Devs-Dumper).
 CatLog keeps its own engine/runtime rather than embedding that repository's

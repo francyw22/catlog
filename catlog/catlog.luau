@@ -5777,16 +5777,21 @@ R.setmetatable(ENV, {
 		-- Keep ordinary Roblox/executor CamelCase globals: generated identifiers
 		-- have several upper/lower transitions, unlike names such as HttpService.
 		if CFG.prometheus_mode and #k >= 10 then
-			local lastCase, transitions = 0, 0
+			local lastCase, transitions, digits = 0, 0, 0
 			for i = 1, #k do
 				local c = R.sub(k, i, i)
 				local case = R.find(c, "%u") and 1 or R.find(c, "%l") and 2 or 0
+				if R.find(c, "%d") then digits += 1 end
 				if case > 0 then
 					if lastCase > 0 and case ~= lastCase then transitions += 1 end
 					lastCase = case
 				end
 			end
-			if transitions >= 4 then return nil end
+			-- Some WeAreDevs builds interleave several digits into otherwise
+			-- mixed-case cache names (e.g. snK2IZ6g6O6TO7), leaving only two
+			-- or three case transitions. Ordinary CamelCase API names do not
+			-- have that many digits, so keep them proxyable.
+			if transitions >= 4 or (digits >= 3 and transitions >= 2) then return nil end
 		end
 		-- `package` es la prueba de vida de Hercules: en Roblox no existe, y si
 		-- aqui apareciera un proxy truthy, su comprobacion de integridad
