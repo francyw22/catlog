@@ -198,6 +198,17 @@ def _result_files(payload: bytes) -> list[discord.File]:
             for i, part in enumerate(parts)]
 
 
+def _preview_text(payload: bytes) -> str:
+    """A short code preview to place immediately above the uploaded dump."""
+    lines = payload.decode("utf-8", "replace").splitlines()[:3]
+    if not lines:
+        return ""
+    # Discord's message limit is 2000 chars; clipping each preview line keeps
+    # the three-line preview well below it even for minified dumps.
+    lines = [line if len(line) <= 500 else line[:497] + "..." for line in lines]
+    return "```lua\n" + "\n".join(lines) + "\n```"
+
+
 def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.Embed:
     colour = ui.OK if result.ok and result.status.startswith("finished") else ui.WARN
     fields = [
@@ -300,7 +311,6 @@ def register(b: CatLogBot) -> None:
                         name="Not read",
                         value=ui.clip("\n".join(f"• {s}" for s in skipped[:6]), 1024),
                         inline=False)
-                await thinking.edit(embed=embed)
                 if payload:
                     files = _result_files(payload)
                     # Discord allows 10 files per message: the result plus the rest
@@ -313,13 +323,24 @@ def register(b: CatLogBot) -> None:
                         note.append(f"the result is large, so it is in {len(files)} parts")
                     if extras:
                         note.append(f"plus {len(extras[:9])} other file(s) from the zip")
+                    content = _preview_text(payload)
+                    if note:
+                        content = (content + "\n\n" if content else "") + "Uploaded: " + ", ".join(note) + "."
                     await ctx.reply(
-                        content=("Uploaded: " + ", ".join(note) + "." if note else None),
+                        content=content or None,
                         files=files,
                         view=views.ResultView(owner_id=ctx.author.id, result_bytes=payload,
                                               output_name="catlog_result.lua",
                                               status=result.status, seconds=result.seconds,
                                               links=b.links))
+                    if result.ok:
+                        # On success, the preview + attachment replaces the
+                        # redundant "CatLog finished" embed.
+                        await thinking.delete()
+                    else:
+                        await thinking.edit(embed=embed)
+                else:
+                    await thinking.edit(embed=embed)
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()

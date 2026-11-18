@@ -78,7 +78,10 @@ class Commands(unittest.TestCase):
 
             async def reply(self, **kwargs):
                 self.replies.append(kwargs)
-                return SimpleNamespace(edit=self._edit)
+                index = len(self.replies) - 1
+                async def delete():
+                    self.replies[index]["deleted"] = True
+                return SimpleNamespace(edit=self._edit, delete=delete)
 
             async def _edit(self, **kwargs):
                 self.replies.append(kwargs)

@@ -58,7 +58,10 @@ class FakeCtx:
 
     async def reply(self, **kwargs):
         self.replies.append(kwargs)
-        return SimpleNamespace(edit=self._edit)
+        index = len(self.replies) - 1
+        async def delete():
+            self.replies[index]["deleted"] = True
+        return SimpleNamespace(edit=self._edit, delete=delete)
 
     async def _edit(self, **kwargs):
         self.replies.append(kwargs)
@@ -103,15 +106,15 @@ class TextsAreClean(unittest.TestCase):
         run_cmd(bot, "links", ctx)
         check_ctx(ctx, "links")
 
-    def test_result_embed_does_not_explain_the_method(self) -> None:
-        """No 'this is not the original source' hints in the reply."""
+    def test_success_reply_has_preview_not_finished_embed(self) -> None:
         bot = fresh_bot()
         ctx = FakeCtx()
         run_cmd(bot, "l", ctx)
-        text = "\n".join(collect_strings(r["embed"]) for r in ctx.replies if "embed" in r)
-        for phrase in ("not the original source", "paths that executed",
-                       "no comments** apart from the banner", "run trace"):
-            self.assertTrue(phrase not in text.lower(), f"still revealing: {phrase!r}")
+        self.assertTrue(ctx.replies[0].get("deleted"))
+        final = ctx.replies[-1]
+        self.assertNotIn("embed", final)
+        self.assertTrue(final["content"].startswith("```lua\n"))
+        self.assertIn("files", final)
         check_ctx(ctx, "l")
 
     def test_no_attachment_reply_is_clean(self) -> None:

@@ -40,11 +40,19 @@ class FakeMessage:
 
 
 class FakeReply:
-    def __init__(self) -> None:
+    def __init__(self, ctx: "FakeCtx", index: int) -> None:
+        self.ctx = ctx
+        self.index = index
         self.edits: list[object] = []
+        self.deleted = False
 
     async def edit(self, **kwargs) -> None:
         self.edits.append(kwargs)
+        self.ctx.replies[self.index].update(kwargs)
+
+    async def delete(self) -> None:
+        self.deleted = True
+        self.ctx.replies[self.index]["deleted"] = True
 
 
 class FakeCtx:
@@ -55,7 +63,7 @@ class FakeCtx:
 
     async def reply(self, **kwargs):
         self.replies.append(kwargs)
-        return FakeReply()
+        return FakeReply(self, len(self.replies) - 1)
 
     async def send(self, **kwargs):
         self.replies.append(kwargs)
@@ -91,9 +99,13 @@ def test_lua_attachment_returns_one_result() -> None:
     payload = read_upload(files[0][0])
     text = payload.decode("utf-8")
     assert text.splitlines()[0] == "-- Logged with Catmio | https://discord.gg/2aDSEyhcq"
-    comment_lines = [line for line in text.splitlines() if "--" in line]
+    comment_lines = [line for line in text.splitlines() if line.lstrip().startswith("--")]
     assert len(comment_lines) == 1, comment_lines
-    assert "interaction" in ctx.replies[0] or "embed" in ctx.replies[0]
+    final_message = ctx.replies[-1]
+    expected_preview = "```lua\n" + "\n".join(text.splitlines()[:3]) + "\n```"
+    assert final_message["content"] == expected_preview
+    assert "CatLog finished" not in str(final_message)
+    assert ctx.replies[0].get("deleted") is True
 
 
 def test_zip_returns_result_plus_its_files() -> None:
