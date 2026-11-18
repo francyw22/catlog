@@ -1,8 +1,6 @@
-"""CatLog job runner: one subprocess, one validated argument vector.
+"""CatLog job runner: known engines, validated argv, and throwaway workdirs.
 
-The only process this bot ever starts is ``catlog/deob.py`` with an argument
-list built here. No shell, no string interpolation into a command line, no
-user-controlled path.
+No shell, no user-built command, and no user-controlled filesystem path.
 """
 from __future__ import annotations
 
@@ -21,6 +19,8 @@ LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent / "catlog" / "deob.py"
+LURAPH_DRIVER = HERE.parent / "catlog" / "luraph" / "deob.js"
+LURAPH_PLUGIN = LURAPH_DRIVER.parent
 
 
 # Anything that looks like a host detail. A status line is shown to Discord
@@ -131,6 +131,101 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
                          recovered, time.monotonic() - started)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+async def run_luraph_job(source: bytes, *, plugin: str, timeout: int = 180,
+                         max_output: int = 8 * 1024 * 1024,
+                         name: str = "input.lua") -> JobResult:
+    """Run the bundled Luraph v14/v15 source lifter, without trace fallback.
+
+    `plugin` is selected from the validated version banner by the caller and is
+    restricted here too. If the upstream pipeline falls back to a behavior
+    trace, that trace is deliberately not returned as a successful deobfuscation.
+    """
+    import time
+
+    if plugin not in {"luraph_v14", "luraph_v15"}:
+        raise ValueError("unsupported Luraph plugin")
+    started = time.monotonic()
+    workdir = Path(tempfile.mkdtemp(prefix="catlog_luraph_"))
+    try:
+        input_path = workdir / "input.lua"
+        output_path = workdir / "result.lua"
+        input_path.write_bytes(source)
+        node = os.environ.get("NODE_BIN") or shutil.which("node")
+        if not node or not LURAPH_DRIVER.is_file():
+            return JobResult(False, "the Luraph lifter is not installed on this host",
+                             None, "", [], time.monotonic() - started)
+
+        env = dict(os.environ)
+        env.pop("DISCORD_TOKEN", None)
+        env.setdefault("LUAU_BIN", str(HERE.parent / ".luau-local"))
+        cmd = [node, str(LURAPH_DRIVER), str(input_path), "--plugin", plugin,
+               "-o", str(output_path), "--timeout", str(timeout),
+               "--budget", str(timeout)]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, cwd=str(LURAPH_PLUGIN), env=env,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                limit=1 << 20)
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            return JobResult(False, "the Luraph lifter ran out of time", None, "", [],
+                             time.monotonic() - started)
+        except OSError as exc:
+            LOG.warning("Luraph lifter could not start: %s", type(exc).__name__)
+            return JobResult(False, "the Luraph lifter could not start on this host",
+                             None, "", [], time.monotonic() - started)
+
+        log = (out + b"\n" + err).decode("utf-8", "replace")
+        if proc.returncode != 0 or not output_path.is_file():
+            LOG.warning("Luraph lifter failed: %s", _redact_for_log(log))
+            return JobResult(False, "the Luraph lifter could not recover this sample",
+                             None, "", [], time.monotonic() - started)
+        if re.search(r"writing (?:the )?behavio[u]?r trace|devirtualization produced no output",
+                     log, re.IGNORECASE):
+            return JobResult(False, "no source lift was produced; behavior traces are not substituted",
+                             None, "", [], time.monotonic() - started)
+        data = output_path.read_bytes()
+        if not data.strip():
+            return JobResult(False, "the Luraph lifter produced an empty result",
+                             None, "", [], time.monotonic() - started)
+        if len(data) > max_output:
+            return JobResult(False,
+                             f"output is larger than the {max_output // (1024 * 1024)} MB limit",
+                             None, "", [], time.monotonic() - started)
+        label = "v14 experimental" if plugin == "luraph_v14" else "v15"
+        return JobResult(True, f"Luraph {label} source lift finished", data,
+                         "luraph_deobfuscated.lua", [], time.monotonic() - started)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def luraph_problem() -> str | None:
+    """Check only the local prerequisites used by the dedicated Luraph lifter."""
+    if not LURAPH_DRIVER.is_file():
+        return "the Luraph lifter is not installed on this host"
+    if not (os.environ.get("NODE_BIN") or shutil.which("node")):
+        return "Node.js is not installed on this host"
+    sys.path.insert(0, str(HERE.parent / "catlog"))
+    import binpath
+    for name in ("luau", "luau-ast"):
+        path = binpath.tool(name)
+        if not os.path.isfile(path):
+            return f"{name} is not installed on this host"
+        if not os.access(path, os.X_OK):
+            try:
+                os.chmod(path, 0o755)
+            except OSError:
+                return f"{name} is not executable on this host"
+        if not os.access(path, os.X_OK):
+            return f"{name} is not executable on this host"
+        problem = binpath.arch_problem(path)
+        if problem:
+            return f"{name} is {problem}"
+    return None
 
 
 def _safe_name(name: str) -> str:

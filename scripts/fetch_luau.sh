@@ -22,6 +22,6 @@ else
     curl -fsSL "$url" -o "$tmp/luau.zip"
     unzip -o -q "$tmp/luau.zip" -d "$dir"
 fi
-chmod +x "$dir/luau" "$dir/luau-compile" 2>/dev/null || true
-rm -f "$dir/luau-ast" "$dir/luau-analyze"
+chmod +x "$dir/luau" "$dir/luau-compile" "$dir/luau-ast" 2>/dev/null || true
+rm -f "$dir/luau-analyze"
 "$dir/luau" --version || true
