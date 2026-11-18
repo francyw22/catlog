@@ -1,1 +1,0 @@
-local e="ENVLOG_OK"local F=42 print(e,F,"Prometheus preset sample")

@@ -84,9 +84,7 @@ DOCS_URL=
 | `bot/chunker.py` | splits an oversized result at a point that cannot be inside a string |
 | `bot/` | Discord front end: prefix commands only, no slash commands, no voice |
 
-## Security (tested, not promised)
-
-`tests/test_security.py` — 15 checks, all passing:
+## Security boundaries
 
 | attack | defence |
 |---|---|
@@ -164,37 +162,18 @@ running `unzip` yourself.
 * a member over 2 MB, an archive over 6 MB, or more than 40 files: refused by reading the header, never decompressed;
 * Discord allows 10 files per message, so the result plus the first 9 files go out; the rest are named in the embed.
 
-## Tests
-
-```bash
-scripts/run_tests.sh
-```
-
-| suite | what it proves |
-|---|---|
-| `tests/test_bot.py` — 30 checks | zips (entry point, traversal, bombs, corrupt archives), splitting, hostile filenames, reply-to-attachment, startup (intents, silence of the voice warning, missing binaries), deployment sanity |
-| `tests/test_flow.py` — 5 checks | `.l` and `.detect` run end to end with a fake context; the uploaded bytes are read back from the file object, which is how the closed-file bug was caught |
-| `tests/test_security.py` — 15 checks | the attack table below |
-
 ## What the output is
 
 The result is what the script did during one run, written back as Luau. Not
 every obfuscator can be followed to the end; when CatLog cannot finish, the file
 says so instead of pretending otherwise.
 
-## Prometheus preset envlog fixtures
+## Prometheus / WeAreDevs envlog
 
-CatLog runs generated Prometheus samples through its normal instrumented Luau
-runtime; it does not dispatch these inputs to a source deobfuscator. The
-fixture corpus records `print("ENVLOG_OK", 42, "Prometheus preset sample")`
-for all six presets in the upstream preset table: Minify, Weak, Cff, Vmify,
-Medium and Strong. Cff and Vmify are upstream test/custom-pipeline presets;
-Minify, Weak, Medium and Strong are the advertised presets. The inputs, output
-hashes and pinned upstream revision are documented in
-`tests/fixtures/prometheus_presets/`.
-
-Prometheus is not vendored into CatLog; only generated test fixtures are kept.
-Based on Prometheus by Elias Oelschner, https://github.com/prometheus-lua/Prometheus
+Prometheus and WeAreDevs samples run through CatLog's instrumented Luau
+runtime. CatLog records only operations observed during that run; it does not
+switch to a static source deobfuscator. WeAreDevs' mixed-case, digit-interleaved
+private globals are treated as absent environment names, not executor APIs.
 
 ## Project links
 

@@ -74,7 +74,7 @@ Even on your own home line, none of this matters if the address is not yours:
 
 ## What the bot blocks on its own
 
-`bot/fetch.py`, verified in `tests/test_fetch.py`:
+`bot/fetch.py`:
 
 | protection | effect |
 |---|---|

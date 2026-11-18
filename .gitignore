@@ -12,7 +12,3 @@ catlog/bin/luau-compile
 .recovered/
 __pycache__/
 *.pyc
-
-# catlog writes its output next to the input by default; a fixture run must
-# not leave a 80 KB trace inside tests/fixtures
-tests/fixtures/output/
