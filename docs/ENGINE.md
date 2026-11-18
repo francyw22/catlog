@@ -77,7 +77,8 @@ Honest, measured with `tests/test_families.py`:
 | PSU | stops on a nil call inside its own code |
 | MoonVeil | its VM decodes its bytecode (1 396 reads), then asks for 100 bytes from a 69-byte blob: the sample is truncated |
 | MoonSec | its loader fetches a pastebin that now returns 404 |
-| Prometheus, 77fuscator, SynapseXen | not solved yet |
+| Prometheus / WeAreDevs v1.0.0 sample | dynamic envlog: 5 observed statements, no source deobfuscation; other variants still unverified |
+| 77fuscator, SynapseXen | not solved yet |
 
 11 of 12 families run with **zero** environment gaps.
 
@@ -154,3 +155,19 @@ The `AnsweredSmitty.lua` regression fixture also records an important failure
 mode: its VM finishes without any observed statements or recovered source.
 CatLog now returns no dump in that case; successful termination alone is not a
 PASS and an environment banner is never uploaded as script code.
+
+## Prometheus / WeAreDevs as an envlog
+
+The stable sample at `tests/fixtures/prometheus_wearedevs_1_0_0.lua` goes through
+the ordinary CatLog Luau harness. Its fingerprint enables a narrowly scoped
+runtime rule for obfuscator-generated mixed-case globals; the result remains
+an environment trace, not reconstructed source. The sample logs `listfiles`
+for `/` and `/app`, then `readfile` attempts for `/bot.py` and `/app/bot.py`.
+Those operations use CatLog's empty virtual filesystem; they never access the
+host filesystem. File reads/listings are now explicit trace statements, and a
+caught fake-file error does not include the temporary harness path.
+
+The user-provided reference is
+[Prometheus-WeAre-Devs-Dumper](https://github.com/hutaoshusband/Prometheus-WeAre-Devs-Dumper).
+CatLog keeps its own engine/runtime rather than embedding that repository's
+implementation; the reference repository currently has no `LICENSE` file.

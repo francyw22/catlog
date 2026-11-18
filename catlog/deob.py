@@ -1,13 +1,8 @@
 """
-deobf -- run a Lua(u) script once inside a fake Roblox (catlog.luau) and write
-what it actually did, as readable Luau.
-
-    python3 deobf/deob.py script.lua -o result.lua
-
-There is one engine (engine.py + catlog.luau + harness.py): no per-family
-detection, no bytecode lifting. What lands in the output is the behaviour the
-script really performed in the environment -- the same thing a script can
-observe on Roblox.
+CatLog's dynamic envlogger runs a Lua(u) script in its fake Roblox/executor
+runtime and writes the operations it actually performed as readable Luau.
+Prometheus/WeAreDevs detection only selects runtime compatibility behavior;
+it does not replace the envlog with a source deobfuscator.
 """
 import argparse
 import os

@@ -114,7 +114,9 @@ return function(ctx)
 
 	local function readNode(p)
 		local n = FS[p]
-		if not n then R.error("file or directory not found: " .. p, 2) end
+		-- Error text is part of what user code can observe through pcall; level 0
+		-- prevents a temporary harness path from leaking into that text.
+		if not n then R.error("file or directory not found: " .. p, 0) end
 		return n
 	end
 	X.writefile = cclosure(function(path, data)
@@ -137,18 +139,24 @@ return function(ctx)
 		emit({ text = "appendfile(" .. fmt(path) .. ")" })
 	end)
 	X.readfile = cclosure(function(path)
+		local requested = path
 		path = normPath(path)
+		emit({ text = "readfile(" .. fmt(requested) .. ")" })
 		local n = readNode(path)
-		if n.dir then R.error("cannot read a directory: " .. path, 2) end
+		if n.dir then R.error("cannot read a directory: " .. path, 0) end
 		return n.data
 	end)
 	X.isfile = cclosure(function(path)
+		local requested = path
 		path = normPath(path)
+		emit({ text = "isfile(" .. fmt(requested) .. ")" })
 		local n = FS[path]
 		return n ~= nil and not n.dir
 	end)
 	X.isfolder = cclosure(function(path)
+		local requested = path
 		path = normPath(path)
+		emit({ text = "isfolder(" .. fmt(requested) .. ")" })
 		local n = FS[path]
 		return n ~= nil and n.dir == true
 	end)
@@ -171,7 +179,9 @@ return function(ctx)
 		if n and not n.dir then FS[path] = nil end
 	end)
 	X.listfiles = cclosure(function(path)
+		local requested = path
 		path = normPath(path)
+		emit({ text = "listfiles(" .. fmt(requested) .. ")" })
 		local out = {}
 		local prefix = path == "" and "" or (path .. "/")
 		for k, n in R.pairs(FS) do

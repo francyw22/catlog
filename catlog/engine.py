@@ -1,11 +1,8 @@
 """
-El unico motor: el script se ejecuta una vez dentro del mock de Roblox
-(catlog.luau sobre harness.py) y la salida es la traza de lo que hizo,
-reconstruida como Luau legible.
-
-No hay codigo por familia, ni deteccion, ni lifting de bytecode: el resultado
-depende solo de lo que el script hizo de verdad en el entorno, que es
-exactamente lo que un script puede observar en Roblox.
+CatLog's dynamic engine runs scripts in its fake Roblox/executor environment
+(catlog.luau + harness.py) and emits only the observed behavior trace.
+Prometheus detection selects a narrow compatibility setting in that same
+runtime; it does not switch to a source deobfuscator.
 """
 import os
 import re
@@ -16,6 +13,14 @@ import tempfile
 
 import harness
 import traceout as trace
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+try:
+    from bot.detector import best as _best_fingerprint
+except ImportError:                              # standalone engine checkout
+    _best_fingerprint = None
 
 
 def _family_of(path):
@@ -50,8 +55,6 @@ def static_source(name, source, allow_external=False):
         except ImportError as e:                       # noqa: BLE001
             return None, "luaobf.py no importable: %s" % e
         return luaobf.static_source(source)
-    if low == "prometheus":
-        return _node_backend(source, "prometheus_leakd", ["bin/pdeobf.js"], ["-q"])
     if low in ("ironbrew2", "aztupbrew"):
         code, why = ib2_deobf(source)
         if code:
@@ -60,40 +63,6 @@ def static_source(name, source, allow_external=False):
         return None, why
     return None, "sin backend estatico para " + name
 
-
-def _node_backend(source, folder, argv, extra=()):
-    """Ejecuta un backend Node del repo (deobf/backends/<folder>) sobre `source`.
-
-    Solo se acepta la salida si compila: es la misma regla que en luaobf.py.
-    """
-    node = shutil.which("node")
-    if not node:
-        return None, "node no esta instalado"
-    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backends", folder)
-    main = os.path.join(root, argv[0])
-    if not os.path.isfile(main):
-        return None, "backend ausente: " + main
-    inp = tempfile.mktemp(suffix=".lua")
-    out = tempfile.mktemp(suffix=".lua")
-    with open(inp, "w", encoding="utf-8") as f:
-        f.write(source)
-    try:
-        r = subprocess.run([node, main, inp, "-o", out, *extra], cwd=root,
-                           capture_output=True, text=True, timeout=900)
-    except subprocess.TimeoutExpired:
-        return None, "el backend agoto el tiempo"
-    finally:
-        try:
-            os.unlink(inp)
-        except OSError:
-            pass
-    if not os.path.isfile(out):
-        return None, "sin salida: " + (r.stderr or r.stdout or "").strip()[-300:]
-    code = open(out, encoding="utf-8", errors="replace").read()
-    os.unlink(out)
-    if not code.strip() or not _parses_luau(code):
-        return None, "la salida del backend no compila como Luau"
-    return code, None
 
 
 def ib2_deobf(source):
@@ -150,16 +119,25 @@ def _parses_luau(code):
 
 def _deobfuscate(input_path, source, out_path, args):
     """Ejecuta `source` en el mock y escribe la traza legible en `out_path`."""
-    # 1) si hay backend estatico probado, manda el: es fuente, no traza
-    name = getattr(args, "obfuscator", None) or _family_of(input_path)
-    code, why = static_source(name, source, getattr(args, "allow_external", False))
+    # Prometheus is still run by CatLog's instrumented Luau runtime. Its
+    # content fingerprint only enables compatibility semantics for private
+    # mixed-case VM globals; it never selects a source deobfuscator.
+    detected_prometheus = False
+    if _best_fingerprint:
+        hit, _hits = _best_fingerprint(source)
+        detected_prometheus = bool(hit and hit.obfuscator == "prometheus")
+    name = getattr(args, "obfuscator", None) or \
+        ("prometheus" if detected_prometheus else _family_of(input_path))
+    prometheus_mode = detected_prometheus or name.lower() == "prometheus"
+    code, why = (None, None) if prometheus_mode else \
+        static_source(name, source, getattr(args, "allow_external", False))
     if code:
         with open(out_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(code)
         print("[*] fuente estatica (%s): %d bytes" % (name, len(code)))
         print("[+] result: " + out_path)
         return out_path
-    if getattr(args, "allow_external", False) and name.lower() in ("luaobfuscator", "prometheus", "ironbrew2"):
+    if getattr(args, "allow_external", False) and name.lower() in ("luaobfuscator", "ironbrew2"):
         print("[!] herramienta externa no disponible:", why, file=sys.stderr)
     workdir = tempfile.mkdtemp(prefix="deobf_")
     trace_path = os.path.join(workdir, os.path.basename(input_path) + ".deobf.luau")
@@ -167,6 +145,8 @@ def _deobfuscate(input_path, source, out_path, args):
     job = Job(input_path, trace_path, args)
     runner = harness.Runner(job)
     cfg = harness.user_cfg(args, harness.base_cfg(args))
+    if prometheus_mode:
+        cfg["prometheus_mode"] = True
     body, err = runner.run(source, cfg)
     # Un loader grande casi nunca lleva el payload dentro: se lo pide por HTTP a
     # un pastebin (MoonSec). Si el run pidio URLs y no hay cache, se descargan y
