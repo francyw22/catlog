@@ -195,6 +195,15 @@ def _deobfuscate(input_path, source, out_path, args):
     parts, rec_summary, body = harness.take_recover(body)
     body, strings = trace.take_strings(body)
     artifacts = harness.write_artifacts(parts, chunks, out_path, getattr(args, "chunks", None))
+    # A completed run is not automatically a dump. In particular, VM-only
+    # scripts can finish without exposing any statement or source payload; do
+    # not ship the CatLog banner as if it were recovered program code.
+    if trace.stmt_count(body) == 0:
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("")
+        print("[*] no executable script code was observed; no dump produced", file=sys.stderr)
+        shutil.rmtree(workdir, ignore_errors=True)
+        return out_path
     body = trace.recover_note(body, rec_summary, len(artifacts)) or body
     text = trace.render(trace.header(input_path) + body, args, preamble=False)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:

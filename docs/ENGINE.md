@@ -127,3 +127,30 @@ cosmetic: stock Luau raises `attempt to index vector with 'Magnitude'`, so an
 anti-tamper check that reads `v.Magnitude` correctly concludes the host is
 fake. Releases from upstream are x86-64 only, which is the other reason to
 build: on ARM there is nothing to download.
+
+## Luau core and optional Lune oracle
+
+CatLog keeps the target execution and instrumentation in **Luau**: the engine
+needs its fake executor environment, mutable `getfenv`/`loadstring` behavior,
+proxy hooks, and statement logger. Lune is not a drop-in replacement for that
+runtime. A local compatibility check with Lune 0.11.1 found that the generated
+CatLog harness exceeds Lune's 200-local register limit; Lune also does not
+install Roblox datatype globals in a plain script by default.
+
+Instead, Lune is used where its strengths are real and independently testable:
+its `@lune/roblox` module supplies Roblox datatype implementations, so an
+optional differential test runs one stable datatype fixture both through
+CatLog's instrumented Luau model and through those reference implementations.
+It does not execute user scripts as a substitute for CatLog, nor is a Lune run
+counted as a recovered source dump.
+
+```sh
+LUAU_BIN=.luau-local LUNE_BIN=/path/to/lune \
+  python3 -m pytest -q tests/test_lune_parity.py
+```
+
+The Lune check skips when `LUNE_BIN` is unset and `lune` is not on `PATH`.
+The `AnsweredSmitty.lua` regression fixture also records an important failure
+mode: its VM finishes without any observed statements or recovered source.
+CatLog now returns no dump in that case; successful termination alone is not a
+PASS and an environment banner is never uploaded as script code.

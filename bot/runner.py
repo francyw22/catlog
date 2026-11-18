@@ -120,6 +120,13 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
                              None, "", [], time.monotonic() - started)
         payload = data                        # in memory from here on
         recovered = _read_recovered(workdir)  # also in memory
+        if not payload.strip():
+            # A validly terminated analysis with no observed script statements
+            # is not a successful dump. Keep any recovered payload metadata, but
+            # never upload an empty file or a CatLog-only comment banner.
+            return JobResult(False,
+                             "no executable script code was observed; no dump produced",
+                             None, "", recovered, time.monotonic() - started)
         return JobResult(True, status or "finished", payload, "catlog_result.lua",
                          recovered, time.monotonic() - started)
     finally:

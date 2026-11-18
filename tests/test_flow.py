@@ -16,13 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "catlog"))
 
-SAMPLE = ROOT / "tests" / "fixtures" / "sample_obfuscated.lua"
-if not SAMPLE.is_file():                     # keep the suite runnable without the fixture
-    SAMPLE = ROOT / "tests" / "fixtures" / "_generated.lua"
-    SAMPLE.write_text(
-        'local a,b,c = 1,2,3\n'
-        'local function f(x) return x * 2 end\n'
-        'print(f(a + b + c))\n')
+SAMPLE = ROOT / "tests" / "fixtures" / "sample_observable.lua"
+OBFUSCATED = ROOT / "tests" / "fixtures" / "sample_obfuscated.lua"
 
 
 class FakeMessage:
@@ -151,7 +146,7 @@ def test_no_attachment_points_at_help() -> None:
 def test_detect_on_a_zip_reads_inside_it() -> None:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("pkg/init.lua", SAMPLE.read_text(errors="replace"))
+        z.writestr("pkg/init.lua", OBFUSCATED.read_text(errors="replace"))
     ctx = FakeCtx(FakeMessage("pack.zip", buf.getvalue()))
     run_command("detect", ctx)
     embed = ctx.replies[0]["embed"]
