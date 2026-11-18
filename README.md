@@ -182,20 +182,21 @@ The result is what the script did during one run, written back as Luau. Not
 every obfuscator can be followed to the end; when CatLog cannot finish, the file
 says so instead of pretending otherwise.
 
-## Three ways to give it a script
+## Prometheus preset envlog fixtures
 
-| you send | what happens |
-|---|---|
-| a `.lua`/`.luau`/`.txt` attachment | dumped |
-| ``` ```lua … ``` ``` in the message (or a single `inline` span) | dumped; the command word, the prose around it and the fence are not part of the script |
-| a link, or a whole `loadstring(game:HttpGet("…"))()` line | fetched, then dumped (`.get` sends it back untouched instead) |
-| `.l` as a **reply** to any of the above | same, without uploading twice |
+CatLog runs generated Prometheus samples through its normal instrumented Luau
+runtime; it does not dispatch these inputs to a source deobfuscator. The
+fixture corpus records `print("ENVLOG_OK", 42, "Prometheus preset sample")`
+for all six presets in the upstream preset table: Minify, Weak, Cff, Vmify,
+Medium and Strong. Cff and Vmify are upstream test/custom-pipeline presets;
+Minify, Weak, Medium and Strong are the advertised presets. The inputs, output
+hashes and pinned upstream revision are documented in
+`tests/fixtures/prometheus_presets/`.
 
-Precedence when a message has several: attachment, then pasted code, then link —
-the link is last because it is the only source that leaves the machine. A URL
-*inside* the pasted script is never mistaken for a link.
+Prometheus is not vendored into CatLog; only generated test fixtures are kept.
+Based on Prometheus by Elias Oelschner, https://github.com/prometheus-lua/Prometheus
 
-## Links
+## Project links
 
 * Support: https://discord.gg/2aDSEyhcq
 * Engine notes: `docs/ENGINE.md`

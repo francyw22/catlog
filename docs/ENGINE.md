@@ -77,7 +77,8 @@ Honest, measured with `tests/test_families.py`:
 | PSU | stops on a nil call inside its own code |
 | MoonVeil | its VM decodes its bytecode (1 396 reads), then asks for 100 bytes from a 69-byte blob: the sample is truncated |
 | MoonSec | its loader fetches a pastebin that now returns 404 |
-| Prometheus / WeAreDevs v1.0.0 sample | dynamic envlog: 5 observed statements, no source deobfuscation; other variants still unverified |
+| Prometheus / WeAreDevs v1.0.0 | dynamic envlog: 5 observed statements; no source deobfuscation |
+| Prometheus upstream presets | dynamic `print` envlog verified for Minify, Weak, Cff, Vmify, Medium and Strong; zero missing APIs in the fixture run |
 | 77fuscator, SynapseXen | not solved yet |
 
 11 of 12 families run with **zero** environment gaps.
@@ -171,3 +172,26 @@ The user-provided reference is
 [Prometheus-WeAre-Devs-Dumper](https://github.com/hutaoshusband/Prometheus-WeAre-Devs-Dumper).
 CatLog keeps its own engine/runtime rather than embedding that repository's
 implementation; the reference repository currently has no `LICENSE` file.
+
+### Official Prometheus presets
+
+The Prometheus GitHub project includes a CLI and a `src/presets.lua` table, so
+we used that instead of relying on an undocumented WeAreDevs HTTP API. The
+WeAreDevs page says its service uses Prometheus as its backend, but does not
+publish an API contract. The fixture manifest pins the upstream commit, seed,
+source and hashes.
+
+`tests/fixtures/prometheus_presets/` contains one tiny benign sample per
+upstream preset. CatLog runs all six through its normal instrumented Luau
+harness and records the same observed `print("ENVLOG_OK", 42, "Prometheus
+preset sample")`: Minify, Weak, Cff, Vmify, Medium and Strong. Cff/Vmify are
+marked upstream as test/custom-pipeline presets; the other four are the
+advertised presets. The test asserts completion, one logged statement and
+zero missing APIs for every fixture. This verifies dynamic envlogging, not
+source recovery and not every possible script under each preset.
+
+The upstream project has a modified MIT-style license with an attribution
+condition. CatLog does not vendor its implementation; attribution is recorded
+here and in the fixture README:
+
+> Based on Prometheus by Elias Oelschner, https://github.com/prometheus-lua/Prometheus
