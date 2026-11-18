@@ -47,7 +47,7 @@
   },
   "prometheus": {
    "display": "Prometheus / WeAreDevs",
-   "output": "behaviour trace",
+   "output": "static source reconstruction (bundled MIT backend)",
    "patterns": [
     {
      "id": "wearedevs_banner",

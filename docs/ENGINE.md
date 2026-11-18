@@ -77,7 +77,8 @@ Honest, measured with `tests/test_families.py`:
 | PSU | stops on a nil call inside its own code |
 | MoonVeil | its VM decodes its bytecode (1 396 reads), then asks for 100 bytes from a 69-byte blob: the sample is truncated |
 | MoonSec | its loader fetches a pastebin that now returns 404 |
-| Prometheus, 77fuscator, SynapseXen | not solved yet |
+| Prometheus / WeAreDevs | bundled MIT static backend; sample fixture reconstructs and compiles; output is not byte-for-byte original source |
+| 77fuscator, SynapseXen | not solved yet |
 
 11 of 12 families run with **zero** environment gaps.
 
@@ -154,3 +155,20 @@ The `AnsweredSmitty.lua` regression fixture also records an important failure
 mode: its VM finishes without any observed statements or recovered source.
 CatLog now returns no dump in that case; successful termination alone is not a
 PASS and an environment banner is never uploaded as script code.
+
+## Prometheus / WeAreDevs
+
+`catlog/backends/prometheus_leakd` vendors LeakD's MIT-licensed static
+analyzer, pinned to upstream commit `c07ee55e8c7a5c3b2498ff6ead6e8d85c40b6ff4`.
+A strong Prometheus fingerprint selects it automatically; no `--allow-external`
+flag is needed because this is bundled code, not an arbitrary system tool.
+Node.js 18+ is required. The engine accepts the result only when it is
+non-empty and parses as Luau. The deobfuscator normalizes formatting and local
+names, so the result is a source reconstruction, not byte-for-byte original
+source.
+
+`tests/fixtures/prometheus_wearedevs_1_0_0.lua` is the stable v1.0.0 sample.
+It reconstructs code that probes executor `listfiles` and `readfile` for
+`/bot.py` and `/app/bot.py`. Neither the protected sample nor its output is
+executed by CatLog or its regression test; treat the recovered code as
+untrusted and do not run it on a machine containing sensitive files.

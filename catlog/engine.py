@@ -1,11 +1,9 @@
 """
-El unico motor: el script se ejecuta una vez dentro del mock de Roblox
-(catlog.luau sobre harness.py) y la salida es la traza de lo que hizo,
-reconstruida como Luau legible.
-
-No hay codigo por familia, ni deteccion, ni lifting de bytecode: el resultado
-depende solo de lo que el script hizo de verdad en el entorno, que es
-exactamente lo que un script puede observar en Roblox.
+CatLog's dynamic engine runs scripts inside its fake Roblox environment
+(catlog.luau + harness.py) and renders observed behavior as readable Luau.
+A small number of bundled static analyzers (currently Prometheus / WeAreDevs)
+can produce a source reconstruction directly; completion alone is never proof
+that a dump exists.
 """
 import os
 import re
@@ -16,6 +14,14 @@ import tempfile
 
 import harness
 import traceout as trace
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+try:
+    from bot.detector import best as _best_fingerprint
+except ImportError:                              # standalone engine checkout
+    _best_fingerprint = None
 
 
 def _family_of(path):
@@ -34,24 +40,26 @@ class Job:
 
 
 def static_source(name, source, allow_external=False):
-    """Fuente real de familias con backend estatico probado (ver deobf/backends).
+    """Source from supported static analyzers (see catlog/backends).
 
-    Solo se devuelve si compila como Luau: un decompilador que escupe basura no
-    cuenta como "he sacado la fuente". Devuelve (codigo, motivo_si_no).
+    Only nonempty results that parse as Luau are accepted; a tool's completion
+    message alone does not count as recovered source. Returns (code, reason).
     """
-    # CatLog es el motor. Las herramientas de terceros NO son fallback: solo
-    # corren si se piden explicitamente con --allow-external.
+    low = name.lower()
+    # This backend is bundled, pinned, MIT-licensed, and statically analyzes
+    # input. It does not execute the protected script, so Prometheus samples can
+    # use it by default without enabling arbitrary external tools.
+    if low == "prometheus":
+        return _node_backend(source, "prometheus_leakd", ["bin/pdeobf.js"], ["-q"])
+    # Other optional third-party tools still require explicit opt-in.
     if not allow_external:
         return None, "herramientas externas desactivadas (usa --allow-external)"
-    low = name.lower()
     if low == "luaobfuscator":
         try:
             import luaobf
         except ImportError as e:                       # noqa: BLE001
             return None, "luaobf.py no importable: %s" % e
         return luaobf.static_source(source)
-    if low == "prometheus":
-        return _node_backend(source, "prometheus_leakd", ["bin/pdeobf.js"], ["-q"])
     if low in ("ironbrew2", "aztupbrew"):
         code, why = ib2_deobf(source)
         if code:
@@ -62,9 +70,9 @@ def static_source(name, source, allow_external=False):
 
 
 def _node_backend(source, folder, argv, extra=()):
-    """Ejecuta un backend Node del repo (deobf/backends/<folder>) sobre `source`.
+    """Run a repo-bundled Node backend (catlog/backends/<folder>) on `source`.
 
-    Solo se acepta la salida si compila: es la misma regla que en luaobf.py.
+    Its output is accepted only if nonempty and valid Luau, as for luaobf.py.
     """
     node = shutil.which("node")
     if not node:
@@ -87,6 +95,12 @@ def _node_backend(source, folder, argv, extra=()):
             os.unlink(inp)
         except OSError:
             pass
+    if r.returncode != 0:
+        try:
+            os.unlink(out)
+        except OSError:
+            pass
+        return None, "backend termino con error: " + (r.stderr or r.stdout or "").strip()[-300:]
     if not os.path.isfile(out):
         return None, "sin salida: " + (r.stderr or r.stdout or "").strip()[-300:]
     code = open(out, encoding="utf-8", errors="replace").read()
@@ -151,7 +165,12 @@ def _parses_luau(code):
 def _deobfuscate(input_path, source, out_path, args):
     """Ejecuta `source` en el mock y escribe la traza legible en `out_path`."""
     # 1) si hay backend estatico probado, manda el: es fuente, no traza
-    name = getattr(args, "obfuscator", None) or _family_of(input_path)
+    name = getattr(args, "obfuscator", None)
+    if not name and _best_fingerprint:
+        hit, _hits = _best_fingerprint(source)
+        if hit and hit.obfuscator == "prometheus":
+            name = hit.obfuscator
+    name = name or _family_of(input_path)
     code, why = static_source(name, source, getattr(args, "allow_external", False))
     if code:
         with open(out_path, "w", encoding="utf-8", newline="\n") as f:
