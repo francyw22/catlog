@@ -87,9 +87,6 @@ class HelpView(discord.ui.View):
                     (".l", "Dump a script. Attach it, paste it in a code block, "
                            "reply `.l` to a message that has one, or paste a link — a whole "
                            "`loadstring(game:HttpGet(\"https://…\"))()` line works too.", False),
-                    (".luraph", "Run the dedicated Luraph source lifter for v14.7–v14.9 "
-                                "(experimental) and v15.0–v15.1. It refuses to pass off a "
-                                "behavior trace as recovered source.", False),
                     (".get", "Fetch the script behind a link and send it back exactly as it "
                              "was served, without running anything.", False),
                     (".detect", "Name the obfuscator used — nothing is executed.", False),
