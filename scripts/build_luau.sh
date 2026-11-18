@@ -207,20 +207,20 @@ open(path, "w", encoding="utf-8").write(src)
 print("ldblib.cpp patched")
 PY2
 
-# -DLUAU_BUILD_TESTS=OFF keeps the build small and fast; the CLI targets are
-# what we need (Luau.Repl.CLI = luau, Luau.Compile.CLI = luau-compile).
+# -DLUAU_BUILD_TESTS=OFF keeps the build small and fast; the Luraph lifter
+# additionally needs Luau.Ast.CLI (luau-ast) to inspect VM syntax trees.
 if command -v cmake >/dev/null 2>&1; then
     cmake -B build -DCMAKE_BUILD_TYPE=Release \
           -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF ${CMAKE_ARGS:-} >/dev/null
-    cmake --build build --target Luau.Repl.CLI Luau.Compile.CLI -j "$jobs"
+    cmake --build build --target Luau.Repl.CLI Luau.Compile.CLI Luau.Ast.CLI -j "$jobs"
 else
     say "cmake not found, using the Makefile"
-    make -j "$jobs" luau luau-compile
+    make -j "$jobs" luau luau-compile luau-ast
 fi
 
 mkdir -p "$dest"
 found=0
-for exe in luau luau-compile; do
+for exe in luau luau-compile luau-ast; do
     for candidate in "build/$exe" "build/CMakeFiles/$exe" "build/$(find build -name "$exe" -type f 2>/dev/null | head -1)" "./$exe"; do
         if [ -f "$candidate" ]; then
             cp "$candidate" "$dest/$exe"
@@ -230,8 +230,8 @@ for exe in luau luau-compile; do
         fi
     done
 done
-if [ "$found" -ne 2 ]; then
-    say "the build finished but luau/luau-compile were not where expected."
+if [ "$found" -ne 3 ]; then
+    say "the build finished but luau, luau-compile, or luau-ast were not where expected."
     say "look in $work/build and copy them to $dest"
     exit 1
 fi

@@ -1,8 +1,8 @@
 """
 CatLog's dynamic engine runs scripts in its fake Roblox/executor environment
-(catlog.luau + harness.py) and emits only the observed behavior trace.
-Prometheus detection selects a narrow compatibility setting in that same
-runtime; it does not switch to a source deobfuscator.
+(catlog.luau + harness.py) and emits the observed behavior trace. A vendored,
+MIT-licensed Luraph VM lifter adds static lifting for supported v14/v15 builds;
+other inputs continue through CatLog's normal trace pipeline.
 """
 import os
 import re
@@ -104,7 +104,7 @@ def ib2_deobf(source):
 
 
 def _parses_luau(code):
-    comp = os.path.join(os.environ.get("LUAU_BIN", "/home/user/.luau-bin"), "luau-compile")
+    comp = os.path.join(os.environ.get("LUAU_BIN", os.path.join(PROJECT_ROOT, ".luau-local")), "luau-compile")
     if not os.path.isfile(comp):
         return True
     path = tempfile.mktemp(suffix=".luau")
@@ -115,6 +115,65 @@ def _parses_luau(code):
         return b"SyntaxError" not in (r.stdout + r.stderr)
     finally:
         os.unlink(path)
+
+
+def luraph_source(source, input_path, out_path, args):
+    """Run the vendored Luraph v14/v15 devirtualizer when the input matches.
+
+    The upstream lifter is MIT licensed; its own v14 and v15 engines select
+    their version-specific passes. If its prerequisites or lift are unavailable,
+    return None so CatLog can still produce its ordinary behavior trace.
+    """
+    header = re.search(r"This file (?:was )?(?:protected|generated) (?:using|with) Luraph Obfuscator v\d+", source[:1000], re.I)
+    vm_shape = ("return setmetatable({" in source[:65536]
+                and re.search(r"\[\s*\d+\]\s*=\s*(?:bit32|buffer|string|table|math)\.", source[:65536]))
+    if not header and not vm_shape:
+        return None, "not a Luraph VM"
+
+    node = os.environ.get("NODE_BIN") or shutil.which("node")
+    if not node:
+        return None, "Node.js is required for Luraph source lifting"
+    plugin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luraph")
+    script = os.path.join(plugin, "deob.js")
+    if not os.path.isfile(script):
+        return None, "Luraph engine files are missing"
+
+    timeout = min(900, max(30, int(getattr(args, "timeout", 60))))
+    budget = max(10, int(getattr(args, "budget", None) or timeout))
+    env = os.environ.copy()
+    env.setdefault("LUAU_BIN", os.path.join(PROJECT_ROOT, ".luau-local"))
+    try:
+        with tempfile.TemporaryDirectory(prefix="catlog-luraph-") as work:
+            inp = os.path.join(work, "input.lua")
+            out = os.path.join(work, "output.lua")
+            with open(inp, "w", encoding="latin-1", newline="") as f:
+                f.write(source)
+            cmd = [node, script, inp, "-o", out, "--timeout", str(timeout),
+                   "--budget", str(budget), "--devirt-rounds", "200"]
+            if getattr(args, "input_text", None) is not None:
+                cmd.extend(("--input-text", args.input_text))
+            if getattr(args, "executor", None):
+                cmd.extend(("--executor", args.executor))
+            try:
+                proc = subprocess.run(cmd, cwd=plugin, env=env, capture_output=True,
+                                      text=True, timeout=timeout + 30)
+            except subprocess.TimeoutExpired:
+                return None, "Luraph lift exceeded its host timeout"
+            if proc.stderr:
+                print(proc.stderr.rstrip(), file=sys.stderr)
+            if proc.returncode != 0 or not os.path.isfile(out):
+                detail = (proc.stderr or proc.stdout or "Luraph engine failed").strip()[-500:]
+                return None, detail
+            with open(out, encoding="utf-8", errors="replace") as f:
+                code = f.read()
+            if not code.strip() or not _parses_luau(code):
+                return None, "Luraph engine produced empty or invalid Luau"
+            with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(code)
+            print("[*] Luraph result: %d bytes (lift quality depends on VM version and sample)" % len(code.encode("utf-8")))
+            return out_path, None
+    except OSError as exc:
+        return None, "Luraph engine could not start: " + type(exc).__name__
 
 
 def _deobfuscate(input_path, source, out_path, args):
@@ -129,6 +188,13 @@ def _deobfuscate(input_path, source, out_path, args):
     name = getattr(args, "obfuscator", None) or \
         ("prometheus" if detected_prometheus else _family_of(input_path))
     prometheus_mode = detected_prometheus or name.lower() == "prometheus"
+    if not prometheus_mode:
+        luraph_result, luraph_error = luraph_source(source, input_path, out_path, args)
+        if luraph_result:
+            return luraph_result
+        if luraph_error != "not a Luraph VM":
+            print("[!] Luraph lift unavailable; continuing with CatLog behavior trace: " + luraph_error,
+                  file=sys.stderr)
     code, why = (None, None) if prometheus_mode else \
         static_source(name, source, getattr(args, "allow_external", False))
     if code:

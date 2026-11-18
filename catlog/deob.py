@@ -1,8 +1,7 @@
 """
-CatLog's dynamic envlogger runs a Lua(u) script in its fake Roblox/executor
-runtime and writes the operations it actually performed as readable Luau.
-Prometheus/WeAreDevs detection only selects runtime compatibility behavior;
-it does not replace the envlog with a source deobfuscator.
+CatLog runs Lua(u) scripts in its fake Roblox/executor runtime and writes an
+operation trace. Luraph v14/v15 inputs additionally use the bundled MIT-licensed
+VM lifter for static source recovery where the specific VM layout is supported.
 """
 import argparse
 import os

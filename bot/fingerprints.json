@@ -10,7 +10,7 @@
  "families": {
   "luraph": {
    "display": "Luraph",
-   "output": "devirtualized (luraph_v15 plugin) + behaviour trace",
+   "output": "v15/v15.1 lift; v14.7-v14.9 experimental; other versioned builds routed to behavior trace",
    "patterns": [
     {
      "id": "luraph_banner",
