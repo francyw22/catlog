@@ -143,6 +143,13 @@ function lib.new(...)
 	end
 	return unsupported()
 end
+
+-- Identity CFrame at a position: catlog needs it when a value that came out of
+-- the engine (a Part's CFrame) has to become a real twin.
+function lib.fromPosition(px, py, pz)
+	return make(vec(num(px or 0), num(py or 0), num(pz or 0)), vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1))
+end
+
 function lib.Angles(a, b, c)
 	return fromMat(O, mm(mm(rx(num(a or 0)), ry(num(b or 0))), rz(num(c or 0))))
 end
@@ -732,6 +739,123 @@ local function typeOf(v)
 	return TYPE[v]
 end
 
+
+-- Region3: a box, {CFrame, Size}. ExpandToGrid snaps the bounds out to a
+-- multiple of the resolution (Roblox rounds min down and max up), which is what
+-- terrain code relies on to get cells that actually cover the box.
+local newRegion
+local RegionLib = {}
+newRegion = valueType("Region3", function(f, k)
+	if k == "CFrame" then return lib.new(f.p - f.s * 0.5) end
+	if k == "Size" then return f.s end
+	if k == "ExpandToGrid" then
+		return function(self, resolution)
+			local v = field(self, "Region3")
+			if not isVec(resolution) and type(resolution) ~= "number" then unsupported() end
+			local res = type(resolution) == "number" and resolution or resolution.X
+			if res == 0 then return unsupported() end
+			local lo = v.p - v.s * 0.5
+			local hi = v.p + v.s * 0.5
+			local function down(x) return math.floor(x / res) * res end
+			local function up(x) return math.ceil(x / res) * res end
+			local a = vec(down(lo.X), down(lo.Y), down(lo.Z))
+			local b = vec(up(hi.X), up(hi.Y), up(hi.Z))
+			return newRegion({ p = (a + b) * 0.5, s = b - a })
+		end
+	end
+	return nil
+end, {
+	__eq = function(a, b) return TYPE[a] == TYPE[b] and VAL[a].p == VAL[b].p and VAL[a].s == VAL[b].s end,
+	__tostring = function(a)
+		local f = VAL[a]
+		return string.format("{%s}, {%s}", tostring(f.p - f.s * 0.5), tostring(f.p + f.s * 0.5))
+	end,
+})
+function RegionLib.new(a, b)
+	-- Region3.new(min, max) and Region3.new(CFrame, Size)
+	if type(a) == "CFrame" then
+		local c = field(a, "CFrame")
+		if not isVec(b) then unsupported() end
+		return newRegion({ p = c.p, s = b })
+	end
+	if not isVec(a) or not isVec(b) then unsupported() end
+	return newRegion({ p = (a + b) * 0.5, s = vector.abs(b - a) })
+end
+RegionLib.new = RegionLib.new
+
+-- Faces: a set of NormalId, built from NormalIds or from a table. Read as
+-- booleans (Faces.Top), compared by value, mutable.
+local FACES = { Right = 1, Top = 2, Back = 4, Left = 8, Bottom = 16, Front = 32 }
+local newFaces
+local FacesLib = {}
+newFaces = valueType("Faces", function(f, k)
+	if FACES[k] then return (f.m % (FACES[k] * 2)) >= FACES[k] end
+	return nil
+end, {
+	-- Roblox: a Faces' members are read-only. `f.Top = false` is an error, and
+	-- scripts use exactly that to tell a real Faces from a table of booleans.
+	__newindex = function(self, k)
+		error(R.tostring(k) .. " cannot be assigned to", 0)
+	end,
+	__eq = function(a, b) return TYPE[a] == TYPE[b] and VAL[a].m == VAL[b].m end,
+	__tostring = function(a)
+		local order = { "Right", "Top", "Back", "Left", "Bottom", "Front" }
+		local out = {}
+		for _, name in order do
+			if (VAL[a].m % (FACES[name] * 2)) >= FACES[name] then table.insert(out, name) end
+		end
+		return table.concat(out, ", ")
+	end,
+})
+function FacesLib.new(...)
+	local mask = 0
+	local function add(x)
+		if type(x) == "table" then
+			for _, y in pairs(x) do add(y) end
+		elseif type(x) == "EnumItem" then
+			local name = x.Name
+			if not FACES[name] then unsupported() end
+			mask = bit32.bor(mask, FACES[name])
+		elseif type(x) == "string" then
+			if not FACES[x] then unsupported() end
+			mask = bit32.bor(mask, FACES[x])
+		else
+			unsupported()
+		end
+	end
+	for _, x in { ... } do add(x) end
+	return newFaces({ m = mask })
+end
+
+
+-- PhysicalProperties (Density, Friction, Elasticity, FrictionWeight,
+-- ElasticityWeight): read-only fields, compared by value.
+local newPhys
+local PhysLib = {}
+newPhys = valueType("PhysicalProperties", function(f, k)
+	if k == "Density" then return f.d end
+	if k == "Friction" then return f.f end
+	if k == "Elasticity" then return f.e end
+	if k == "FrictionWeight" then return f.fw end
+	if k == "ElasticityWeight" then return f.ew end
+	return nil
+end, {
+	__eq = function(a, b)
+		if TYPE[a] ~= TYPE[b] then return false end
+		local x, y = VAL[a], VAL[b]
+		return x.d == y.d and x.f == y.f and x.e == y.e and x.fw == y.fw and x.ew == y.ew
+	end,
+	__tostring = function(a)
+		local x = VAL[a]
+		return string.format("%g, %g, %g, %g, %g", x.d, x.f, x.e, x.fw, x.ew)
+	end,
+})
+function PhysLib.new(density, friction, elasticity, frictionWeight, elasticityWeight)
+	local d, f, e = num(density or 0.7), num(friction or 0.3), num(elasticity or 0.5)
+	local fw, ew = num(frictionWeight or 1), num(elasticityWeight or 1)
+	return newPhys({ d = f32(d), f = f32(f), e = f32(e), fw = f32(fw), ew = f32(ew) })
+end
+
 return {
 	UNSUPPORTED = UNSUPPORTED,
 	typeOf = typeOf,
@@ -742,6 +866,9 @@ return {
 	Vector2 = V2Lib,
 	Rect = RectLib,
 	Ray = RayLib,
+	PhysicalProperties = PhysLib,
+	Region3 = RegionLib,
+	Faces = FacesLib,
 	NumberRange = NRLib,
 	Color3 = C3Lib,
 	Vector3int16 = intVector("Vector3int16", 3),

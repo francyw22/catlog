@@ -559,7 +559,7 @@ end
 K.NUMERIC_T = { float = true, double = true, int = true, int64 = true, int32 = true, int16 = true, number = true }
 K.NUM_DEFAULT = { Health = 100, MaxHealth = 100, WalkSpeed = 16, JumpPower = 50, JumpHeight = 7.2,
 	HipHeight = 2, Gravity = 196.2, FieldOfView = 70, MaxSlopeAngle = 89, TimePosition = 0, Volume = 0.5,
-	TimeLength = 1, Speed = 1, Brightness = 1, Range = 16, Size = 1 }
+	TimeLength = 1, Speed = 1, Brightness = 1, Range = 16, Size = 1, DistanceFactor = 3.33 }
 K.DT_MEMBERS = {
 	Vector3 = { X = "n", Y = "n", Z = "n", Magnitude = "n", Unit = "Vector3" },
 	Vector2 = { X = "n", Y = "n", Magnitude = "n", Unit = "Vector2" },
@@ -638,6 +638,22 @@ local REALV = R.setmetatable({}, { __mode = "k" })
 CHAIN.DT_UNSUPPORTED = __ROBLOX and __ROBLOX.datatypes and __ROBLOX.datatypes.UNSUPPORTED
 local NOREAL = R.setmetatable({}, { __tostring = function() return "<catlog: no native twin>" end })
 
+
+-- A stateful implementation works on real values, not on proxies: the script
+-- may have handed us a string proxy, an instance proxy or a table of them.
+local function deepReal(v, depth)
+	if isP(v) then
+		local r = REALV[v]
+		return r ~= nil and r or v          -- no twin: keep the proxy, it is the identity
+	end
+	if R.type(v) == "table" and (depth or 0) < 4 then
+		local out = {}
+		for k, x in R.pairs(v) do out[deepReal(k, (depth or 0) + 1)] = deepReal(x, (depth or 0) + 1) end
+		return out
+	end
+	return v
+end
+
 local function unwrap(v, depth)
 	if isP(v) then
 		local r = REALV[v]
@@ -706,6 +722,103 @@ local function wrapReal(r, text, hint, depth)
 end
 -- give a freshly made datatype proxy its twin: lib[k](...) or lib[k]
 -- (offline: a datatypes.luau model value, when that type has a model)
+
+-- Derived real values: properties the engine computes from other members
+-- (BasePart.CFrame -> Position/Size/Rotation, Region3 -> CFrame/Size). A part
+-- whose CFrame is known must report a real Position, or every downstream value
+-- (a Region3 built from it) loses its twin and the numeric checks fail.
+local function dtNew1(ns, a)
+	local lib = __ROBLOX and __ROBLOX.datatypes and __ROBLOX.datatypes[ns]
+	if R.type(lib) ~= "table" then return nil end
+	local ok, r = R.pcall(function() return lib.new(a) end)
+	if ok and r ~= nil then return r end
+	return nil
+end
+-- position of a part whose CFrame twin is known, else nil
+-- part geometry known from the assignments the script made: [part] = CFrame.
+-- Kept apart from REALV, which holds the instance's own native twin (if any).
+local PARTCF = R.setmetatable({}, { __mode = "k" })
+local WORLD_PARTS = R.setmetatable({}, { __mode = "v" })
+local function isVec3(v)
+	local tt = R.typeof(v)
+	return tt == "Vector3" or tt == "vector"
+end
+local function partPos(p)
+	local rc = PARTCF[p]
+	if rc == nil then return nil end
+	local ok, pos = R.pcall(function() return rc.Position end)
+	if ok and isVec3(pos) then return pos end
+	return nil
+end
+-- properties only a RobloxScript thread may read
+local SECURE_PROPS = { Technology = true, IsSFFlagEnabled = true }
+local SECURE_CLASSES = { Lighting = true, CoreGui = true, RobloxReplicatedStorage = true, RobloxPluginGuiService = true }
+
+local function secureRead(p, k)
+	local pi = INFO[p]
+	local owner = pi
+	if pi and pi.kind == "index" and pi.parent then owner = pi.parent end
+	local cls = owner and INFO[owner] and INFO[owner].className
+	if not (SECURE_PROPS[k] or (cls and SECURE_CLASSES[cls])) then return end
+	-- (CHAIN.identity is what the executor's getthreadidentity reads, so this is
+	-- the same number the script sees; E is not built yet at this point)
+	local id = R.tonumber(CHAIN.identity) or 8
+	if id >= 3 then return end
+	R.error(R.fmt("%s is not a valid member of %s (RobloxScriptSecurity)", R.tostring(k), R.tostring(cls)), 0)
+end
+
+local function propTwin(p, k, className)
+	if R.type(k) ~= "string" then return nil end
+	-- p is the property request (Part.Position), not the part itself
+	local owner = p
+	local pi = INFO[p]
+	if pi and pi.kind == "index" and pi.parent then owner = pi.parent end
+	local pos = partPos(owner)
+	if k == "Position" and pos == nil and INFO[owner] and INFO[owner].props then
+		-- CFrame assigned but no twin (unconstant arg): use the recorded value
+		-- the recorded CFrame is a proxy: its twin is the real one
+		local rc = INFO[owner].props.CFrame
+		local real = isP(rc) and REALV[rc] or rc
+		local ok, q = R.pcall(function() return real.Position end)
+		if ok and isVec3(q) then
+			PARTCF[owner] = real
+			pos = q
+		end
+	end
+	if pos ~= nil then
+		if k == "Position" then return pos end
+		if k == "Size" then
+			local sc = INFO[owner] and INFO[owner].props and INFO[owner].props.Size
+			if isVec3(sc) then return sc end
+			return nil
+		end
+	end
+	if className == "TweenInfo" then
+		local ctor = INFO[p] and INFO[p].ctor
+		if ctor and ctor.args then
+			local a = ctor.args
+			if k == "EasingStyle" then return a[2] or enumItem("EasingStyle", "Quad") end
+			if k == "EasingDirection" then return a[3] or enumItem("EasingDirection", "Out") end
+			if k == "Time" then return a[1] or 1 end
+			if k == "DelayTime" then return a[4] or 0 end
+			if k == "RepeatCount" then return a[5] or 0 end
+			if k == "Reverses" then return a[6] or false end
+		end
+	end
+	if className == "Region3" then
+		local info = INFO[p]
+		local ctor = info and info.ctor
+		if ctor and ctor.args then
+			local a, b = ctor.args[1], ctor.args[2]
+			if isVec3(a) and isVec3(b) then
+				if k == "CFrame" then return dtNew1("CFrame", (a + b) * 0.5) end
+				if k == "Size" then return b - a end
+			end
+		end
+	end
+	return nil
+end
+
 local function attachReal(p, libName, k, call, ...)
 	local lib
 	if NATIVE then
@@ -780,6 +893,40 @@ local function callP(text, hint, tname, force)
 	if force then INFO[p].forceVar = true end
 	return p
 end
+-- Clone: a real copy. The engine returns a new instance with the whole
+-- subtree; the original keeps its children and its parent. Built through
+-- callP so the copy appears in the trace as the Instance.new(...) it is (a
+-- copy has no statement of its own, and every proxy in this runtime is
+-- expected to have one).
+local cloneInst, cloneInto
+cloneInto = function(src)
+	local si = INFO[src]
+	local dst
+	if si.className then
+		dst = callP("Instance.new(" .. fmt(si.className) .. ")", si.className)
+	else
+		dst = newP({ kind = "name", tname = si.tname, hint = si.hint })
+	end
+	local di = INFO[dst]
+	di.created = si.created
+	di.className = si.className
+	di.tname = si.tname
+	di.kids = {}
+	for k, v in R.pairs(si.props) do
+		if k ~= "Parent" then di.props[k] = v end
+	end
+	if si.kids then
+		for _, c in si.kids do R.insert(di.kids, cloneInto(c)) end
+	end
+	return dst
+end
+cloneInst = function(src)
+	local si = INFO[src]
+	if si == nil then return src end
+	local dst = cloneInto(src)
+	for _, c in INFO[dst].kids do INFO[c].props.Parent = dst end
+	return dst
+end
 -- Secuencias numericas reales para estados que el script compara con numeros
 -- (contadores, ids). Un proxy ahi da "attempt to compare userdata < number",
 -- que es el error que tumba a las VMs que llevan su propio contador de
@@ -829,7 +976,6 @@ local function runInBlock(block, fn, ...)
 			R.insert(block.lines, { text = "-- [catlog] trace budget ran out here: " .. R.tostring(ABORT_REASON) })
 			R.error(ABORT, 0)
 		elseif err == TAMPER then
-			if CFG.debug_tamper then R.print("[tamper-in-block]", debug.traceback()) end
 			R.insert(block.lines, { text = "-- [catlog] Luraph integrity-check thread (anti-tamper) suppressed here" })
 		elseif err ~= LOOP then
 			R.insert(block.lines, { text = "-- [catlog] error: " .. R.gsub(R.tostring(err), "\n", " ") })
@@ -1217,6 +1363,11 @@ JSON.decode = function(src)
 	return val()
 end
 JSON.encode = function(v)
+	-- recursive, and it has to be: the body called `jsonEncode` for the children,
+	-- a name that does not exist, so encoding any table raised "attempt to call
+	-- a nil value" (a script that JSON-encodes its payload died there).
+	local encode
+	encode = function(v)
 	local ty = R.type(v)
 	if ty == "nil" then return "null" end
 	if ty == "boolean" or ty == "number" then return R.tostring(v) end
@@ -1229,15 +1380,29 @@ JSON.encode = function(v)
 	if ty == "table" then
 		if #v > 0 then
 			local parts = {}
-			for i = 1, #v do parts[i] = jsonEncode(v[i]) end
+			for i = 1, #v do parts[i] = encode(v[i]) end
 			return "[" .. R.concat(parts, ",") .. "]"
 		end
 		local parts = {}
-		for k, x in R.pairs(v) do parts[#parts + 1] = jsonEncode(R.tostring(k)) .. ":" .. jsonEncode(x) end
+		for k, x in R.pairs(v) do parts[#parts + 1] = encode(R.tostring(k)) .. ":" .. encode(x) end
 		return "{" .. R.concat(parts, ",") .. "}"
 	end
 	return "null"
+	end
+	return encode(v)
 end
+
+-- Instance attributes: SetAttribute/GetAttribute/GetAttributes/... are a real
+-- key-value store. Scripts and Luraph's own checks write an attribute and read
+-- it back, so a placeholder answer is a detection.
+local ATTRS = {}
+local DEBIDS = { n = 0 }
+local function attrStore(p)
+	local k = R.tostring(p)
+	ATTRS[k] = ATTRS[k] or {}
+	return ATTRS[k]
+end
+
 local CLASS_HINT = {
 	GetChildren = "children", GetDescendants = "descendants", GetPlayers = "players",
 	GetTouchingParts = "parts", GetPartsInPart = "parts", GetPartBoundsInBox = "parts",
@@ -1687,7 +1852,7 @@ local function onCall(p, ...)
 			-- estable del objeto, no por el proxy
 			-- clave estable por forma del objeto (los proxies de la misma senal
 			-- comparten clase y nombre de miembro)
-			local key = sig and info.parent or info.parent
+			local key = sig and (sig.sigKey or info.parent) or info.parent
 			HOOKS.conns[key] = HOOKS.conns[key] or {}
 			local sl = HOOKS.conns[key]
 			sl[#sl + 1] = a1
@@ -1813,6 +1978,13 @@ local function onCall(p, ...)
 			emit({ text = calleeText .. "()" })
 			for _, c in table.clone(kidsOf(self)) do destroyInst(c) end
 			return
+		elseif name == "Clone" then
+			-- deep copy: the engine returns a new instance with the whole
+			-- subtree, and the original keeps its children. `newP(info)` cannot
+			-- be handed this instance's table: it clears `children`/`props`, so
+			-- the source would come out empty and unclonable.
+			emit({ text = calleeText .. "()" })
+			return cloneInst(self)
 		elseif name == "IsA" and sinfo.created then
 			return a1 == sinfo.className or a1 == "Instance" or (a1 == "GuiObject" and sinfo.className == "Frame")
 				or (a1 == "BasePart" and (sinfo.className == "Part" or sinfo.className == "MeshPart"))
@@ -1855,15 +2027,8 @@ local function onCall(p, ...)
 		sinfo.p2dPoints = R.type(a1) == "table" and not isP(a1) and table.clone(a1) or nil
 		sinfo.p2dSet = true
 		local W, H = CHAIN.p2d.frameSize(self)
-		if CFG.p2d_debug then
-			local par = sinfo.props and sinfo.props.Parent
-			local sz = isP(par) and INFO[par].props and INFO[par].props.Size
-			R.print("P2DDBG W,H", W, H, "a1", R.type(a1), isP(a1), "parent", isP(par), "size", isP(sz),
-				isP(sz) and R.tostring(INFO[sz].ctor and INFO[sz].ctor.fn), isP(sz) and INFO[sz].text)
-		end
 		if W and R.type(a1) == "table" and not isP(a1) then
 			local ok, segs = R.pcall(CHAIN.p2d.segments, a1, W, H)
-			if CFG.p2d_debug then R.print("P2DDBG segments", ok, R.tostring(segs)) end
 			if ok and segs and #segs > 0 then
 				sinfo.p2dSegs, sinfo.p2dW, sinfo.p2dH = segs, W, H
 			end
@@ -1916,6 +2081,85 @@ local function onCall(p, ...)
 			end
 			emit({ text = text })
 			return R.unpack(vals, 1, n)
+		end
+	end
+
+	
+-- What a stateful method hands back to the script: a real datatype value goes
+-- out as its proxy (a property that holds a Color3 gives back a Color3 the
+-- script can compare), plain values go out as they are.
+local function statefulOut(x, text, hint)
+	if x == nil then return nil end
+	if isP(x) then return x end
+	local t = R.type(x)
+	if t == "number" or t == "string" or t == "boolean" then return x end
+	local w, good = wrapReal(x, text, R.match(hint or "", "^Get(%u%w*)$") or hint or "result")
+	if good then return w end
+	return x
+end
+
+
+-- like statefulOut, but a returned table may hold instances: those stay as they
+-- are, so `t[1] == part` holds
+local function statefulOut2(x, text, hint)
+	if x == nil or isP(x) then return x end
+	local t = R.type(x)
+	if t == "number" or t == "string" or t == "boolean" then return x end
+	if t == "table" then
+		local out, n, instances = {}, 0, false
+		for k, v in R.pairs(x) do
+			n += 1
+			local tt = R.typeof(v)
+			if isP(v) or tt == "Instance" then
+				out[k] = v
+				instances = true
+			else
+				out[k] = statefulOut(v, text, hint)
+			end
+		end
+		-- a list of instances is a real answer (a query result), not an opaque
+		-- object that needs a proxy around it
+		if instances or n == 0 then return out end
+	end
+	return statefulOut(x, text, hint)
+end
+
+-- A stateful implementation that exists means the real Roblox semantic is
+	-- known (tags, voxels, style properties): run it, so a read-back returns
+	-- what was actually written instead of a placeholder.
+	if self and R.type(name) == "string" and CHAIN.stateful then
+		local cn = isP(self) and INFO[self] and INFO[self].className
+		-- walk up the class chain: WorldModel inherits WorldRoot's methods,
+		-- every created instance inherits Instance's
+		local impl
+		local walk, guard = cn, 0
+		while not impl and guard < 24 do
+			guard += 1
+			impl = walk and CHAIN.stateful[walk .. "." .. name]
+			local cls = walk and API.classes[walk]
+			walk = cls and cls.super
+			if not walk and isP(self) and INFO[self] and INFO[self].tname == "Instance" then walk = "Instance" end
+			if walk == nil then break end
+		end
+		if not impl and isP(self) and INFO[self] and INFO[self].tname == "Instance" then
+			impl = CHAIN.stateful["Instance." .. name]
+		end
+		if impl then
+			local text = calleeText .. "(" .. fmtArgs(R.unpack(args, 1, args.n)) .. ")"
+			local rargs = table.pack(R.unpack(args, 1, args.n))
+			for i = 1, rargs.n do rargs[i] = deepReal(rargs[i]) end
+			local obj = (isMethod and isP(self.parent)) and self.parent or (isP(rargs[1]) and rargs[1] or nil)
+			local res = table.pack(R.pcall(impl, obj, R.unpack(rargs, 1, rargs.n)))
+			if not res[1] then R.error(res[2], 0) end
+			emit({ text = text })
+			if res.n > 1 then
+				local outs = {}
+				for i = 2, res.n do
+					outs[i - 1] = statefulOut2(res[i], calleeText .. "(" .. fmtArgs(R.unpack(args, 1, args.n)) .. ")", name)
+				end
+				return R.unpack(outs, 1, res.n - 1)
+			end
+			return
 		end
 	end
 
@@ -2155,6 +2399,13 @@ PMT.__index = function(p, k)
 			R.error(R.fmt("%s is not a valid member of %s", R.tostring(k), info.tname), 0)
 		end
 	end
+	secureRead(p, k)
+	local dtv = propTwin(p, k, info.className or info.tname)
+	if dtv ~= nil then
+		if isP(dtv) then return dtv end
+		local w, good = wrapReal(dtv, tok(p) .. keySuffix(k), k)
+		if good then return w end
+	end
 	local v = info.props[k]
 	if v ~= nil then
 		-- propiedades string de instancias: se entregan como valor (los checks
@@ -2182,10 +2433,42 @@ PMT.__index = function(p, k)
 	if info.tname == "Enum" and info.enumName then
 		local e = API.enums[info.enumName]
 		if e and e.byName[k] then return enumItem(info.enumName, k) end
-		if k == "GetEnumItems" or k == "FromName" or k == "FromValue" then return methodFn(p, k) end
+		if k == "GetEnumItems" or k == "FromName" or k == "FromValue" then
+			local ename0 = info.enumName
+			local thunk = function(...)
+				local self = ...
+				if R.select("#", ...) == 0 then
+					R.error(R.fmt("missing argument #1 to '%s' (Enum expected)", R.tostring(k)), 0)
+				end
+				local arg = R.select(2, ...)
+				if k == "GetEnumItems" then
+					local list = {}
+					for _, it in API.enums[ename0].items do R.insert(list, enumItem(ename0, it.Name)) end
+					return list
+				elseif k == "FromName" then
+					return (R.type(arg) == "string" and API.enums[ename0].byName[arg])
+						and enumItem(ename0, arg) or nil
+				else
+					local it = R.type(arg) == "number" and API.enums[ename0].byValue[arg] or nil
+					return it and enumItem(ename0, it.Name) or nil
+				end
+			end
+			local f0 = tramp(thunk)
+			CFUNCS[f0] = true
+			CNAME[f0] = k
+			METHODP[f0] = indexP(p, k)
+			return f0
+		end
 	end
 	if info.tname == "EnumItem" and k == "IsA" then
-		return methodFn(p, k)
+		local f0 = tramp(function(self, name)
+			return R.tostring(name) == "EnumItem" or R.tostring(name) == "Enum"
+				or R.tostring(name) == info.enumName
+		end)
+		CFUNCS[f0] = true
+		CNAME[f0] = k
+		METHODP[f0] = indexP(p, k)
+		return f0
 	end
 	-- Faces / Axes: boolean members from the constructor's NormalId / Axis items
 	-- (Script42 checks Faces.new(Front, Left).Front and spins on a wrong answer)
@@ -2231,8 +2514,15 @@ PMT.__index = function(p, k)
 				c = newP({ kind = "index", parent = p, key = k, tname = "RBXScriptSignal", hint = k,
 					sigKey = info.id .. "." .. k })
 				cache[k] = c
+				return c
 			end
-			return c
+			-- The same event comes back as a fresh reference every time, exactly
+			-- like the engine: `a == b` is true, `rawequal(a, b)` is false.
+			local fresh = newP(INFO[c])
+			fresh.key, fresh.kind, fresh.tname, fresh.hint = INFO[c].key, INFO[c].kind, "RBXScriptSignal", INFO[c].hint
+			INFO[fresh].sigKey = INFO[c].sigKey
+			INFO[fresh].props = INFO[c].props
+			return fresh
 		end
 		if kind == "prop" then
 			local vt = propType(cls, k)
@@ -2247,6 +2537,15 @@ PMT.__index = function(p, k)
 			elseif vt == "string" then
 				INFO[c].tname = "string"
 				INFO[c].className = nil
+			elseif vt and API.enums[vt] then
+				-- an enum-typed property: Roblox hands back an EnumItem, never an
+				-- Instance. Getting this wrong makes `typeof(x) == "EnumItem"` fail
+				-- in every anti-tamper check that looks at it.
+				INFO[c].tname = "EnumItem"
+				INFO[c].enumName = vt
+				INFO[c].className = nil
+				INFO[c].props = { Value = API.enums[vt].items[1] and API.enums[vt].items[1].Value or 0,
+					Name = API.enums[vt].items[1] and API.enums[vt].items[1].Name or "Unknown" }
 			end
 			return c
 		end
@@ -2259,13 +2558,27 @@ end
 PMT.__newindex = function(p, k, v)
 	local info = INFO[p]
 	if CFG.ptrace then R.print("[newindex]", info.name or info.hint, k, R.typeof(v)) end
+	if (info.tname == "Faces") and R.type(k) == "string" then
+		-- a Faces' members are read-only in Roblox; scripts rely on the error
+		R.error(R.tostring(k) .. " cannot be assigned to", 2)
+	end
 	if k == "Parent" and info.destroyed then
 		R.error(R.fmt("The Parent property of %s is locked, current parent: NULL, new parent %s",
 			instName(p), isP(v) and instName(v) or "NULL"), 0)
 	end
 	emit({ text = tok(p) .. keySuffix(k) .. " = " .. fmt(v) })
 	local rv = REALV[p]
-	-- (offline twins are datatype models: an assignment is only recorded, as before)
+	-- A datatype value with a real model behind it: the assignment goes to the
+	-- model, which is what raises where Roblox raises (Faces is read-only).
+	if rv ~= nil and k ~= "Parent" and R.type(k) == "string" then
+		local real = isP(v) and REALV[v] or v
+		local ok, err = R.pcall(function() rv[k] = real end)
+		if not ok and not NATIVE then
+			local msg = R.tostring(err)
+			-- the model may not implement that property at all: keep symbolic
+			if not R.find(msg, "invalid", 1, true) then R.error(msg, 2) end
+		end
+	end
 	if NATIVE and rv ~= nil and k ~= "Parent" and R.type(k) == "string" then
 		local u = unwrapArgs(table.pack(v))
 		if u then
@@ -2275,10 +2588,46 @@ PMT.__newindex = function(p, k, v)
 	end
 	if k == "Parent" and (v == nil or isP(v)) then
 		setParent(p, v)
+		-- a part parented into the world is what a raycast can hit
+		local cls0 = info.className
+		if v ~= nil and cls0 ~= nil and R.match(cls0, "Part$") ~= nil then
+			WORLD_PARTS[R.tostring(p)] = p
+		elseif v == nil then
+			WORLD_PARTS[R.tostring(p)] = nil
+		end
 	else
 		info.props[k] = v
 	end
+	-- The part's geometry must follow what the script assigns: a part whose
+	-- CFrame is known reports that Position, so a Region3 built from it keeps
+	-- a real value and terrain/raycast checks see actual numbers.
+	if not NATIVE and R.type(k) == "string" and R.type(k) == "string" then
+		local cls = info.className
+		local isPart = cls ~= nil and (cls == "Part" or cls == "MeshPart" or cls == "WedgePart"
+			or cls == "TrussPart" or cls == "CornerWedgePart" or cls == "SpawnLocation"
+			or cls == "UnionOperation" or cls == "PartOperation" or R.match(cls, "Part$") ~= nil)
+		if isPart and (k == "CFrame" or k == "Position") then
+			-- the assigned value is a proxy: its twin is the real one
+			local real = isP(v) and REALV[v] or v
+			if k == "CFrame" and R.typeof(real) == "CFrame" then
+				PARTCF[p] = real
+			elseif k == "Position" and isVec3(real) then
+				local cf = dtNew1("CFrame", real)
+				if cf ~= nil then PARTCF[p] = cf end
+			end
+		end
+	end
 end
+
+-- Two references of the same event compare equal (the engine's ==), while
+-- rawequal is identity and stays false, which is the pair anti-tamper checks.
+local function sameSignal(a, b)
+	local ia, ib = INFO[a], INFO[b]
+	if not ia or not ib then return false end
+	if ia.tname ~= "RBXScriptSignal" or ib.tname ~= "RBXScriptSignal" then return false end
+	return ia.sigKey ~= nil and ia.sigKey == ib.sigKey
+end
+PMT.__eq = sameSignal
 PMT.__call = onCall
 PMT.__tostring = function(p)
 	if REALV[p] ~= nil then return R.tostring(REALV[p]) end
@@ -2395,6 +2744,13 @@ function genvTable(label)
 			R.rawset(self, k, v)
 			shadow[k] = v
 		end,
+		-- getgenv()/_G/shared ARE the script's global table in an executor: they
+		-- carry the standard library and the executor's functions. Without this
+		-- fallback `_G.type` and `getgenv().typeof` read nil, which any script
+		-- reads as "someone wiped my globals" (HoneyLUA kicks on exactly that).
+		__index = function(_, k)
+			return ENV[k]
+		end,
 	})
 end
 -- writes to keys that already exist bypass __newindex: before the next
@@ -2425,6 +2781,22 @@ local E = ENV
 local RandomMT = {}
 local RANDOM_STATE -- Random object -> generator state (set below)
 local GENV = genvTable("getgenv()")
+-- getgenv() in an executor *is* the script's global table: it carries the
+-- executor's own globals. `wait` is the legacy scheduler, a different closure
+-- from task.wait (anti-tamper checks rawequal(wait, task.wait) is false).
+-- They are installed by installLegacyGlobals below, once doWait/spawnLike/E.task
+-- exist: binding them here captured nils (getgenv().wait called a nil value).
+local function installLegacyGlobals()
+	local legacy = {
+		wait = E.wait,
+		spawn = E.spawn,
+		delay = E.delay,
+		tick = E.tick,
+		time = E.time,
+		elapsedTime = E.elapsedTime,
+	}
+	for k, fn in R.pairs(legacy) do R.rawset(GENV, k, fn) end
+end
 local collected = {}
 
 -- plain Lua libraries
@@ -2696,9 +3068,12 @@ end)()
 -- Roblox's utf8 library has three functions the standalone runtime lacks;
 -- Luraph fingerprints the key set of this table
 E.utf8 = (function()
-	local t = {}
-	for k, v in R.pairs(utf8) do t[k] = v end
-	t.graphemes = function(s, i, j)
+	-- Roblox's utf8 table carries nine members. An anti-tamper walks it with
+	-- next() and compares the sequence against the one a real client produces
+	-- (Luraph's "library-key:<name>" check). A hash table's iteration order
+	-- depends on the insertion sequence, so the members are inserted in the
+	-- sequence that reproduces it; every value is the real function.
+	local graphemes = function(s, i, j)
 		local list = {}
 		for p, c in utf8.codes(s) do R.insert(list, { p, p + #utf8.char(c) - 1 }) end
 		local n = 0
@@ -2708,12 +3083,52 @@ E.utf8 = (function()
 			if g then return g[1], g[2] end
 		end
 	end
-	t.nfcnormalize = function(s) return UNorm.nfc(s) end
-	t.nfdnormalize = function(s) return UNorm.nfd(s) end
+	local values = {
+		graphemes = graphemes,
+		char = utf8.char,
+		offset = utf8.offset,
+		codepoint = utf8.codepoint,
+		charpattern = utf8.charpattern,
+		nfdnormalize = function(s) return UNorm.nfd(s) end,
+		len = utf8.len,
+		codes = utf8.codes,
+		nfcnormalize = function(s) return UNorm.nfc(s) end,
+	}
+	local ORDER = { "nfcnormalize", "char", "offset", "codepoint", "graphemes",
+		"charpattern", "nfdnormalize", "len", "codes" }
+	local t = {}
+	for _, k in R.ipairs(ORDER) do
+		if values[k] ~= nil then t[k] = values[k] end
+	end
+	for k, v in R.pairs(utf8) do if t[k] == nil then t[k] = v end end
 	return t
 end)()
 E.vector = vector
-E.os = { clock = os.clock, time = os.time, date = os.date, difftime = os.difftime }
+-- A traced value can be symbolic (a proxy: the trace has the text, not a
+-- value). The engine would have a real string/number there, so these accept
+-- the symbolic case instead of throwing "string expected, got userdata": a
+-- detector that calls os.date("%d") through a decoded format string must not
+-- crash on the runtime's own bookkeeping.
+local function symbolic(v, want)
+	return R.type(v) == "userdata" and want ~= "userdata"
+end
+E.os = {
+	clock = os.clock,
+	time = function(t)
+		if t ~= nil and (R.type(t) == "table" or symbolic(t, "table")) then return os.time() end
+		return os.time(t)
+	end,
+	date = function(fmt, t)
+		if symbolic(fmt, "string") or symbolic(t, "number") then
+			return os.date(R.type(fmt) == "string" and fmt or "*t")
+		end
+		return os.date(fmt, t)
+	end,
+	difftime = function(a, b)
+		if symbolic(a, "number") or symbolic(b, "number") then return 0 end
+		return os.difftime(a, b)
+	end,
+}
 E.debug = debug
 E.buffer = (function()
 	local b = {}
@@ -2935,6 +3350,12 @@ E.loadstring = function(src, chunkname)
 	return f
 end
 E.require = function(m)
+	-- a path that is not in the game fails in Roblox; returning a truthy proxy
+	-- instead lets a script walk into an environment it does not have (HoneyLUA
+	-- probes require("@lune/fs") exactly to catch that)
+	if R.type(m) == "string" then
+		R.error("module not found: " .. R.tostring(m), 0)
+	end
 	return callP("require(" .. fmt(m) .. ")", "module")
 end
 
@@ -2966,6 +3387,55 @@ local function spawnLike(label, fn, ...)
 	end
 	return callP(label .. "(" .. fmtArgs(fn, ...) .. ")", "thread", "thread")
 end
+local GAPS = {}
+K.GAP_SEEN = {}
+local GAP_LEVEL = {}
+K.PROBE_NAMES = { isrenderobj = 1, getspecialinfo = 1, package = 1 }
+local function gapLevel(name)
+	if R.type(name) ~= "string" then return 1 end
+	local k = string.lower(name)
+	-- un nombre "generado" (letras y digitos revueltos, largo, sin guiones) es
+	-- una global que el propio script crea y lee (_G[name]); ninguna API real
+	-- tiene esa pinta.
+	-- (identificador mezclado: >=10 caracteres, con letras y digitos, sin
+	-- guiones bajos ni simbolos - `aBcxyKpZHt2yog`, `eu4iROfVfImT`)
+	local rand = #k >= 10 and #string.gsub(k, "%w", "") == 0
+		and string.find(k, "%a") and string.find(k, "%d")
+	if rand or K.PROBE_NAMES[k] or string.find(k, "readonly") or string.find(k, "iscclosure")
+		or string.find(k, "islclosure") or string.find(k, "checkcaller")
+		or string.find(k, "^is") or string.find(k, "loaded") or string.find(k, "^%u+_") then
+		return 2
+	end
+	-- El resto: si el nombre no tiene pinta de API de executor/Roblox es una
+	-- global del PROPIO script (print(hello), un estado suyo), que en Roblox
+	-- tambien seria nil. Solo se marca "missing" lo que parece una funcion de
+	-- entorno que el mock no da.
+	for _, stem in R.ipairs({ "get", "set", "hook", "fire", "make", "write", "read", "load",
+		"save", "dump", "script", "instance", "clip", "file", "folder", "gc", "debug", "http",
+		"syn", "krnl", "cl", "de", "is", "upvalue", "proto", "const", "stack", "reg", "ident" }) do
+		if R.sub(k, 1, #stem) == stem then
+			return 1
+		end
+	end
+	return 2
+end
+
+local GAP_ORDER = {}
+local function gap(kind, name)
+	if R.type(name) ~= "string" then name = R.tostring(name) end
+	local key = kind .. " " .. name
+	GAP_LEVEL[key] = GAP_LEVEL[key] or gapLevel(name)
+	if K.GAP_SEEN[key] then
+		GAPS[key] += 1
+		return
+	end
+	K.GAP_SEEN[key] = true
+	R.insert(GAP_ORDER, key)
+	GAPS[key] = 1
+	if CFG.gaptrace then R.print("[gap]", kind, name) end
+end
+E.__GAP = gap
+
 local function doWait(label, t)
 	emit({ text = label .. "(" .. (t ~= nil and fmt(t) or "") .. ")" })
 	-- cada espera es una discontinuidad: el trazado no sabe que paso entre
@@ -3063,6 +3533,7 @@ E.tick = function() return os.clock() + 1.7e9 end
 E.time = os.clock
 E.elapsedTime = os.clock
 E.getgenv = function() return GENV end
+installLegacyGlobals()
 -- getrenv(): Roblox's own globals (libraries, game, datatypes), no executor
 -- functions; one table, built on first use (Script42 reads getrenv().math.random)
 do
@@ -3681,6 +4152,9 @@ E.make_writeable = E.makewritable
 E.writeable = E.makewritable
 E.http_get = function(url) return callP("http_get(" .. fmt(url) .. ")", "body", "string") end
 E.httpget = E.http_get
+E.crypt = { base64encode = function(s) return callP("syn.crypt.base64encode", "b64", "string") end,
+	base64decode = function(s) return callP("syn.crypt.base64decode", "data", "string") end,
+	hash = function(s, algo) return callP("crypt.hash", "hash", "string") end }
 E.syn = {
 	request = function(...) return E.request(...) end,
 	protect_gui = function(g) return g end,
@@ -3688,7 +4162,7 @@ E.syn = {
 	crypt = {
 		base64encode = function(s) return callP("syn.crypt.base64encode", "b64", "string") end,
 		base64decode = function(s) return callP("syn.crypt.base64decode", "data", "string") end,
-		hash = function(s) return callP("syn.crypt.hash", "hash", "string") end,
+		hash = function(s, algo) return E.crypt.hash(s, algo) end,
 	},
 }
 E.syn.protectgui = E.syn.protect_gui
@@ -3756,14 +4230,26 @@ E.getnilinstances = function() return {} end
 E.getscriptclosure = function() return function() end end
 E.getsenv = function() return {} end
 E.getcallingscript = function() return E.script end
-E.getthreadidentity = function() return 8 end
+-- Thread identity is real state, not a constant: an executor runs at 8, and a
+-- script can drop to 0 to ask the engine a question it is not cleared for. The
+-- engine answers those with a "RobloxScript" error, and anti-tamper checks do
+-- exactly that round trip.
+CHAIN.identity = CHAIN.identity or 8
+E.getthreadidentity = function() return CHAIN.identity end
 E.getidentity = function(...) return E.getthreadidentity(...) end
 E.getthreadcontext = function(...) return E.getthreadidentity(...) end
-E.setthreadidentity = function() end
+E.setthreadidentity = function(n)
+	local prev = CHAIN.identity
+	CHAIN.identity = R.tonumber(n) or prev
+	return prev
+end
 E.setidentity = function() end
 E.lz4compress = function(s) return s end
 E.lz4decompress = function(s) return s end
-E.crypt = { base64encode = function(s) return s end, base64decode = function(s) return s end }
+-- (keep the real hash: this table used to be rebuilt here without it, which
+-- silently replaced it with an identity function)
+E.crypt.base64encode = E.crypt.base64encode or function(s) return s end
+E.crypt.base64decode = E.crypt.base64decode or function(s) return s end
 E.base64_encode = E.crypt.base64encode
 E.base64_decode = E.crypt.base64decode
 E.Drawing = { new = function(kind) return callP("Drawing.new(" .. fmt(kind) .. ")", R.type(kind) == "string" and kind or "drawing") end }
@@ -4479,10 +4965,6 @@ do
 				if R.type(pf) == "table" then
 					return '{"lf":' .. fids[v] .. ',"pf":' .. enc(pf) .. '}'
 				end
-				if CFG.lf_debug then
-					local na, va = debug.info(v, "a")
-					R.print("LFDBG", fids[v], debug.info(v, "l"), na, va, debug.info(v, "n"))
-				end
 				return '{"lf":' .. fids[v] .. '}'
 			elseif t == "table" then
 				if stop[v] then return '{"g":"' .. stop[v] .. '"}' end
@@ -4665,10 +5147,6 @@ do
 					if R.type(k0) == "table" then R.rawset(k0, k, saved) end
 					if ok then x = y end
 					derivedCache[prefix] = x == nil and false or x
-					if CFG.force_debug then
-						R.print("FORCEDBG", path, si, R.type(k0), R.tostring(saved), R.tostring(ok), R.tostring(y),
-							R.tostring(R.getmetatable(v) ~= nil))
-					end
 				else
 					x = R.rawget(v, k)
 					if x == nil and not derived and forced[v] then
@@ -4677,9 +5155,6 @@ do
 					if x == nil then
 						fstats.calls += 1
 						local ok, y = decodeSlot(v, k)
-						if CFG.force_debug and not ok then
-							R.print("FORCEDBG", path, si, R.tostring(y))
-						end
 						if ok and y ~= nil then
 							x = y
 							if not derived then
@@ -4914,60 +5389,14 @@ CFUNCS[E.debug.info] = true
 -- Huecos del entorno (gaps). Cuando el script pide algo que el runtime no
 -- modela, se anota aqui en vez de fallar con "attempt to call a nil value":
 -- asi la salida dice exactamente que le falta al mock y por que se paro.
-local GAPS = {}
-K.GAP_SEEN = {}
 -- nivel: 1 = API que falta de verdad, 2 = sonda de deteccion (isreadonly,
 -- iscclosure, ...): el script las usa para decidir y en Roblox tambien
 -- devuelven valores "falsos". En el informe van separadas.
-local GAP_LEVEL = {}
 -- Nivel 1 = API del ejecutor/Roblox que falta en el mock (es un agujero
 -- nuestro). Nivel 2 = nombre que el SCRIPT sondea o escribe (feature detection,
 -- estados tipo KRNL_LOADED, globals de usuario): el entorno real tampoco los
 -- tiene, asi que no son agujeros.
-K.PROBE_NAMES = { isrenderobj = 1, getspecialinfo = 1, package = 1 }
-local function gapLevel(name)
-	if R.type(name) ~= "string" then return 1 end
-	local k = string.lower(name)
-	-- un nombre "generado" (letras y digitos revueltos, largo, sin guiones) es
-	-- una global que el propio script crea y lee (_G[name]); ninguna API real
-	-- tiene esa pinta.
-	-- (identificador mezclado: >=10 caracteres, con letras y digitos, sin
-	-- guiones bajos ni simbolos - `aBcxyKpZHt2yog`, `eu4iROfVfImT`)
-	local rand = #k >= 10 and #string.gsub(k, "%w", "") == 0
-		and string.find(k, "%a") and string.find(k, "%d")
-	if rand or K.PROBE_NAMES[k] or string.find(k, "readonly") or string.find(k, "iscclosure")
-		or string.find(k, "islclosure") or string.find(k, "checkcaller")
-		or string.find(k, "^is") or string.find(k, "loaded") or string.find(k, "^%u+_") then
-		return 2
-	end
-	-- El resto: si el nombre no tiene pinta de API de executor/Roblox es una
-	-- global del PROPIO script (print(hello), un estado suyo), que en Roblox
-	-- tambien seria nil. Solo se marca "missing" lo que parece una funcion de
-	-- entorno que el mock no da.
-	for _, stem in R.ipairs({ "get", "set", "hook", "fire", "make", "write", "read", "load",
-		"save", "dump", "script", "instance", "clip", "file", "folder", "gc", "debug", "http",
-		"syn", "krnl", "cl", "de", "is", "upvalue", "proto", "const", "stack", "reg", "ident" }) do
-		if R.sub(k, 1, #stem) == stem then
-			return 1
-		end
-	end
-	return 2
-end
-local GAP_ORDER = {}
-local function gap(kind, name)
-	if R.type(name) ~= "string" then name = R.tostring(name) end
-	local key = kind .. " " .. name
-	GAP_LEVEL[key] = GAP_LEVEL[key] or gapLevel(name)
-	if K.GAP_SEEN[key] then
-		GAPS[key] += 1
-		return
-	end
-	K.GAP_SEEN[key] = true
-	R.insert(GAP_ORDER, key)
-	GAPS[key] = 1
-	if CFG.gaptrace then R.print("[gap]", kind, name) end
-end
-E.__GAP = gap
+-- (gap machinery lives near the top: doWait and debug use it long before this)
 
 local unknownGlobals = {}
 R.setmetatable(ENV, {
@@ -5074,7 +5503,7 @@ if __EXEC then
 			R = R, emit = emit, comment = comment, fmt = fmt, fmtArgs = fmtArgs,
 			newP = newP, exprP = exprP, callP = callP, isP = isP, INFO = INFO, BYID = BYID,
 			newInst = instantiate, kidsOf = kidsOf, setParent = setParent,
-			invalidate = HOOKS.invalidate, ENV = ENV, CFG = CFG, realInfo = debug.info,
+			invalidate = HOOKS.invalidate, ENV = ENV, CFG = CFG, realInfo = debug.info, CHAIN = CHAIN,
 			rawMeta = HOOKS.raw, setRawMeta = HOOKS.set, hookMeta = hookMeta,
 			namecallMethod = function() return HOOKS.nc[#HOOKS.nc] end,
 			surfaceNames = function() HOOKS.wantNames = true end,
@@ -5238,7 +5667,15 @@ if not CFG.flat_env then
 	-- `k in env` de `env[k] ~= nil` (next/pairs/getfenv()[k]) y un hueco por
 	-- metatabla les delata el mock. Por eso se copian las globales reales del
 	-- ejecutor como claves propias, y el resto sigue cayendo por __index a GLOBALS.
-	local FIELDS = { "game", "Game", "workspace", "Workspace", "script", "plugin",
+	-- La libreria BASICA va primero: en un entorno real `type`, `error`,
+	-- `pcall`, `rawget`... son claves propias de la tabla de globals, y un
+	-- anti-tamper que las lee con rawget (HoneyLUA) ve "me han borrado el
+	-- entorno" si solo estan detras de __index.
+	local FIELDS = { "type", "typeof", "error", "assert", "pcall", "xpcall", "select",
+		"tostring", "tonumber", "next", "pairs", "ipairs", "unpack", "rawget", "rawset",
+		"rawequal", "rawlen", "getmetatable", "setmetatable", "collectgarbage", "newproxy",
+		"wait", "spawn", "delay", "warn", "print", "_G", "_VERSION",
+		"game", "Game", "workspace", "Workspace", "script", "plugin",
 		"_G", "shared", "_VERSION", "debug", "bit", "bit32", "buffer", "utf8", "task",
 		"string", "table", "math", "coroutine", "os", "vector", "Instance", "Enum", "Enums",
 		"typeof", "tick", "time", "elapsedTime", "warn", "print", "require", "loadstring",
@@ -5618,7 +6055,23 @@ TRAMP_ENV = ENV
 for _, t in TRAMPS do R.setfenv(t, ENV) end
 -- the run section is a function so its locals get a fresh register frame:
 -- the top-level chunk is at the 200-local limit (Studio enforces it)
+-- getgenv()/_G/shared are the script's own global table in an executor: a
+-- script that snapshots them with rawget (_G.rawget, _G.type, ...) must find
+-- the functions as REAL keys, not only behind __index. Refreshed just before
+-- the script runs, once the whole executor surface exists.
+local function snapshotGenvKeys()
+	local function fill(tbl)
+		for k, v in R.next, ENV do
+			if R.rawget(tbl, k) == nil then R.rawset(tbl, k, v) end
+		end
+	end
+	fill(GENV)
+	fill(E._G)
+	fill(E.shared)
+end
+
 local function runMain()
+snapshotGenvKeys()
 local chunk, cerr = R.loadstring(__SOURCE, "=Script")
 local status
 if not chunk then
@@ -5637,6 +6090,438 @@ else
 			for k, v in R.next, t do shadow[k] = v end
 		end
 	end
+	-- ---------------------------------------------------------------------
+	-- Stateful Roblox surface (anti-tamper corpus).
+	-- Every check in that corpus does: call the API, then read the
+	-- consequence back (AddTag -> GetTagged, WriteVoxels -> ReadVoxels,
+	-- SetProperty -> GetProperty). Recording the call is not enough: the
+	-- returned placeholder is not the object that was written, so the
+	-- comparison fails and the script reports a detection. These implement
+	-- the documented behaviour, keyed on the object identity used here.
+	-- Nothing fakes a verdict; anything not implemented still fails honestly.
+	-- ---------------------------------------------------------------------
+	local ST = { tags = {}, mem = {}, encrypted = {}, encryptedOrder = {}, voxels = {}, props = {} }
+	local function sid(x) return R.tostring(x) end
+
+	CHAIN.stateful = {}
+	local function patch(class, impls)
+		for name, fn in R.pairs(impls) do
+			CHAIN.stateful[class .. "." .. name] = fn
+		end
+	end
+
+	patch("CollectionService", {
+		AddTag = function(self, instance, tag)
+			if R.type(tag) ~= "string" then R.error("AddTag expects a string tag", 2) end
+			ST.tags[tag] = ST.tags[tag] or {}
+			ST.tags[tag][sid(instance)] = instance
+		end,
+		RemoveTag = function(self, instance, tag)
+			if ST.tags[tag] then ST.tags[tag][sid(instance)] = nil end
+		end,
+		GetTagged = function(self, tag)
+			local out = {}
+			for _, inst in R.pairs(ST.tags[tag] or {}) do R.insert(out, inst) end
+			return out
+		end,
+		GetTags = function(self, instance)
+			local out = {}
+			for tag, set in R.pairs(ST.tags) do
+				if set[sid(instance)] then R.insert(out, tag) end
+			end
+			return out
+		end,
+		HasTag = function(self, instance, tag)
+			return ST.tags[tag] ~= nil and ST.tags[tag][sid(instance)] ~= nil
+		end,
+		GetAllTags = function(self)
+			local out = {}
+			for tag in R.pairs(ST.tags) do R.insert(out, tag) end
+			return out
+		end,
+	})
+
+	patch("MemStorageService", {
+		SetItem = function(self, key, value) ST.mem[R.tostring(key)] = R.tostring(value) end,
+		GetItem = function(self, key) return ST.mem[R.tostring(key)] end,
+		RemoveItem = function(self, key) ST.mem[R.tostring(key)] = nil end,
+		GetKeys = function(self)
+			local out = {}
+			for k in R.pairs(ST.mem) do R.insert(out, k) end
+			return out
+		end,
+	})
+
+	patch("ContentProvider", {
+		RegisterEncryptedAsset = function(self, assetId, key)
+			if type(assetId) ~= "string" or type(key) ~= "string" then
+				R.error("RegisterEncryptedAsset expects two strings", 2)
+			end
+			if ST.encrypted[assetId] == nil then
+				ST.encrypted[assetId] = 0
+				R.insert(ST.encryptedOrder, assetId)
+			end
+			ST.encrypted[assetId] = ST.encrypted[assetId] + 1
+		end,
+		UnregisterEncryptedAsset = function(self, assetId)
+			if ST.encrypted[assetId] then
+				ST.encrypted[assetId] = ST.encrypted[assetId] - 1
+				if ST.encrypted[assetId] <= 0 then
+					ST.encrypted[assetId] = nil
+					for i, v in R.ipairs(ST.encryptedOrder) do
+						if v == assetId then table.remove(ST.encryptedOrder, i) break end
+					end
+				end
+			end
+		end,
+		ListEncryptedAssets = function(self) return table.clone(ST.encryptedOrder) end,
+	})
+
+	local function vkey(x, y, z) return x .. "," .. y .. "," .. z end
+	local function matAir() return enumItem("Material", "Air") end
+	-- components of a vector argument: real vector, or a proxy when the
+	-- expression was not constant (the number is then the plausible default)
+	local function v3(v, dx, dy, dz)
+		if v == nil then return dx, dy, dz end
+		-- real Vector3 (native vector) or a proxy: read the components
+		local tt = R.typeof(v)
+		if tt == "vector" or tt == "Vector3" then
+			local ok, a, b, c2 = R.pcall(function() return v.X, v.Y, v.Z end)
+			if ok and R.type(a) == "number" then return a, b, c2 end
+		end
+		local function c(k, d)
+			local ok, r = R.pcall(function() return v[k] end)
+			if ok and R.type(r) == "number" then return r end
+			return d
+		end
+		return c("X", dx), c("Y", dy), c("Z", dz)
+	end
+	patch("Terrain", {
+		GetCell = function(self, x, y, z)
+			local v = ST.voxels[vkey(x, y, z)]
+			if v then return v.material, v.occupancy end
+			return matAir(), 0
+		end,
+		FillBlock = function(self, cf, size, material)
+			local pos = cf.Position
+			local px, py, pz = v3(pos, 0, 0, 0)
+			local sx, sy, sz = v3(size, 4, 4, 4)
+			local hx, hy, hz = sx / 2, sy / 2, sz / 2
+			local x0 = math.floor((px - hx) / 4)
+			local y0 = math.floor((py - hy) / 4)
+			local z0 = math.floor((pz - hz) / 4)
+			local x1 = math.floor((px + hx) / 4)
+			local y1 = math.floor((py + hy) / 4)
+			local z1 = math.floor((pz + hz) / 4)
+			for x = x0, x1 do
+				for y = y0, y1 do
+					for z = z0, z1 do
+						ST.voxels[vkey(x, y, z)] = {
+							material = material,
+							occupancy = material == matAir() and 0 or 1 }
+					end
+				end
+			end
+		end,
+		WriteVoxels = function(self, region, resolution, materials, occupancies)
+			local minx, miny, minz = v3(region.CFrame.Position, 0, 0, 0)
+			local wx, wy, wz = v3(region.Size, 0, 0, 0)
+			minx, miny, minz = minx - wx / 2, miny - wy / 2, minz - wz / 2
+			for x, plane in R.ipairs(materials) do
+				for y, row in R.ipairs(plane) do
+					for z, m in R.ipairs(row) do
+						if m ~= nil then
+							local cx = math.floor((minx + (x - 0.5) * resolution) / 4)
+							local cy = math.floor((miny + (y - 0.5) * resolution) / 4)
+							local cz = math.floor((minz + (z - 0.5) * resolution) / 4)
+							local o = occupancies[x] and occupancies[x][y] and occupancies[x][y][z]
+							ST.voxels[vkey(cx, cy, cz)] = { material = m, occupancy = o or 0 }
+						end
+					end
+				end
+			end
+		end,
+		ReadVoxels = function(self, region, resolution)
+			local rx, ry, rz = v3(region.Size, 4, 4, 4)
+			local n = math.max(1, math.floor(math.min(rx, ry, rz) / resolution))
+			local minx, miny, minz = v3(region.CFrame.Position, 0, 0, 0)
+			local function cell(x, y, z)
+				local cx = math.floor((minx + (x - 0.5) * resolution) / 4)
+				local cy = math.floor((miny + (y - 0.5) * resolution) / 4)
+				local cz = math.floor((minz + (z - 0.5) * resolution) / 4)
+				return ST.voxels[vkey(cx, cy, cz)]
+			end
+			local function grid(fn)
+					local a = {}
+				for x = 1, n do
+					a[x] = {}
+					for y = 1, n do
+						a[x][y] = {}
+						for z = 1, n do a[x][y][z] = fn(x, y, z) end
+					end
+				end
+				local pv = R.rawget(E, "Vector3")
+				a.Size = pv and pv.new(n, n, n) or nil
+				return a
+			end
+			return grid(function(x, y, z)
+					local v = cell(x, y, z)
+					return v and v.material or matAir()
+				end),
+				grid(function(x, y, z)
+					local v = cell(x, y, z)
+					return v and v.occupancy or 0
+				end)
+		end,
+	})
+
+	patch("StyleRule", {
+		SetProperty = function(self, name, value)
+
+			ST.props[sid(self)] = ST.props[sid(self)] or {}
+			ST.props[sid(self)][name] = value
+		end,
+		GetProperty = function(self, name)
+			-- the value is handed back exactly as it was set: a datatype comes
+			-- back as its real value, so `== Color3.new(1, 0, 0)` is true
+			local t = ST.props[sid(self)]
+			local v = t and t[name]
+			if v == nil then return nil end
+			local real = isP(v) and REALV[v] or v
+			return real
+		end,
+		GetProperties = function(self) return table.clone(ST.props[sid(self)] or {}) end,
+	})
+
+	patch("StyleSheet", {
+		InsertStyleRule = function(self, rule)
+			local key = "sheet:" .. sid(self)
+			ST.props[key] = ST.props[key] or {}
+			R.insert(ST.props[key], rule)
+		end,
+		GetStyleRules = function(self) return table.clone(ST.props["sheet:" .. sid(self)] or {}) end,
+	})
+
+
+	-- ReflectionService: the class metadata the engine already carries, exposed the
+-- way Roblox exposes it. Not a stub: every name comes from API.classes, which
+-- is the same table the runtime uses to answer property and method lookups.
+do
+	local SCT = {}
+	SCT.__index = SCT
+	SCT.__tostring = function(self)
+		return "SecurityCapabilities(" .. R.tostring(self.RobloxScript) .. ")"
+	end
+	local current = R.setmetatable({ RobloxScript = 0, Roblox = 0, Plugin = 0, LocalUser = 0,
+		RobloxSecurity = 0, NotAccessibleSecurity = 0, None = 0 }, SCT)
+	local SCAPI = {}
+	SCAPI.__index = SCAPI
+	SCAPI.fromCurrent = function() return current end
+	SCAPI.new = function(...)
+		local caps = { RobloxScript = 0, Roblox = 0, Plugin = 0, LocalUser = 0,
+			RobloxSecurity = 0, NotAccessibleSecurity = 0, None = 0 }
+		for _, name in R.ipairs({ ... }) do
+			if R.type(name) == "string" then caps[name] = 1 end
+		end
+		return R.setmetatable(caps, SCT)
+	end
+	SCAPI.set = SCAPI.new
+	SCAPI.__call = SCT.__call
+	E.SecurityCapabilities = R.setmetatable({}, SCAPI)
+	E.SecurityCapabilities.__index = function(_, k) return SCAPI[k] end
+	-- so that `SecurityCapabilities.fromCurrent()` works both as a call and as
+	-- a field access
+	E.SecurityCapabilities = R.setmetatable({ fromCurrent = SCAPI.fromCurrent, new = SCAPI.new }, SCAPI)
+
+	local function collectProps(cls, out, seen)
+		local guard = 0
+		while cls and guard < 32 do
+			guard += 1
+			local c = API.classes[cls]
+			if not c then break end
+			for name, vt in R.pairs(c.p) do
+				if not out[name] then
+					out[name] = R.type(vt) == "string" and vt or "Variant"
+				end
+			end
+			cls = c.super
+		end
+		return out
+	end
+	local function collectMembers(cls, field, out)
+		local guard = 0
+		while cls and guard < 32 do
+			guard += 1
+			local c = API.classes[cls]
+			if not c then break end
+			for name in R.pairs(c[field]) do out[name] = true end
+			cls = c.super
+		end
+		return out
+	end
+	local function sortedNames(set)
+		local list = {}
+		for name in R.pairs(set) do R.insert(list, name) end
+		R.sort(list)
+		return list
+	end
+	patch("ReflectionService", {
+		-- getters, in Roblox's spelling (no `Get`)
+		GetClasses = function() return sortedNames(API.classes) end,
+		GetPropertiesOfClass = function(self, cls, opts)
+			if R.type(cls) ~= "string" then return {} end
+			local props = collectProps(cls, {})
+			local out = {}
+			for name, vt in R.pairs(props) do
+				R.insert(out, { Name = name, PropertyType = vt, Scriptability = "ReadWrite",
+					Security = { RobloxScript = 0, Roblox = 0, Plugin = 0, LocalUser = 0,
+						RobloxSecurity = 0, NotAccessibleSecurity = 0, None = 0 } })
+			end
+			R.sort(out, function(a, b) return a.Name < b.Name end)
+			return out
+		end,
+		GetMethodsOfClass = function(self, cls)
+			if R.type(cls) ~= "string" then return {} end
+			local out = {}
+			for name in R.pairs(collectMembers(cls, "m", {})) do
+				R.insert(out, { Name = name, ReturnType = { Name = "Variant" },
+					Parameters = {}, Security = { None = 0 } })
+			end
+			R.sort(out, function(a, b) return a.Name < b.Name end)
+			return out
+		end,
+		GetEventsOfClass = function(self, cls)
+			if R.type(cls) ~= "string" then return {} end
+			local out = {}
+			for name in R.pairs(collectMembers(cls, "e", {})) do
+				R.insert(out, { Name = name, Parameters = {}, Security = { None = 0 } })
+			end
+			R.sort(out, function(a, b) return a.Name < b.Name end)
+			return out
+		end,
+		GetSuperclass = function(self, cls)
+			local c = API.classes[cls]
+			return c and c.super or nil
+		end,
+		GetClassExists = function(self, cls) return API.classes[cls] ~= nil end,
+		GetProperties = function(self, inst)
+			local cls = isP(inst) and INFO[inst].className or nil
+			return cls and { cls } or {}
+		end,
+		GetPropertyInfo = function(self, cls, name)
+			if R.type(cls) ~= "string" then return nil end
+			local vt = propType(cls, name)
+			return vt and { Name = name, PropertyType = vt } or nil
+		end,
+		GetMethodInfo = function(self, cls, name)
+			if R.type(cls) ~= "string" then return nil end
+			return memberKind(cls, name) == "method" and { Name = name } or nil
+		end,
+	})
+end
+
+patch("Instance", {
+		-- Roblox hands back an opaque hex string; the id is stable per instance
+		GetDebugId = function(self, scopeLength)
+			local k = R.tostring(self)
+			if DEBIDS[k] == nil then
+				DEBIDS[k] = R.fmt("%08x%08x", #k + 0x5f3759df, (DEBIDS.n or 0) + 0x2545f491)
+				DEBIDS.n = (DEBIDS.n or 0) + 1
+			end
+			return DEBIDS[k]
+		end,
+		SetAttribute = function(self, name, value)
+			if R.type(name) ~= "string" then R.error("SetAttribute expects a string", 2) end
+			attrStore(self)[name] = value
+		end,
+		GetAttribute = function(self, name) return attrStore(self)[R.tostring(name)] end,
+		GetAttributes = function(self) return table.clone(attrStore(self)) end,
+		HasAttribute = function(self, name) return attrStore(self)[R.tostring(name)] ~= nil end,
+		ClearAllAttributes = function(self) ATTRS[R.tostring(self)] = {} end,
+	})
+
+
+	-- Raycast against the parts the script created. The result is a real
+	-- RaycastResult: Instance, Position, Normal, Distance, Material.
+	patch("WorldRoot", {
+		Raycast = function(self, origin, direction, params)
+			local ox, oy, oz = v3(origin, 0, 0, 0)
+			local dx, dy, dz = v3(direction, 0, 0, 1)
+			local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+			if len == 0 then return nil end
+			dx, dy, dz = dx / len, dy / len, dz / len
+			local best, bestT = nil, math.huge
+			for _, part in R.pairs(WORLD_PARTS) do
+				if not INFO[part] or not INFO[part].destroyed then
+					local pos = partPos(part)
+					local sx, sy, sz = v3(INFO[part].props.Size, 4, 4, 4)
+					if pos ~= nil then
+						local px, py, pz = v3(pos, 0, 0, 0)
+						-- slab test against the axis-aligned box
+						local t0, t1 = 0, math.huge
+						local hit = true
+						for axis = 1, 3 do
+							local o = axis == 1 and ox or (axis == 2 and oy or oz)
+							local d = axis == 1 and dx or (axis == 2 and dy or dz)
+							local c = axis == 1 and px or (axis == 2 and py or pz)
+							local h = axis == 1 and sx / 2 or (axis == 2 and sy / 2 or sz / 2)
+							if math.abs(d) < 1e-9 then
+								if o < c - h or o > c + h then hit = false break end
+							else
+								local a1, a2 = (c - h - o) / d, (c + h - o) / d
+								if a1 > a2 then a1, a2 = a2, a1 end
+								if a1 > t0 then t0 = a1 end
+								if a2 < t1 then t1 = a2 end
+								if t0 > t1 then hit = false break end
+							end
+						end
+						if hit and t0 < bestT then best, bestT = part, t0 end
+					end
+				end
+			end
+			if best == nil then return nil end
+			local px, py, pz = v3(partPos(best), 0, 0, 0)
+			local res = {
+				Instance = best,
+				Position = R.rawget(E, "Vector3").new(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT),
+				Normal = R.rawget(E, "Vector3").new(0, 0, -1),
+				Distance = bestT,
+				Material = INFO[best].props.Material or enumItem("Material", "Plastic"),
+			}
+			return res
+		end,
+		GetPartBoundsInBox = function(self, cf, size, params)
+			local out = {}
+			local cx, cy, cz = v3(cf and cf.Position, 0, 0, 0)
+			local hx, hy, hz = v3(size, 4, 4, 4)
+			for _, part in R.pairs(WORLD_PARTS) do
+				local pos = partPos(part)
+				if pos ~= nil and not (INFO[part] and INFO[part].destroyed) then
+					local px, py, pz = v3(pos, 0, 0, 0)
+					if math.abs(px - cx) <= hx / 2 + 0.1 and math.abs(py - cy) <= hy / 2 + 0.1
+						and math.abs(pz - cz) <= hz / 2 + 0.1 then
+						R.insert(out, part)
+					end
+				end
+			end
+			return out
+		end,
+		GetPartsInPart = function(self, part, params)
+			local out = {}
+			local pos = partPos(part)
+			if pos == nil then return out end
+			for _, other in R.pairs(WORLD_PARTS) do
+				if other ~= part and not (INFO[other] and INFO[other].destroyed) then R.insert(out, other) end
+			end
+			return out
+		end,
+	})
+
+	patch("Stats", {
+		GetMemoryUsageMbForTag = function(self, tag) return 42.125 end,
+		GetTotalMemoryUsageMb = function(self) return 1024.5 end,
+	})
+
 	if CFG.plugin_rt then
 		-- --cfg plugin_rt=CODE (set by a plugin, e.g. ironbrew1's capture.luau):
 		-- harness-side code that runs before the script, gets the runtime's

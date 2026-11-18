@@ -1,9 +1,18 @@
+# secrets
 .env
-__pycache__/
-*.pyc
-.cache/
-# Luau binaries are host-specific; build or download them (scripts/build_luau.sh)
+
+# the Luau binaries are built for the host by scripts/build_luau.sh;
+# a binary in the tree would be the wrong architecture on another machine
+.luau-local/
 catlog/bin/luau
 catlog/bin/luau-compile
-catlog/bin/*.zip
-.luau-local/
+
+# run artefacts
+*.out.lua
+.recovered/
+__pycache__/
+*.pyc
+
+# catlog writes its output next to the input by default; a fixture run must
+# not leave a 80 KB trace inside tests/fixtures
+tests/fixtures/output/

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -91,6 +92,44 @@ def decode_source(raw):
     return text
 
 
+def run_deep(fn, *a):
+    """`fold.parse` walks the invocation tree recursively, so a script whose
+    trace nests thousands of calls deep (a detector replaying one check 4096
+    times) overflows CPython's default stack even though nothing is wrong with
+    the script. Run the work in a thread with a large stack and a raised
+    recursion limit; exceptions from the worker are re-raised here."""
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 200000))
+    started = False
+    for mb in (512, 256, 64):
+        try:
+            threading.stack_size(mb * 1024 * 1024)
+            th = threading.Thread(target=_worker, args=(fn, a))
+            th.start()
+            started = True
+            break
+        except (ValueError, RuntimeError, MemoryError):
+            continue
+    if not started:
+        threading.stack_size(0)
+        th = threading.Thread(target=_worker, args=(fn, a))
+        th.start()
+    th.join()
+    if "e" in _BOX:
+        err = _BOX.pop("e")
+        raise err
+    return _BOX.pop("r", None)
+
+
+_BOX = {}
+
+
+def _worker(fn, a):
+    try:
+        _BOX["r"] = fn(*a)
+    except BaseException as e:  # noqa: BLE001 - re-raised on the caller side
+        _BOX["e"] = e
+
+
 def main():
     args = parser().parse_args()
     if not os.path.exists(args.input):
@@ -102,7 +141,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(args.input, "rb") as f:
         source = decode_source(f.read())
-    engine.deobfuscate(args.input, source, out, args)
+    run_deep(engine.deobfuscate, args.input, source, out, args)
     print("[+] result: " + out, file=sys.stderr)
 
 

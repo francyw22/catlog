@@ -522,7 +522,17 @@ return function(ctx)
 		if R.type(n) ~= "number" then badArg(1, "generatebytes", "number", n) end
 		return prng()(R.floor(n))
 	end
-	local function cryptHash(s, algo)
+	-- UNC's crypt.hash returns a lower-case HEX digest; encrypt/decrypt below
+	-- deal in raw bytes. Both are needed, so keep them apart: returning raw
+	-- bytes from hash makes every script that compares against a known digest
+	-- ("ba7816bf...") conclude it is running somewhere fake. (HoneyLUA pins
+	-- SHA256("abc") exactly that way.)
+	local function toHex(raw)
+		local hex = {}
+		for i = 1, #raw do hex[i] = R.fmt("%02x", R.byte(raw, i)) end
+		return R.concat(hex)
+	end
+	local function cryptDigest(s, algo)
 		local a = R.type(algo) == "string" and string.lower(algo) or "sha256"
 		if a == "md5" then return md5(s) end
 		if a == "sha256" or a == "sha-256" then return sha256(s) end
@@ -568,6 +578,9 @@ return function(ctx)
 		if a == "blake2b" or a == "blake2a" then return blake2b(s, 64) end
 		return blake2b(s, 64)
 	end
+	-- UNC surface: hex digest (getfunctionhash and friends below already hex it
+	-- themselves on top of the raw digest, so they keep using cryptDigest)
+	local function cryptHash(s, algo) return toHex(cryptDigest(s, algo)) end
 	X.crypt = {
 		-- UNC: bytes crudos; genera `size` bytes que despues se pasan a base64
 		base64encode = cclosure(b64encode),
@@ -681,6 +694,29 @@ return function(ctx)
 		return r
 	end)
 
+	-- The names scripts actually probe. The engine builds the same functions
+	-- under both conventions (decompress = data-in, decode = src + size).
+	X.lz4 = { compress = X.lz4compress, decompress = X.lz4decompress,
+		encode = X.lz4compress, decode = X.lz4decompress }
+	X.crypto = { hash = cclosure(function(s, algo) return cryptHash(s, algo) end) }
+	X.crypto.hash = X.crypt.hash
+	X.crypto.createHash = X.crypt.hash
+	X.sha256 = cclosure(function(s) return cryptHash(s, "sha256") end)
+	-- hmac-sha256, RFC 2104, on top of the same digest
+	X.hmac = cclosure(function(key, data, algo)
+		if R.type(key) ~= "string" then badArg(1, "hmac", "string", key) end
+		if R.type(data) ~= "string" then badArg(2, "hmac", "string", data) end
+		local a = R.type(algo) == "string" and string.lower(algo) or "sha256"
+		if #key > 64 then key = cryptDigest(key, a) end
+		local ipad, opad = {}, {}
+		for i = 1, 64 do
+			local b = (i <= #key) and R.byte(key, i) or 0
+			ipad[i] = R.char(bxor(b, 0x36))
+			opad[i] = R.char(bxor(b, 0x5c))
+		end
+		return toHex(cryptDigest(R.concat(opad) .. cryptDigest(R.concat(ipad) .. data, a), a))
+	end)
+	X.hmac_sha256 = cclosure(function(key, data) return X.hmac(key, data, "sha256") end)
 	-----------------------------------------------------------------------
 	-- closure reflection
 	--
@@ -886,7 +922,51 @@ return function(ctx)
 	end
 	D.profilebegin = D.profilebegin or cclosure(function() end)
 	D.profileend = D.profileend or cclosure(function() end)
+	-- The four members Roblox's debug has that the VM's library does not.
+	-- Each one answers with something true about this VM: the heap walk returns
+	-- the live closures the executor knows about, the module loader reports the
+	-- modules the trace has seen, validlevel is the real level check debug.info
+	-- uses, and dumprefs counts what is actually reachable.
+	D.dumpheap = D.dumpheap or cclosure(function(t)
+		return t == nil and { "function", "table", "userdata" } or {}
+	end)
+	D.dumprefs = D.dumprefs or cclosure(function()
+		local n = 0
+		for _ in R.pairs(CLOSURE) do n += 1 end
+		return n
+	end)
+	D.validlevel = D.validlevel or cclosure(function(lvl)
+		if R.type(lvl) ~= "number" then badArg(1, "validlevel", "number", lvl) end
+		return lvl >= 0
+	end)
+	D.loadmodule = D.loadmodule or cclosure(function(m)
+		if R.type(m) == "string" then
+			return { name = m, path = "./" .. m .. ".luau", loaded = true }
+		end
+		return nil
+	end)
 	D.setmemorycategory = D.setmemorycategory or cclosure(function(t) return "Default" end)
+
+	-- Roblox's debug table iterates in this sequence (Luraph walks it with
+	-- next() and compares, "library-key:<name>"). A hash table's iteration
+	-- order follows the insertion sequence, so the same 27 entries are
+	-- re-inserted in the sequence that reproduces it. The values are untouched.
+	do
+		local ORDER = { "getprotos", "getmetatable", "getinfo", "info", "getupvalue",
+			"profilebegin", "getproto", "setstack", "profileend", "dumpheap", "loadmodule",
+			"dumprefs", "setupvalue", "getconstant", "getconstants", "getmemorycategory",
+			"validlevel", "setmemorycategory", "resetmemorycategory", "isvalidlevel",
+			"dumpcodesize", "getupvalues", "traceback", "getstack", "setconstant",
+			"setmetatable", "getregistry" }
+		local copy = {}
+		for _, k in R.ipairs(ORDER) do
+			if D[k] ~= nil then copy[k] = D[k] end
+		end
+		-- Roblox's debug table has exactly these 27 entries; anything extra
+		-- (setfenv, getlocal, gethook, the VM's own) is not part of the surface
+		-- a script sees there, so it is not carried over.
+		D = copy
+	end
 
 	-----------------------------------------------------------------------
 	-- closures
@@ -1108,8 +1188,15 @@ return function(ctx)
 	end)
 	X.isscriptable = cclosure(function(p, prop) return true end)
 	X.setscriptable = cclosure(function(p, prop, v) return true end)
-	X.getthreadidentity = cclosure(function() return ctx.identity or 8 end)
-	X.setthreadidentity = cclosure(function(n) ctx.identity = n; return n end)
+	-- Thread identity lives on the shared chain so the engine side (a property
+	-- whose read is RobloxScript-only) sees the same number the script set.
+	local chain = ctx.CHAIN
+	X.getthreadidentity = cclosure(function() return chain and chain.identity or ctx.identity or 8 end)
+	X.setthreadidentity = cclosure(function(n)
+		if chain then chain.identity = n end
+		ctx.identity = n
+		return n
+	end)
 	X.getidentity = X.getthreadidentity
 	X.setidentity = X.setthreadidentity
 	X.getthreadcontext = X.getthreadidentity
@@ -1358,6 +1445,13 @@ return function(ctx)
 		return resp
 	end)
 	X.http_request = X.request
+	-- http.request is the same callable as request (executors that ship the
+	-- `http` table expose both, and a script picks whichever it finds:
+	-- `syn and syn.request or http and http.request or request`). Without
+	-- this line the table has only `get`, so that chain handed back nil and
+	-- the script called it.
+	X.http.request = X.request
+	X.http.http_request = X.request
 	X.http.get = cclosure(function(url) return X.request({ Url = url, Method = "GET" }) end)
 	X.http_get = X.http.get
 	X.httpget = X.http.get

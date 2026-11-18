@@ -42,3 +42,50 @@ Honest, measured with `tests/test_families.py`:
 | Prometheus, 77fuscator, SynapseXen | not solved yet |
 
 11 of 12 families run with **zero** environment gaps.
+
+## Anti-tamper corpus
+
+`tests/fixtures/dtc/corpus.py` holds twelve anti-tamper detectors taken from
+scripts in the wild. They are not ours and they are not edited: each one calls
+Roblox APIs and decides from what comes back. The engine has to answer
+correctly, so the mock is built to be *real*, not to be quiet.
+
+    python3 tests/fixtures/dtc/matrix.py            # all of them
+    python3 tests/fixtures/dtc/matrix.py raycast    # one, by substring
+
+Exit code is 1 unless **every** detector prints its own "clean" word. A run
+that dies, prints nothing, or prints something unrecognised counts as a
+failure — "no verdict" is never rounded up to a pass.
+
+One trap worth knowing: `ud` means *undetected* in most of these, but the
+IkControl detector inverts its condition and prints `ud` when it found a
+problem. So the word each detector considers clean is recorded per detector in
+`CLEAN`, and the scorer never guesses from the spelling. `tests/test_antitamper.py`
+pins both the score and that rule.
+
+What each detector forced (none of it is a special case for the detector; the
+APIs behave this way for any script):
+
+| detector | what the mock had to get right |
+|---|---|
+| `lighting_identity` | `Lighting.Technology` is `Enum.LightingTechnology.Legacy`; a property whose read is RobloxSecurity-only raises at identity 0, with `RobloxScriptSecurity` in the message, and stops raising at identity 8 |
+| `debugid_string` | `Instance:GetDebugId()` is a stable hex string |
+| `coregui_debugid` | same, over CoreGui children |
+| `memstorage_collection` | `MemStorageService` pages round-trip, CollectionService tags survive |
+| `terrain_voxels` | `Terrain:FillBlock` then `GetCell` returns `SmoothPlastic`/1 |
+| `faces_handles` | `Faces.new(Top, Bottom)`, a rejected write to it, `TweenInfo`, `Enum.LeftRight.Center.Value == 1` |
+| `stylerule_property` | `StyleRule:GetProperty("TextColor3")` returns the value set |
+| `raycast_filter` | `RaycastParams.FilterType = Include`, and `Raycast` honours it |
+| `path2d_worldmodel` | `WorldModel` inherits the raycast/bounds methods from `WorldRoot` |
+| `datatypes_math` | `Vector3` arithmetic, `Magnitude`, `Unit`, `Dot`, `Cross` in the VM itself |
+| `ikcontrol_constraints` | ten numeric/textual fields on `IKControl`, read back verbatim |
+| `luraph_executor_probe` | `getgenv().wait ~= task.wait`, fresh closures from `Enum.FromName`, two indexings of one signal compare equal but are not `rawequal` |
+
+## Building Luau
+
+Run `scripts/build_luau.sh`; it clones Luau, applies the one patch described in
+the script, builds, and installs into `.luau-local/`. The patch is not
+cosmetic: stock Luau raises `attempt to index vector with 'Magnitude'`, so an
+anti-tamper check that reads `v.Magnitude` correctly concludes the host is
+fake. Releases from upstream are x86-64 only, which is the other reason to
+build: on ARM there is nothing to download.

@@ -362,7 +362,10 @@ LAST_RAW = [""]     # complete runtime output of the last run (--raw)
 
 
 HEARTBEAT = 2       # seconds between the runtime's heartbeats (catlog checkBudget)
-STALL = 20          # no output for this long: stuck in pure script code (an endless loop)
+# No output for this long: stuck in pure script code (an endless loop). A
+# detector that spends a long time inside one check (thousands of table builds)
+# must not be mistaken for a hang, so the margin is configurable.
+STALL = int(os.environ.get("CATLOG_STALL", "20"))
 
 
 def _communicate(cmd, timeout, stall):

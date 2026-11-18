@@ -30,7 +30,7 @@ def take_strings(body):
 
 
 def header(input_path, notes=()):
-    h = ("-- Deobfuscated by deobf (dynamic trace)\n"
+    h = ("-- Logged with Catmio | https://discord.gg/2aDSEyhcq\n"
          "-- source: %s\n"
          "-- NOTE: reconstructed from observed behaviour; branches that were not taken\n"
          "--       during the trace are missing and conditions are only noted in comments.\n"
