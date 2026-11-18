@@ -97,7 +97,7 @@ una regla del entorno, y no se va a falsear.
 
 ```text
 DISCORD_TOKEN=test LUAU_BIN=.luau-local python3 -m pytest tests/ -q
-112 passed, 15 subtests passed
+113 passed, 15 subtests passed
 ```
 
 `tests/fixtures/dtc/corpus.py` conserva el IKControl detector invertido que el

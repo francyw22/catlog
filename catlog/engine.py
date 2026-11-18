@@ -180,7 +180,13 @@ def _deobfuscate(input_path, source, out_path, args):
     if body is None:
         harness.save_raw(args.raw)
         runner.finish()
-        sys.exit("[!] " + err)
+        # No complete ENVLOG-BEGIN/END block means the trace logger failed (or
+        # timed out before it could close one). Return a short, valid Lua
+        # comment rather than leaking harness stdout/stderr into the dump.
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("-- [ERROR] Stopped due to: Environment logger did not return a complete trace.\n")
+        print("[*] Stopped due to environment logger error", file=sys.stderr)
+        return out_path
     runner.finish()
     harness.save_raw(args.raw)
     body = harness.take_p2d(body, cache_path, args.studio)
