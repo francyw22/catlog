@@ -2795,7 +2795,14 @@ local function installLegacyGlobals()
 		time = E.time,
 		elapsedTime = E.elapsedTime,
 	}
-	for k, fn in R.pairs(legacy) do R.rawset(GENV, k, fn) end
+	local shadow = CHAIN.genvShadow[GENV]
+	for k, fn in R.pairs(legacy) do
+		R.rawset(GENV, k, fn)
+		-- `wait`, `spawn`, `tick`... exist in an executor's globals before the
+		-- script runs; recording them in the shadow keeps the first syncGenv
+		-- from reporting them as assignments the script made
+		if shadow then shadow[k] = fn end
+	end
 end
 local collected = {}
 
@@ -3490,9 +3497,20 @@ local function scheduleLater(label, delayArg, due, fn, ...)
 	return p
 end
 
+-- Functions the runtime itself schedules. `spawn` is traced (a script calling
+-- it is part of the behaviour); these are not, because they never come from the
+-- script and only add noise the output cannot explain.
+SILENT_CALLS = R.setmetatable({}, { __mode = "k" })
 E.task = {
 	spawn = function(...)
 		local fn = checkRoutine(1, "spawn", ...)
+		-- internal scheduler threads (the watchdog, the run driver) must not
+		-- leave a `task.spawn(function() end)` in the trace: that is the runtime,
+		-- not the script
+		if SILENT_CALLS[fn] then
+			coroutine.resume(fn, R.select(2, ...))
+			return fn
+		end
 		if R.type(fn) == "thread" then
 			emit({ text = "task.spawn(" .. fmt(fn) .. ")" })
 			coroutine.resume(fn, R.select(2, ...))
@@ -6061,8 +6079,18 @@ for _, t in TRAMPS do R.setfenv(t, ENV) end
 -- the script runs, once the whole executor surface exists.
 local function snapshotGenvKeys()
 	local function fill(tbl)
+		-- The keys go in silently, and the shadow has to be told about them:
+		-- it is what CHAIN.syncGenv diffs against. Filling only `tbl` left the
+		-- shadow empty, so the first statement the script ran found ~150
+		-- "new" keys in _G/shared/getgenv() and emitted them as if the script
+		-- had assigned them. That is harness bookkeeping, not the script's
+		-- code, and it has no place in the output.
+		local shadow = CHAIN.genvShadow[tbl]
 		for k, v in R.next, ENV do
-			if R.rawget(tbl, k) == nil then R.rawset(tbl, k, v) end
+			if R.rawget(tbl, k) == nil then
+				R.rawset(tbl, k, v)
+				if shadow then shadow[k] = v end
+			end
 		end
 	end
 	fill(GENV)
@@ -6566,7 +6594,8 @@ patch("Instance", {
 	-- vigia: si el hilo del script no vuelve en `stall` segundos, se le quita
 	-- el control (no se puede matar un hilo en Luau, pero un yield desde fuera
 	-- lo deja suspendido y el run cierra con lo que tenga)
-	E.task.spawn(function()
+	local watchdogThread
+	watchdogThread = coroutine.create(function()
 		-- este hilo es andamiaje: no pasa por task.wait (que cuenta como espera
 		-- del script y dispara el detector de bucles); duerme por reloj.
 		local limit = CFG.stall or 8
@@ -6586,6 +6615,8 @@ patch("Instance", {
 			end
 		end
 	end)
+	SILENT_CALLS[watchdogThread] = true
+	E.task.spawn(watchdogThread)
 	local rs = table.pack(script_resume(runner))
 	if rs[1] and rs[2] == ABORT and coroutine.status(runner) == "suspended" then rs = { false, ABORT, n = 2 } end
 	R.pcall(CHAIN.syncGenv)
@@ -6639,8 +6670,12 @@ if #remotes > 0 then
 	R.insert(header, "-- remotes fired/invoked:")
 	for _, rp in R.ipairs(remotes) do R.insert(header, "--   " .. exprOf(rp)) end
 end
+-- The environment's own diagnostics go to the run log, never into the output:
+-- the output is the script's code, and a line describing the mock next to it
+-- is confusing at best (it reads like the script does something it does not).
+DIAGS = {}
 if #unknownGlobals > 0 then
-	R.insert(header, "-- non-standard globals touched: " .. R.concat(unknownGlobals, ", "))
+	R.insert(DIAGS, "non-standard globals touched: " .. R.concat(unknownGlobals, ", "))
 end
 -- porque se paro la ejecucion (si se paro)
 if not ok then
@@ -6665,7 +6700,7 @@ if #GAP_ORDER > 0 then
 		gapCalls += GAPS[k]
 		if (GAP_LEVEL[k] or 1) == 1 then realGaps += 1 end
 	end
-	R.insert(header, R.fmt("-- environment gaps: %d missing APIs, %d probes (%d calls)",
+	R.insert(DIAGS, R.fmt("environment gaps: %d missing APIs, %d probes (%d calls)",
 		realGaps, #GAP_ORDER - realGaps, gapCalls))
 	-- solo se detallan los huecos de APIs reales: la lista de nombres que el
 	-- script SONDEA (features de executor, globals de usuario, escrituras via _G)
@@ -6697,10 +6732,11 @@ do
 		nEnum += 1
 		nItem += #e.items
 	end
-	R.insert(header, R.fmt("-- API model: %d classes, %d methods, %d enums, %d enum items",
+	R.insert(DIAGS, R.fmt("API model: %d classes, %d methods, %d enums, %d enum items",
 		nCls, nMem, nEnum, nItem))
 end
 
+for _, d in R.ipairs(DIAGS) do R.print("[env] " .. d) end
 CFG.heartbeat = nil     -- nothing may land inside the output block
 R.print("\0ENVLOG-BEGIN")
 if R.rawget(E, "__TR") then

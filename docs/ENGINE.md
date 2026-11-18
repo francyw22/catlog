@@ -23,8 +23,23 @@ no paths, when they are missing or built for another architecture.
 |---|---|
 | `-- run status: finished` | the script ran to the end |
 | `-- run status: script error: …` + frames | it stopped; the frames are the script's own |
-| `-- environment gaps: N missing APIs` | the mock lacks N APIs the script asked for — that is our bug, not the script's |
-| `-- non-standard globals touched:` | globals the script read that Roblox does not have |
+The output is the script's code and nothing else. The environment's own
+diagnostics (`environment gaps`, `non-standard globals touched`, the API model
+size) are **not** in the file: they go to the run log as `[env] …` lines, where
+`catlog/deob.py` prints them. A line about the mock sitting next to the script's
+code reads like the script does something it does not, and it should never be
+mistaken for the script's behaviour.
+
+Two things that used to leak into the output and no longer do:
+
+* the ~150 assignments the harness made while preparing `_G` / `shared` /
+  `getgenv()` (`snapshotGenvKeys` filled the tables but not the mirror the diff
+  uses, so the first statement the script ran reported every global as new);
+* the runtime's own scheduler threads (`task.spawn(function() end)`, the
+  watchdog) and the legacy globals it installs.
+
+What the script does write stays: `getgenv().x = …`, `_G.y = …` and
+`shared.z = …` are traced exactly as before, once each.
 
 ## Known state per obfuscator
 
