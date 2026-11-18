@@ -67,6 +67,19 @@ K.MAX_STMTS = CFG.max_stmts or 250000
 K.MAX_BLOCK = CFG.max_block or 25000
 K.MAX_WAITS = CFG.max_waits or 50
 K.MAX_DEPTH = CFG.max_depth or 24
+-- How many iterator loops (`for ... in ipairs(x) do`) may sit unfinished on the
+-- stack at once. A loop body that leaves by `break`/`return` never calls its
+-- iterator again and there is no hook a trace can put on a `break`, so that
+-- block stays open. Without a bound, a script with a `break` in a loop over a
+-- class list nests everything that follows inside that loop: `4k dtc` (4096
+-- checks, two such loops each) came out 1250 levels deep, which no Luau
+-- compiler accepts. Past the bound the trace closes the deepest open loop and
+-- the new one becomes its sibling, which is what actually happened.
+K.MAX_ITER = CFG.max_iter or 8
+-- Depth the rendered tree may reach (a `then`/`for`/`function` body is one
+-- level). Luau gives up on very deep nesting when compiling the result; 40 is
+-- far past anything a readable script has.
+K.MAX_DEPTH_TREE = CFG.max_tree_depth or 40
 K.TIME_BUDGET = CFG.time_budget or 30
 
 -- untouched references to the real globals
@@ -203,6 +216,7 @@ local function hotTick()
 		R.print("\0HB\n" .. R.rep(" ", 16384))
 	end
 end
+K.hotTick = hotTick
 K.abortHits = 0
 local function checkBudget()
 	-- a plugin's end hook running script code after the run (ironbrew1's
@@ -225,6 +239,14 @@ local function checkBudget()
 		ABORT_REASON = "time budget exhausted"
 		R.error(ABORT, 0)
 	end
+	-- Alive signal. The watchdog kills the process when it prints nothing for
+	-- N seconds and reads that silence as "stuck in a loop the tracer cannot
+	-- see"; a detector walking thousands of checks through proxy calls is
+	-- working, not stuck, so this path (called on every proxy call, every
+	-- statement and every wrapped library function) also proves the run moves.
+	-- Before this, `4k dtc` never printed a heartbeat (hotTick alone did not
+	-- fire) and the bot reported "engine stopped before writing a result".
+	K.hotTick()
 end
 
 local function emit(stmt)
@@ -241,6 +263,14 @@ local function emit(stmt)
 	end
 	stmtCount += 1
 	if CHAIN.pf then stmt.chain = CHAIN.get() end
+	closeLeftBlocks(stmt.chain)
+	closeFinishedLoops()
+	-- A block whose parent is already at the depth bound receives nothing
+	-- more: the statements go to the nearest ancestor that can still hold
+	-- them. This keeps the tree within what a Luau compiler parses; the
+	-- blocks themselves still open and close where they did.
+	b = curBlock()
+	while (b.depth or 1) > K.MAX_DEPTH_TREE and b.pblock do b = b.pblock end
 	R.insert(b.lines, stmt)
 	-- flat per-thread tape (see onWait): the loop detector must see through
 	-- blocks that never closed (a `for` over a stand-in object left by `break`)
@@ -264,6 +294,12 @@ local function comment(s)
 	return emit({ text = "-- " .. s })
 end
 
+-- Close the iterator blocks the script left open by `break` or `return`.
+-- Called from emit() with the chain of the statement about to be recorded: a
+-- block opened by frame F is over as soon as a statement from another frame
+-- appears (a real `for` statement always records at least one statement).
+-- Scripts with no `CHAIN.get` (the obfuscator never exposed its protos) get no
+-- chains, and inFrame() then says nothing about frames: nothing is closed.
 ---------------------------------------------------------------------------
 -- proxies
 ---------------------------------------------------------------------------
@@ -932,6 +968,21 @@ end
 -- que es el error que tumba a las VMs que llevan su propio contador de
 -- instrucciones. El valor crece igual que el del executor de verdad.
 K.SEQ = 0
+K.resolving = 0
+K.fnest = 0
+K.MAX_FN_NEST = CFG.max_fn_nest or 12
+-- Does `chain` still run inside the frame that opened a loop body? `chain` is
+-- "pid:inv,pid:inv,..." outermost first (see CHAIN.get). An iterator block is
+-- opened with the chain of the call that reached `ipairs`; while the body runs,
+-- every statement it records has that chain as its prefix. When the body leaves
+-- by `break` or `return`, the frame ends and the next statement comes from an
+-- outer frame: the prefix no longer matches, and that is what tells the block
+-- it is over. (Without this, a `break` inside `for _, p in ipairs(x) do` never
+-- closed the block: 4096 checks nested inside each other, 1250 levels deep.)
+function inFrame(chain, open)
+	if chain == nil or open == nil then return true end
+	return chain == open or R.sub(chain, 1, #open + 1) == open .. ","
+end
 local function seqNext(step)
 	K.SEQ += (R.type(step) == "number" and step > 0 and step or 1)
 	return K.SEQ
@@ -962,6 +1013,9 @@ local lastThread = nil
 local function runInBlock(block, fn, ...)
 	block.isRoot = true
 	R.insert(STACK, block)
+	-- depth in the rendered tree (ROOT is 1): the block it hangs from, plus one
+	block.pblock = STACK[#STACK - 1]
+	block.depth = (STACK[#STACK - 1].depth or 1) + 1
 	local level = #STACK
 	captureDepth += 1
 	local th = R.type(fn) == "thread" and fn or coroutine.create(fn)
@@ -1087,29 +1141,178 @@ function popTo(level)
 	end
 end
 
+-- Where does the `for` that starts on line L end? A trace cannot see `break`,
+-- so the only reliable way to know a loop body is over is the line the
+-- statement comes from: while the body runs, statements come from lines inside
+-- L..end, and the first statement from a line after `end` proves the loop is
+-- done (`break`, `return`, or just falling out of it). The bounds come from the
+-- script's own source, scanned once: for every `for` line, the line of its
+-- matching `end`.
+FOR_END = nil
+function scanBlocks(text)
+	local stack, out = {}, {}
+	local i, line, n = 1, 1, #text
+	local pending, pendLine = nil, nil
+	while i <= n do
+		local c = R.byte(text, i)
+		if c == 45 and R.byte(text, i + 1) == 45 then          -- -- comment
+			local j = R.find(text, "\n", i, true)
+			i = j or (n + 1)
+		elseif c == 34 or c == 39 then                          -- " or ' string
+			local q = c
+			i += 1
+			while i <= n do
+				local d = R.byte(text, i)
+				if d == 92 then i += 2
+				elseif d == q then i += 1 break
+				else
+					if d == 10 then line += 1 end
+					i += 1
+				end
+			end
+		elseif (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 95 then
+			local j = i
+			while j <= n do
+				local d = R.byte(text, j)
+				if (d >= 97 and d <= 122) or (d >= 65 and d <= 90) or (d >= 48 and d <= 57) or d == 95 then
+					j += 1
+				else
+					break
+				end
+			end
+			local w = R.sub(text, i, j - 1)
+			-- `for ... do` and `if ... then` are one block each: the header
+			-- keyword only remembers where the block started, the `do`/`then`
+			-- is what opens it (`pending`), and `end` closes it once.
+			if w == "for" or w == "while" then
+				pending, pendLine = "loop", line
+			elseif w == "if" then
+				pending, pendLine = "if", line
+			elseif w == "do" or w == "then" then
+				R.insert(stack, { pending == "loop" and "for" or "block", pendLine or line })
+				pending, pendLine = nil, nil
+			elseif w == "function" or w == "repeat" then
+				R.insert(stack, { w, line })
+			elseif w == "end" or w == "until" then
+				local b = R.remove(stack)
+				if b and b[1] == "for" then out[b[2]] = line end
+			end
+			i = j
+		else
+			if c == 10 then line += 1 end
+			i += 1
+		end
+	end
+	return out
+end
+
+function scriptLine()
+	local lvl = 2
+	while lvl < 24 do
+		local s, l = debug.info(lvl, "sl")
+		if s == nil then return nil end
+		if s == "Script" then return l end
+		lvl += 1
+	end
+	return nil
+end
+
+function forEndOf(ln)
+	if FOR_END == nil then
+		local ok, res = R.pcall(scanBlocks, __SOURCE)
+		FOR_END = (ok and res) or {}
+	end
+	return FOR_END[ln]
+end
+
+function countIter()
+	local n = 0
+	for i = 2, #STACK do
+		if STACK[i].iter and not STACK[i].closed then n += 1 end
+	end
+	return n
+end
+
+-- Close the loop bodies the script has finished with. The line the statement
+-- comes from is compared with the last line of the loop body: a statement from
+-- past it means the body is over (it fell out, or left by `break`/`return`).
+function closeFinishedLoops()
+	local ln = scriptLine()
+	if not ln then return end
+	while #STACK > 1 do
+		local b = STACK[#STACK]
+		if not b.iter or not b.lastLine or ln <= b.lastLine then return end
+		b.closed = true
+		popTo(#STACK - 1)
+	end
+end
+
+function closeLeftBlocks(chain)
+	while #STACK > 1 do
+		local b = STACK[#STACK]
+		if not b.iter then return end
+		-- Past the depth bound the trace stops nesting: a `break` cannot be
+		-- seen, so a script can leave the same loop open thousands of times
+		-- and everything after it reads as if it happened inside. It did not:
+		-- the next loop is its sibling.
+		if not inFrame(chain, b.open) or (b.depth or 1) >= K.MAX_DEPTH_TREE then
+			b.closed = true
+			popTo(#STACK - 1)
+		else
+			return
+		end
+	end
+end
+
 local function iterProxy(p, how)
 	local state = 0
 	local kp, vp
 	return function()
 		state += 1
 		if state == 1 then
-			local b = { lines = {}, waits = {} }
+			local b = { lines = {}, waits = {}, iter = true }
+			b.open = CHAIN.pf and CHAIN.get() or nil
+			local ln = scriptLine()
+			b.line = ln
+			b.lastLine = ln and forEndOf(ln) or nil
 			kp = newP({ kind = "name", gen = true, name = paramName(how == "ipairs" and "i" or "k"), tname = "number" })
 			vp = newP({ kind = "name", gen = true, name = paramName("v"), tname = "Instance" })
 			local header = "for " .. tok(kp) .. ", " .. tok(vp) .. " in " ..
 				(how and (how .. "(" .. tok(p) .. ")") or tok(p)) .. " do"
 			emit({ header = header, block = b })
+			-- the block may already be off the stack (the body left by
+			-- `break`/`return` and the next statement closed it), in which
+			-- case pushing it again would open a second one
+			if b.closed then return nil end
+			-- Past the nesting bound the loop is not opened as a block: its
+			-- statements are recorded in the enclosing one. The tree has to
+			-- stay within what a Luau compiler parses (see K.MAX_DEPTH_TREE),
+			-- and a loop that is 40 levels in is not read as a loop anyway.
+			if (STACK[#STACK].depth or 1) >= K.MAX_DEPTH_TREE then
+				emit({ text = "-- [catlog] loop body recorded flat here (nesting bound)" })
+				b.closed = true
+				return kp, vp
+			end
+			if countIter() >= K.MAX_ITER then
+				-- too many loops left open by a `break` (see K.MAX_ITER): the
+				-- deepest one is as deep as this nesting goes, and the new loop
+				-- is its sibling
+				for i = #STACK, 2, -1 do
+					if STACK[i].iter then
+						STACK[i].closed = true
+						popTo(i - 1)   -- and the loop itself goes too
+						break
+					end
+				end
+			end
 			R.insert(STACK, b)
+			b.pblock = STACK[#STACK - 1]
+			b.depth = (STACK[#STACK - 1].depth or 1) + 1
 			b.level = #STACK
 			return kp, vp
 		end
 		-- second call: the loop body ran once, close the block
-		for i = #STACK, 1, -1 do
-			if STACK[i].level == i and STACK[i].header == nil then
-				-- find our block
-			end
-		end
-		popTo(#STACK - 1)
+		if not b.closed then popTo(#STACK - 1) end
 		return nil
 	end
 end
@@ -5917,11 +6120,91 @@ end
 local renderBlock
 
 function resolve(text, ind)
+	-- The tree cannot nest deeper than this (see K.MAX_DEPTH_TREE); keep the
+	-- rendered indentation in step so a trace that ran deep still produces a
+	-- file a Luau compiler accepts.
+	if ind > K.MAX_DEPTH_TREE then ind = K.MAX_DEPTH_TREE end
+	-- A proxy's expression can itself hold tokens (`inst[prop.Name]` puts the
+	-- proxy for prop.Name into the key suffix) and a gsub replacement is not
+	-- scanned again. Resolving the whole text over and over to reach them is
+	-- wrong: the rendered body of a function token is multi-line, `k` below
+	-- counts the tabs of the line the token sits on, so a second pass over
+	-- already-rendered text indents it again -- and again. Here the nested
+	-- expression alone is resolved, as deep as it goes (a bound, in case a
+	-- proxy ever refers to itself).
+	K.resolving += 1
+	if K.resolving > 12 then
+		K.resolving -= 1
+		return text
+	end
+	local out = resolvePass(text, ind)
+	K.resolving -= 1
+	return out
+end
+-- Splits a function body recorded twice (the run went through it with a
+-- truthy and with a falsy first parameter) into `if st then ... else ... end`,
+-- keeping the shared head and tail outside the branch. Big enough to need its
+-- own frame: the chunk is at the 200-local limit.
+function mergeAlt(rec, ind, k)
+	local lines = {}
+	local a, b = {}, {}
+	local was = CHAIN.markers
+	CHAIN.markers = false
+	renderBlock(rec.block, ind + k + 1, a)
+	renderBlock(rec.alt, ind + k + 1, b)
+	CHAIN.markers = was
+	local pad = R.rep("\t", ind + k + 1)
+	local function starts(t, i) -- a statement starts on line i (or the block ends)
+		local l = t[i]
+		return l == nil or (R.sub(l, 1, #pad) == pad and R.byte(l, #pad + 1) ~= 9
+			and not R.match(l, "^%s*[%)}]") and not R.match(l, "^%s*end%f[%W]")
+			and not R.match(l, "^%s*else"))
+	end
+	local p = 0
+	local common = 0
+	while a[common + 1] ~= nil and a[common + 1] == b[common + 1] do
+		common += 1
+		if starts(a, common + 1) and starts(b, common + 1) then p = common end
+	end
+	local s = 0
+	common = 0
+	while common < #a - p and common < #b - p and a[#a - common] == b[#b - common] do
+		common += 1
+		if starts(a, #a - common + 1) and starts(b, #b - common + 1) then s = common end
+	end
+	for i = 1, p do R.insert(lines, a[i]) end
+	local st = rec.params[1]
+	local function shifted(t)
+		local out = {}
+		for i = p + 1, #t - s do R.insert(out, "\t" .. (R.gsub(t[i], "\n", "\n\t"))) end
+		return out
+	end
+	local sa, sb = shifted(a), shifted(b)
+	if #sa > 0 then
+		R.insert(lines, pad .. "if " .. st .. " then")
+		for _, l in sa do R.insert(lines, l) end
+		if #sb > 0 then
+			R.insert(lines, pad .. "else")
+			for _, l in sb do R.insert(lines, l) end
+		end
+		R.insert(lines, pad .. "end")
+	elseif #sb > 0 then
+		R.insert(lines, pad .. "if not " .. st .. " then")
+		for _, l in sb do R.insert(lines, l) end
+		R.insert(lines, pad .. "end")
+	end
+	for i = #a - s + 1, #a do R.insert(lines, a[i]) end
+	return lines
+end
+
+function resolvePass(text, ind)
 	text = R.gsub(text, "\1(%d+)\2", function(id)
 		local p = BYID[R.tonumber(id)]
 		if not p then return "nil" end
 		INFO[p].indent = ind
-		return exprOf(p)
+		local e = exprOf(p)
+		if R.find(e, "\1", 1, true) or R.find(e, "\3", 1, true) then e = resolve(e, ind) end
+		return e
 	end)
 	local src = text
 	text = R.gsub(text, "()\3(%d+)\4", function(pos, fid)
@@ -5935,60 +6218,28 @@ function resolve(text, ind)
 		if ls > 1 then
 			while R.byte(src, ls + k) == 9 do k += 1 end
 		end
-		local lines = { "function(" .. R.concat(rec.params, ", ") .. ")" }
+		-- A function token expands to its recorded body, and that body can hold
+		-- tokens again (a callback recorded inside a callback, or a block that a
+		-- `break` left open). Expanding forever is what pushed `4k dtc` to 1254
+		-- levels of indentation. Past the bound the body is not repeated: the
+		-- depth it would take to show it is not something the trace can vouch
+		-- for anyway.
+		if K.fnest >= K.MAX_FN_NEST then
+			return "function(" .. R.concat(rec.params, ", ") .. ") --[[ ... ]] end"
+		end
+		K.fnest += 1
+		local lines
 		if rec.alt then
 			-- two runs (truthy / false): shared lines stay outside the if
-			local a, b = {}, {}
-			local was = CHAIN.markers
-			CHAIN.markers = false
-			renderBlock(rec.block, ind + k + 1, a)
-			renderBlock(rec.alt, ind + k + 1, b)
-			CHAIN.markers = was
-			local pad = R.rep("\t", ind + k + 1)
-			local function starts(t, i) -- a statement starts on line i (or the block ends)
-				local l = t[i]
-				return l == nil or (R.sub(l, 1, #pad) == pad and R.byte(l, #pad + 1) ~= 9
-					and not R.match(l, "^%s*[%)}]") and not R.match(l, "^%s*end%f[%W]")
-					and not R.match(l, "^%s*else"))
-			end
-			local p = 0
-			local common = 0
-			while a[common + 1] ~= nil and a[common + 1] == b[common + 1] do
-				common += 1
-				if starts(a, common + 1) and starts(b, common + 1) then p = common end
-			end
-			local s = 0
-			common = 0
-			while common < #a - p and common < #b - p and a[#a - common] == b[#b - common] do
-				common += 1
-				if starts(a, #a - common + 1) and starts(b, #b - common + 1) then s = common end
-			end
-			for i = 1, p do R.insert(lines, a[i]) end
-			local st = rec.params[1]
-			local function shifted(t)
-				local out = {}
-				for i = p + 1, #t - s do R.insert(out, "\t" .. (R.gsub(t[i], "\n", "\n\t"))) end
-				return out
-			end
-			local sa, sb = shifted(a), shifted(b)
-			if #sa > 0 then
-				R.insert(lines, pad .. "if " .. st .. " then")
-				for _, l in sa do R.insert(lines, l) end
-				if #sb > 0 then
-					R.insert(lines, pad .. "else")
-					for _, l in sb do R.insert(lines, l) end
-				end
-				R.insert(lines, pad .. "end")
-			elseif #sb > 0 then
-				R.insert(lines, pad .. "if not " .. st .. " then")
-				for _, l in sb do R.insert(lines, l) end
-				R.insert(lines, pad .. "end")
-			end
-			for i = #a - s + 1, #a do R.insert(lines, a[i]) end
+			lines = mergeAlt(rec, ind, k)
 		else
+			lines = {}
 			renderBlock(rec.block, ind + k + 1, lines)
 		end
+		local head = { "function(" .. R.concat(rec.params, ", ") .. ")" }
+		R.insert(lines, 1, head[1])
 		R.insert(lines, R.rep("\t", ind + k) .. "end")
+		K.fnest -= 1
 		return R.concat(lines, "\n")
 	end)
 	return text
@@ -5996,33 +6247,58 @@ end
 
 -- statement markers for fold.py: "--@<lines> <chain>" before each statement
 -- (<lines> = how many output lines the statement takes)
+-- physical lines already in `out` (entries that hold "\n" count for more than
+-- one). Counting them per marker meant walking every line of every enclosing
+-- block, so a deeply nested script paid lines x depth; the counter keeps
+-- render linear in the size of the output.
+local LINES = setmetatable({}, { __mode = "k" })
+local function pushLine(out, s)
+	R.insert(out, s)
+	local n = 1
+	for _ in string.gmatch(s, "\n") do n += 1 end
+	LINES[out] = (LINES[out] or 0) + n
+end
+
 function renderBlock(block, ind, out)
+	if ind > K.MAX_DEPTH_TREE then ind = K.MAX_DEPTH_TREE end
 	local pad = R.rep("\t", ind)
 	for _, s in block.lines do
 		local mark = CHAIN.markers and #out + 1
-		if mark then R.insert(out, false) end
+		local markLines
+		if mark then
+			markLines = LINES[out] or 0
+			R.insert(out, false)
+			LINES[out] = markLines + 1
+		end
 		if s.header then
-			R.insert(out, pad .. resolve(s.header, ind))
-			renderBlock(s.block, ind + 1, out)
-			R.insert(out, pad .. "end")
+			if ind >= K.MAX_DEPTH_TREE then
+				-- Deeper than any script nests: the trace's own bookkeeping
+				-- (loops left open by a `break`, bodies recorded inside
+				-- bodies) must not turn into 1000 levels of Luau nesting,
+				-- which no compiler parses. The statements are all kept, one
+				-- level up, with a note saying what was flattened.
+				pushLine(out, pad .. "-- [catlog] block flattened here: " .. resolve(s.header, ind))
+				renderBlock(s.block, ind, out)
+			else
+				pushLine(out, pad .. resolve(s.header, ind))
+				renderBlock(s.block, ind + 1, out)
+				pushLine(out, pad .. "end")
+			end
 		elseif s.call then
 			local p = s.res
 			local info = p and INFO[p]
 			if info and info.var then
-				R.insert(out, pad .. "local " .. info.var .. " = " .. resolve(s.call, ind))
+				pushLine(out, pad .. "local " .. info.var .. " = " .. resolve(s.call, ind))
 			else
-				R.insert(out, pad .. resolve(s.call, ind))
+				pushLine(out, pad .. resolve(s.call, ind))
 			end
 		else
-			R.insert(out, pad .. resolve(s.text, ind))
+			pushLine(out, pad .. resolve(s.text, ind))
 		end
 		if mark then
-			local n = 0
-			for i = mark + 1, #out do
-				n += 1
-				for _ in string.gmatch(out[i], "\n") do n += 1 end
-			end
+			local n = (LINES[out] or 0) - markLines - 1
 			out[mark] = pad .. "--@" .. n .. " " .. (s.chain or "")
+			LINES[out] = markLines + 1 + n
 		end
 	end
 end

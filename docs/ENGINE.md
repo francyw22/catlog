@@ -41,6 +41,29 @@ Two things that used to leak into the output and no longer do:
 What the script does write stays: `getgenv().x = …`, `_G.y = …` and
 `shared.z = …` are traced exactly as before, once each.
 
+## What the trace cannot see, and what it does about it
+
+Three things a trace cannot observe, and how the output stays honest anyway:
+
+* **`break`.** Nothing is called when a loop body leaves by `break`, so the
+  block stayed open and everything recorded afterwards read as if it had run
+  inside that loop. `4k dtc` (4096 checks, two `for ... in ipairs(...)` with a
+  `break` each) came out 1250 levels deep, and that alone made the file
+  uncompilable. Now the script's own source is scanned once for the line each
+  `for` ends on, and a statement coming from past that line closes the block.
+  A statement from another call frame closes it too. Past 40 levels the tree
+  stops nesting (live loops are also capped at 4 open at a time).
+* **Indentation of a body inside a body.** A function token expands to its
+  recorded body; that body can hold tokens again. Past 12 nested expansions the
+  body is written as `function(...) --[[ ... ]] end` instead of repeating a tree
+  the trace cannot vouch for.
+* **Time inside pure script code.** The runtime proves it is alive with a
+  heartbeat (`\0HB`); the harness reads silence longer than `CATLOG_STALL`
+  (default 20 s) as a hang. Nothing here needs it any more: the folding pass
+  used to be quadratic (`4k dtc`: 85 s); it now re-renders each statement once
+  and the same dump takes **under 4 s**, so the whole run fits in the timeout
+  the bot gives it.
+
 ## Known state per obfuscator
 
 Honest, measured with `tests/test_families.py`:
