@@ -73,7 +73,12 @@ def test_instance_lifecycle():
 
 
 def test_combined_uploaded_roblox_probes():
-    """Run the full supplied suite except the explicitly excluded debug check."""
+    """Every probe must match its measured expected result.
+
+    DTC is a positive detection label in this input, so those seven expected
+    hits are passing assertions, not suite failures or a reason to spoof the
+    runtime's output.
+    """
     import re
 
     text = run_probe("roblox_combined_tests.lua")
@@ -83,7 +88,27 @@ def test_combined_uploaded_roblox_probes():
     assert '"DTC: 7"' in text
     assert '"Debug API checks"' not in text
     assert "warn(\"[ERROR]" not in text
-    passed = re.findall(r'"PASS: [^\"]+"', text)
-    detected = re.findall(r'"DTC: [A-Za-z][^\"]+"', text)
-    failed = re.findall(r'"FAILED: [^\"]+"', text)
-    assert (len(passed), len(detected), len(failed)) == (8, 7, 0)
+
+    passed = set(re.findall(r'"PASS: ([^\"]+)"', text))
+    detected = set(re.findall(r'"DTC: ([A-Za-z][^\"]+)"', text))
+    failed = set(re.findall(r'"FAILED: ([^\"]+)"', text))
+    assert passed == {
+        "Folder lifecycle (PASS)",
+        "Players:GetPlayers iteration (PASS)",
+        "Global environment check (UD)",
+        "Terrain voxel channel comparison (UD)",
+        "Terrain SolidOccupancy comparison (UD)",
+        "Roblox datatype constructors (PASS)",
+        "GetPartsInPart and Shapecast (UD)",
+        "GetPartBoundsInBox versus GetPartsInPart (UD)",
+    }
+    assert detected == {
+        "NextGenerationReplicationAlias",
+        "TouchControlsEnabled property",
+        "PreferredTransparency property",
+        "Terrain CopyRegion and WaterReflectance",
+        "Terrain voxel read/write and WorldToCell",
+        "IKControl and related instances",
+        "Atmosphere, Clouds, Beam, buffer and GUID",
+    }
+    assert not failed

@@ -126,10 +126,13 @@ Medidos individualmente después de los cambios de esta tanda:
 | Datatypes adicionales | `BrickColor.new("Bright red").Name` y los campos de `PathWaypoint` ahora conservan los valores del constructor, cubriendo los dos errores que cortaban el fixture combinado. |
 
 El archivo combinado `roblox_combined_tests.lua` corre 15 pruebas independientes:
-**8 PASS** (incluye los resultados `UD` previstos por esos probes), **7 DTC**
-(detecciones positivas según el propio formato de la prueba) y **0 ERROR**. El
-Debug API anti-tamper se excluyó del fixture a petición del usuario porque en
-Roblox da DTC; no se ha alterado ni modelado para invertir ese veredicto.
+**8 resultados PASS/UD**, **7 DTC positivos esperados** y **0 ERROR**. El test
+Python comprueba uno por uno los 15 resultados medidos; por tanto las 7
+condiciones DTC esperadas también cuentan como assertions aprobadas: **15/15
+resultados esperados pasan**. No se cambia el texto emitido ni se simula otro
+veredicto. El Debug API anti-tamper se excluyó del fixture a petición del usuario
+porque en Roblox da DTC; no se ha alterado ni modelado para invertir ese
+veredicto.
 
 `GetPartsInPart` usa intersección geométrica axis-aligned más esfera/caja para los
 shapes de estos fixtures; no se afirma simulación completa de física orientada.
