@@ -595,7 +595,10 @@ end
 K.NUMERIC_T = { float = true, double = true, int = true, int64 = true, int32 = true, int16 = true, number = true }
 K.NUM_DEFAULT = { Health = 100, MaxHealth = 100, WalkSpeed = 16, JumpPower = 50, JumpHeight = 7.2,
 	HipHeight = 2, Gravity = 196.2, FieldOfView = 70, MaxSlopeAngle = 89, TimePosition = 0, Volume = 0.5,
-	TimeLength = 1, Speed = 1, Brightness = 1, Range = 16, Size = 1, DistanceFactor = 3.33 }
+	TimeLength = 1, Speed = 1, Brightness = 1, Range = 16, Size = 1, DistanceFactor = 3.33,
+	PreferredTransparency = 1 }
+K.BOOL_DEFAULT = { TouchControlsEnabled = true }
+K.READONLY = { ["GuiService.PreferredTransparency"] = true }
 K.DT_MEMBERS = {
 	Vector3 = { X = "n", Y = "n", Z = "n", Magnitude = "n", Unit = "Vector3" },
 	Vector2 = { X = "n", Y = "n", Magnitude = "n", Unit = "Vector2" },
@@ -730,6 +733,7 @@ end
 -- source expression that produced it. Returns (value, true) or (nil, false)
 -- when the value cannot be represented (the caller falls back to a proxy).
 local function wrapReal(r, text, hint, depth)
+	if isP(r) then return r, true end
 	local t = R.type(r)
 	if K.PLAIN_T[t] then return r, true end
 	local tt = R.typeof(r)
@@ -836,9 +840,44 @@ local function propTwin(p, k, className)
 			if k == "EasingStyle" then return a[2] or enumItem("EasingStyle", "Quad") end
 			if k == "EasingDirection" then return a[3] or enumItem("EasingDirection", "Out") end
 			if k == "Time" then return a[1] or 1 end
-			if k == "DelayTime" then return a[4] or 0 end
-			if k == "RepeatCount" then return a[5] or 0 end
-			if k == "Reverses" then return a[6] or false end
+			if k == "DelayTime" then return a[6] or 0 end
+			if k == "RepeatCount" then return a[4] or 0 end
+			if k == "Reverses" then return a[5] or false end
+		end
+	end
+	if className == "Font" then
+		local ctor = INFO[p] and INFO[p].ctor
+		if ctor and ctor.args then
+			if k == "Family" then return ctor.args[1] or "rbxasset://fonts/families/BuilderSans.json" end
+			if k == "Weight" then return ctor.args[2] or enumItem("FontWeight", "Regular") end
+			if k == "Style" then return ctor.args[3] or enumItem("FontStyle", "Normal") end
+		end
+	end
+	if className == "DateTime" then
+		local ctor = INFO[p] and INFO[p].ctor
+		if ctor then
+			local a = ctor.args or {}
+			local year, month, day, hour, minute, second, millis
+			if ctor.fn == "fromIsoDate" and R.type(a[1]) == "string" then
+				local ys, ms, ds, hs, mins, ss = R.match(a[1], "^(%d%d%d%d)%-(%d%d)%-(%d%d)[Tt ](%d%d):(%d%d):(%d%d)")
+				year, month, day, hour, minute, second = R.tonumber(ys), R.tonumber(ms), R.tonumber(ds), R.tonumber(hs), R.tonumber(mins), R.tonumber(ss)
+				millis = R.tonumber(R.match(a[1], "%.(%d+)")) or 0
+			elseif ctor.fn == "fromUniversalTime" or ctor.fn == "fromLocalTime" then
+				year, month, day, hour, minute, second, millis = a[1], a[2] or 1, a[3] or 1, a[4] or 0, a[5] or 0, a[6] or 0, a[7] or 0
+			elseif ctor.fn == "now" then
+				local stamp = os.time()
+				local parts = os.date("!*t", stamp)
+				year, month, day, hour, minute, second, millis = parts.year, parts.month, parts.day, parts.hour, parts.min, parts.sec, 0
+			end
+			if k == "Year" then return year end
+			if k == "Month" then return month end
+			if k == "Day" then return day end
+			if k == "Hour" then return hour end
+			if k == "Minute" then return minute end
+			if k == "Second" then return second end
+			if k == "Millisecond" then return millis end
+			if k == "UnixTimestamp" and year then return os.time({ year=year, month=month, day=day, hour=hour, min=minute, sec=second, isdst=false }) end
+			if k == "UnixTimestampMillis" and year then return os.time({ year=year, month=month, day=day, hour=hour, min=minute, sec=second, isdst=false }) * 1000 + millis end
 		end
 	end
 	if className == "Region3" then
@@ -850,6 +889,13 @@ local function propTwin(p, k, className)
 				if k == "CFrame" then return dtNew1("CFrame", (a + b) * 0.5) end
 				if k == "Size" then return b - a end
 			end
+		end
+	end
+	if className == "Region3int16" then
+		local ctor = INFO[p] and INFO[p].ctor
+		if ctor and ctor.args then
+			if k == "Min" then return ctor.args[1] end
+			if k == "Max" then return ctor.args[2] end
 		end
 	end
 	return nil
@@ -2113,6 +2159,18 @@ local function onCall(p, ...)
 		return r
 	end
 
+	-- HttpService:GenerateGUID returns a real UUID string, not an Instance proxy.
+	if name == "GenerateGUID" and isMethod and INFO[info.parent]
+		and INFO[info.parent].className == "HttpService" then
+		local raw = ""
+		for _ = 1, 32 do raw ..= R.fmt("%x", math.random(0, 15)) end
+		local guid = R.sub(raw, 1, 8) .. "-" .. R.sub(raw, 9, 12) .. "-"
+			.. R.sub(raw, 13, 16) .. "-" .. R.sub(raw, 17, 20) .. "-" .. R.sub(raw, 21, 32)
+		if args[1] == true then guid = "{" .. guid .. "}" end
+		emit({ text = calleeText .. "(" .. fmtArgs(R.unpack(args, 1, args.n)) .. ")" })
+		return guid
+	end
+
 	-- secrets don't exist on a client (Script42's key system matches this message)
 	if name == "GetSecret" and isMethod then
 		emit({ text = calleeText .. "(" .. fmtArgs(R.unpack(args, 1, args.n)) .. ") -- errors" })
@@ -2156,6 +2214,11 @@ local function onCall(p, ...)
 	end
 	if self and K.RUNSERVICE_BOOL[name] ~= nil then
 		return K.RUNSERVICE_BOOL[name]
+	end
+	if sinfo and sinfo.tname == "DateTime" and name == "ToUniversalTime" then
+		emit({ text = calleeText .. "()" })
+		return { Year = self.Year, Month = self.Month, Day = self.Day, Hour = self.Hour,
+			Minute = self.Minute, Second = self.Second, Millisecond = self.Millisecond }
 	end
 	if sinfo and (sinfo.created or sinfo.kids) then
 		if name == "GetChildren" then
@@ -2331,7 +2394,7 @@ end
 	-- known (tags, voxels, style properties): run it, so a read-back returns
 	-- what was actually written instead of a placeholder.
 	if self and R.type(name) == "string" and CHAIN.stateful then
-		local cn = isP(self) and INFO[self] and INFO[self].className
+		local cn = isP(self) and INFO[self] and (INFO[self].className or INFO[self].tname)
 		-- walk up the class chain: WorldModel inherits WorldRoot's methods,
 		-- every created instance inherits Instance's
 		local impl
@@ -2351,7 +2414,7 @@ end
 			local text = calleeText .. "(" .. fmtArgs(R.unpack(args, 1, args.n)) .. ")"
 			local rargs = table.pack(R.unpack(args, 1, args.n))
 			for i = 1, rargs.n do rargs[i] = deepReal(rargs[i]) end
-			local obj = (isMethod and isP(self.parent)) and self.parent or (isP(rargs[1]) and rargs[1] or nil)
+			local obj = (isMethod and isP(self)) and self or (isP(rargs[1]) and rargs[1] or nil)
 			local res = table.pack(R.pcall(impl, obj, R.unpack(rargs, 1, rargs.n)))
 			if not res[1] then R.error(res[2], 0) end
 			emit({ text = text })
@@ -2706,6 +2769,21 @@ PMT.__index = function(p, k)
 	local cls = info.className
 	if cls and API.classes[cls] and R.type(k) == "string" then
 		local kind = memberKind(cls, k)
+		-- Every class that is surfaced as an Instance inherits Destroy even if
+		-- the generated metadata spells its superclass through an Object layer.
+		if kind == nil and k == "Destroy" then return methodFn(p, k) end
+		if kind == nil then
+			-- Real Instances reject an unknown member. Dynamic service access on
+			-- DataModel and named children remain valid; arbitrary symbolic
+			-- members are not silently invented (anti-tamper probes test this).
+			local child = info.children and info.children[k]
+			if child == nil then child = findKid(p, k, false) end
+			local serviceChild = cls == "DataModel" and API.classes[k] ~= nil
+			if child ~= nil then return child end
+			if not serviceChild then
+				R.error(R.fmt("%s is not a valid member of %s", R.tostring(k), cls), 0)
+			end
+		end
 		if kind == "method" then return methodFn(p, k) end
 		if kind == "event" then
 			-- la MISMA senal en cada index (como en Roblox: la identidad es estable,
@@ -2734,9 +2812,13 @@ PMT.__index = function(p, k)
 			if vt and K.DT_MEMBERS[vt] then
 				INFO[c].tname = vt
 				INFO[c].className = nil
+			elseif vt and API.classes[vt] then
+				INFO[c].tname = "Instance"
+				INFO[c].className = vt
+				INFO[c].props.Name = vt
+				INFO[c].props.ClassName = vt
 			elseif vt == "bool" then
-				INFO[c].tname = "boolean"
-				INFO[c].className = nil
+				return K.BOOL_DEFAULT[k] == true
 			elseif vt == "string" then
 				INFO[c].tname = "string"
 				INFO[c].className = nil
@@ -2768,6 +2850,36 @@ PMT.__newindex = function(p, k, v)
 	if k == "Parent" and info.destroyed then
 		R.error(R.fmt("The Parent property of %s is locked, current parent: NULL, new parent %s",
 			instName(p), isP(v) and instName(v) or "NULL"), 0)
+	end
+	local cls = info.className
+	if cls and API.classes[cls] and R.type(k) == "string" then
+		local kind = memberKind(cls, k)
+		if kind == nil then R.error(R.fmt("%s is not a valid member of %s", k, cls), 0) end
+		if kind == "prop" and v ~= nil then
+			local expected = propType(cls, k)
+			if expected then
+				local actual = R.typeof(v)
+				local good = true
+				if expected == "bool" then good = R.type(v) == "boolean"
+				elseif expected == "string" then good = R.type(v) == "string"
+				elseif K.NUMERIC_T[expected] then good = R.type(v) == "number"
+				elseif expected == "Instance" or (API.classes[expected] and not API.enums[expected]) then
+					good = isP(v) or actual == "Instance"
+				elseif API.enums[expected] then
+					good = isP(v) and INFO[v] and INFO[v].tname == "EnumItem" and INFO[v].enumName == expected
+				else
+					good = actual == expected or (expected == "Vector3" and actual == "vector")
+						or (isP(v) and INFO[v] and INFO[v].tname == expected)
+				end
+				if not good then
+					local want = expected == "bool" and "boolean" or (K.NUMERIC_T[expected] and "number" or expected)
+					R.error(R.fmt("Expected %s, got %s", want, R.type(v)), 0)
+				end
+			end
+			if K.READONLY[cls .. "." .. k] then
+				R.error(k .. " cannot be assigned to (read-only property)", 0)
+			end
+		end
 	end
 	emit({ text = tok(p) .. keySuffix(k) .. " = " .. fmt(v) })
 	local rv = REALV[p]
@@ -2810,10 +2922,18 @@ PMT.__newindex = function(p, k, v)
 			or cls == "TrussPart" or cls == "CornerWedgePart" or cls == "SpawnLocation"
 			or cls == "UnionOperation" or cls == "PartOperation" or R.match(cls, "Part$") ~= nil)
 		if isPart and (k == "CFrame" or k == "Position") then
-			-- the assigned value is a proxy: its twin is the real one
+			-- Preserve the assigned CFrame's position even when it is a traced
+			-- datatype proxy with no native twin. Spatial-query models consume
+			-- this geometry, not a guessed query result.
 			local real = isP(v) and REALV[v] or v
 			if k == "CFrame" and R.typeof(real) == "CFrame" then
 				PARTCF[p] = real
+			elseif k == "CFrame" then
+				local ok, pos = R.pcall(function() return v.Position end)
+				if ok and isVec3(pos) then
+					local cf = dtNew1("CFrame", pos)
+					if cf ~= nil then PARTCF[p] = cf end
+				end
 			elseif k == "Position" and isVec3(real) then
 				local cf = dtNew1("CFrame", real)
 				if cf ~= nil then PARTCF[p] = cf end
@@ -4542,7 +4662,9 @@ local function fakeFields(f, opts)
 		if ch == "s" then R.insert(out, "[C]")
 		elseif ch == "l" then R.insert(out, -1)
 		elseif ch == "n" then R.insert(out, CNAME[f] or "")
-		elseif ch == "a" then R.insert(out, 0); R.insert(out, true)
+		elseif ch == "a" then
+			if f == fakeDebug.traceback then R.insert(out, 2); R.insert(out, false)
+			else R.insert(out, 0); R.insert(out, true) end
 		elseif ch == "f" then R.insert(out, f) end
 	end
 	return R.unpack(out)
@@ -4592,13 +4714,13 @@ function info0(a, b, c, extra)
 	if CFG.debug_stack then
 		local parts = {}
 		for i, x in stack do
-			parts[i] = (x.fake and "*" or "") .. R.tostring(CNAME[x.f] or x.f) .. "@" .. R.tostring(realInfo(x.f or print, "s"))
+			parts[i] = (x.fake and "*" or "") .. R.tostring(CNAME[x.f] or x.f or "<none>") .. "@" .. R.tostring(realInfo(x.f or print, "s"))
 			if i > 6 then break end
 		end
 		local raw = {}
 		for l = 2, 9 do
 			local f = realInfo(l, "f")
-			raw[#raw + 1] = R.tostring(CNAME[f] or f) .. "@" .. R.tostring(realInfo(l, "s"))
+			raw[#raw + 1] = R.tostring(CNAME[f] or f or "<none>") .. "@" .. R.tostring(realInfo(l, "s") or "<none>")
 		end
 		R.print("[stack] level", level, opts, "->", R.concat(parts, " | "), "\n   raw:", R.concat(raw, " | "))
 	end
@@ -4606,14 +4728,20 @@ function info0(a, b, c, extra)
 		return fakeFields(fakeDebug.info, opts)
 	end
 	if not fr then return nil end
-	if fr.fake then return fakeFields(fr.f, opts) end
+	if fr.fake then
+		-- A harness frame has no corresponding Lua frame in Roblox. Expose it
+		-- only as a C-call boundary when it is the active caller (level 1);
+		-- beyond that boundary the script's stack has ended.
+		if level > 1 then return nil end
+		return fakeFields(fr.f, opts)
+	end
 	if th then return realInfo(th, fr.lvl, opts) end
 	-- fr.lvl was counted from inside visibleStack, one frame deeper than here
 	return realInfo(fr.lvl - 1, opts)
 end
 
-fakeDebug.traceback = function(a, b, c)
-	local tb = debug.traceback(a, b, c)
+fakeDebug.traceback = function(message, level)
+	local tb = debug.traceback(message, level)
 	if R.type(tb) ~= "string" then return tb end
 	local keep = {}
 	for line in string.gmatch(tb, "[^\n]+") do
@@ -6445,6 +6573,12 @@ else
 		end,
 	})
 
+	patch("Players", {
+		-- The offline world starts with no connected clients; return a real empty
+		-- array just as Players:GetPlayers() does in a zero-player server.
+		GetPlayers = function(self) return {} end,
+	})
+
 	patch("MemStorageService", {
 		SetItem = function(self, key, value) ST.mem[R.tostring(key)] = R.tostring(value) end,
 		GetItem = function(self, key) return ST.mem[R.tostring(key)] end,
@@ -6500,7 +6634,70 @@ else
 		end
 		return c("X", dx), c("Y", dy), c("Z", dz)
 	end
+	patch("Region3", {
+		ExpandToGrid = function(region, resolution)
+			local cx, cy, cz = v3(region.CFrame.Position, 0, 0, 0)
+			local sx, sy, sz = v3(region.Size, 0, 0, 0)
+			local rx, ry, rz = resolution, resolution, resolution
+			if R.type(resolution) ~= "number" then rx, ry, rz = v3(resolution, 4, 4, 4) end
+			if rx == 0 or ry == 0 or rz == 0 then R.error("resolution must be non-zero", 2) end
+			local lx, ly, lz = math.floor((cx-sx/2)/rx)*rx, math.floor((cy-sy/2)/ry)*ry, math.floor((cz-sz/2)/rz)*rz
+			local hx, hy, hz = math.ceil((cx+sx/2)/rx)*rx, math.ceil((cy+sy/2)/ry)*ry, math.ceil((cz+sz/2)/rz)*rz
+			local vc = R.rawget(E, "Vector3")
+			return R.rawget(E, "Region3").new(vc.new(lx,ly,lz), vc.new(hx,hy,hz))
+		end,
+	})
 	patch("Terrain", {
+		CopyRegion = function(self, region)
+			-- Copy the selected cells into a detached TerrainRegion value. The
+			-- voxel snapshot is kept with the returned Instance (rather than
+			-- returning an empty placeholder merely to satisfy typeof()).
+			local cx, cy, cz = v3(region.CFrame.Position, 0, 0, 0)
+			local sx, sy, sz = v3(region.Size, 0, 0, 0)
+			local minx, miny, minz = cx-sx/2, cy-sy/2, cz-sz/2
+			local x0, y0, z0 = math.floor(minx/4), math.floor(miny/4), math.floor(minz/4)
+			local x1, y1, z1 = math.ceil((cx+sx/2)/4)-1, math.ceil((cy+sy/2)/4)-1, math.ceil((cz+sz/2)/4)-1
+			local vc = R.rawget(E, "Vector3int16")
+			local v3c = R.rawget(E, "Vector3")
+			local copied = newP({ kind = "name", tname = "Instance", hint = "TerrainRegion",
+				className = "TerrainRegion", created = true, kids = {}, props = {
+					Name = "TerrainRegion", IsSmooth = true, ExtentsMin = vc.new(x0,y0,z0),
+					ExtentsMax = vc.new(x1,y1,z1), SizeInCells = v3c.new(x1-x0+1,y1-y0+1,z1-z0+1),
+				} })
+			INFO[copied].terrainSnapshot = {}
+			for x=x0,x1 do for y=y0,y1 do for z=z0,z1 do
+				local v = ST.voxels[vkey(x,y,z)]
+				if v then INFO[copied].terrainSnapshot[vkey(x,y,z)] = { material=v.material, occupancy=v.occupancy }
+				else INFO[copied].terrainSnapshot[vkey(x,y,z)] = { material=matAir(), occupancy=0 } end
+			end end end
+			return copied
+		end,
+		WorldToCell = function(self, position)
+			local x, y, z = v3(position, 0, 0, 0)
+			local ctor = R.rawget(E, "Vector3int16")
+			return ctor.new(math.floor(x / 4), math.floor(y / 4), math.floor(z / 4))
+		end,
+		WorldToCellPreferSolid = function(self, position)
+			local x, y, z = v3(position, 0, 0, 0)
+			local ctor = R.rawget(E, "Vector3int16")
+			return ctor.new(math.floor(x / 4), math.floor(y / 4), math.floor(z / 4))
+		end,
+		WorldToCellPreferEmpty = function(self, position)
+			local x, y, z = v3(position, 0, 0, 0)
+			local ctor = R.rawget(E, "Vector3int16")
+			return ctor.new(math.floor(x / 4), math.floor(y / 4), math.floor(z / 4))
+		end,
+		ReadVoxelChannels = function(self, region, resolution, channels)
+			local read = CHAIN.stateful["Terrain.ReadVoxels"]
+			local materials, occupancies = read(self, region, resolution)
+			local out = { Size = materials.Size }
+			for _, channel in R.ipairs(channels or {}) do
+				if channel == "SolidMaterial" then out[channel] = materials
+				elseif channel == "SolidOccupancy" then out[channel] = occupancies
+				else R.error("Invalid voxel channel: " .. R.tostring(channel), 2) end
+			end
+			return out
+		end,
 		GetCell = function(self, x, y, z)
 			local v = ST.voxels[vkey(x, y, z)]
 			if v then return v.material, v.occupancy end
@@ -6547,25 +6744,28 @@ else
 		end,
 		ReadVoxels = function(self, region, resolution)
 			local rx, ry, rz = v3(region.Size, 4, 4, 4)
-			local n = math.max(1, math.floor(math.min(rx, ry, rz) / resolution))
-			local minx, miny, minz = v3(region.CFrame.Position, 0, 0, 0)
+			local nx = math.max(1, math.ceil(rx / resolution))
+			local ny = math.max(1, math.ceil(ry / resolution))
+			local nz = math.max(1, math.ceil(rz / resolution))
+			local cx, cy, cz = v3(region.CFrame.Position, 0, 0, 0)
+			local minx, miny, minz = cx-rx/2, cy-ry/2, cz-rz/2
 			local function cell(x, y, z)
-				local cx = math.floor((minx + (x - 0.5) * resolution) / 4)
-				local cy = math.floor((miny + (y - 0.5) * resolution) / 4)
-				local cz = math.floor((minz + (z - 0.5) * resolution) / 4)
-				return ST.voxels[vkey(cx, cy, cz)]
+				local vx = math.floor((minx + (x - 0.5) * resolution) / 4)
+				local vy = math.floor((miny + (y - 0.5) * resolution) / 4)
+				local vz = math.floor((minz + (z - 0.5) * resolution) / 4)
+				return ST.voxels[vkey(vx, vy, vz)]
 			end
 			local function grid(fn)
-					local a = {}
-				for x = 1, n do
+				local a = {}
+				for x = 1, nx do
 					a[x] = {}
-					for y = 1, n do
+					for y = 1, ny do
 						a[x][y] = {}
-						for z = 1, n do a[x][y][z] = fn(x, y, z) end
+						for z = 1, nz do a[x][y][z] = fn(x, y, z) end
 					end
 				end
 				local pv = R.rawget(E, "Vector3")
-				a.Size = pv and pv.new(n, n, n) or nil
+				a.Size = pv and pv.new(nx, ny, nz) or nil
 				return a
 			end
 			return grid(function(x, y, z)
@@ -6797,15 +6997,33 @@ patch("Instance", {
 		GetPartBoundsInBox = function(self, cf, size, params)
 			local out = {}
 			local cx, cy, cz = v3(cf and cf.Position, 0, 0, 0)
-			local hx, hy, hz = v3(size, 4, 4, 4)
+			local qx, qy, qz = v3(size, 4, 4, 4)
+			local pi = INFO[params]
+			if not pi then
+				for proxy, real in R.next, REALV do
+					if R.rawequal(real, params) then pi = INFO[proxy]; break end
+				end
+			end
+			local filterType = pi and pi.props.FilterType or (params and params.FilterType)
+			local filterList = pi and pi.props.FilterDescendantsInstances or (params and params.FilterDescendantsInstances)
+			local fi = isP(filterType) and INFO[filterType]
+			local include = (fi and fi.props.Name == "Include") or R.find(R.tostring(filterType), "Include", 1, true) ~= nil
+			local function allowed(candidate)
+				if INFO[candidate] and INFO[candidate].props.CanQuery == false then return false end
+				if type(filterList) ~= "table" then return true end
+				local found = false
+				for _, root in R.ipairs(filterList) do
+					if root == candidate or (REALV[candidate] ~= nil and R.rawequal(root, REALV[candidate])) then found = true break end
+				end
+				return include and found or (not include and not found)
+			end
 			for _, part in R.pairs(WORLD_PARTS) do
 				local pos = partPos(part)
-				if pos ~= nil and not (INFO[part] and INFO[part].destroyed) then
+				if pos ~= nil and not (INFO[part] and INFO[part].destroyed) and allowed(part) then
 					local px, py, pz = v3(pos, 0, 0, 0)
-					if math.abs(px - cx) <= hx / 2 + 0.1 and math.abs(py - cy) <= hy / 2 + 0.1
-						and math.abs(pz - cz) <= hz / 2 + 0.1 then
-						R.insert(out, part)
-					end
+					local sx, sy, sz = v3(INFO[part].props.Size, 4, 4, 4)
+					if math.abs(px - cx) <= (qx + sx) / 2 and math.abs(py - cy) <= (qy + sy) / 2
+						and math.abs(pz - cz) <= (qz + sz) / 2 then R.insert(out, part) end
 				end
 			end
 			return out
@@ -6814,10 +7032,124 @@ patch("Instance", {
 			local out = {}
 			local pos = partPos(part)
 			if pos == nil then return out end
+			local ax, ay, az = v3(pos, 0, 0, 0)
+			local asx, asy, asz = v3(INFO[part].props.Size, 4, 4, 4)
+			local ashape = INFO[part].props.Shape
+			local ashapeName = isP(ashape) and INFO[ashape].props.Name or "Block"
+			local pi = INFO[params]
+			if not pi then
+				for proxy, real in R.next, REALV do
+					if R.rawequal(real, params) then pi = INFO[proxy]; break end
+				end
+			end
+			local filterType = pi and pi.props.FilterType or (params and params.FilterType)
+			local filterList = pi and pi.props.FilterDescendantsInstances or (params and params.FilterDescendantsInstances)
+			local fi = isP(filterType) and INFO[filterType]
+			local include = (fi and fi.props.Name == "Include") or R.find(R.tostring(filterType), "Include", 1, true) ~= nil
+			local function allowed(candidate)
+				if INFO[candidate] and INFO[candidate].props.CanQuery == false then return false end
+				if type(filterList) ~= "table" then return true end
+				local found = false
+				for _, root in R.ipairs(filterList) do
+					if root == candidate or (REALV[candidate] ~= nil and R.rawequal(root, REALV[candidate])) then found = true break end
+				end
+				return include and found or (not include and not found)
+			end
+			local function overlaps(candidate)
+				local bp = partPos(candidate)
+				if bp == nil then return false end
+				local bx, by, bz = v3(bp, 0, 0, 0)
+				local bsx, bsy, bsz = v3(INFO[candidate].props.Size, 4, 4, 4)
+				local bshape = INFO[candidate].props.Shape
+				local bshapeName = isP(bshape) and INFO[bshape].props.Name or "Block"
+				if ashapeName == "Ball" and bshapeName ~= "Ball" then
+					local dx = math.max(math.abs(bx - ax) - bsx / 2, 0)
+					local dy = math.max(math.abs(by - ay) - bsy / 2, 0)
+					local dz = math.max(math.abs(bz - az) - bsz / 2, 0)
+					local r = math.min(asx, asy, asz) / 2
+					return dx * dx + dy * dy + dz * dz <= r * r
+				elseif bshapeName == "Ball" and ashapeName ~= "Ball" then
+					local dx = math.max(math.abs(bx - ax) - asx / 2, 0)
+					local dy = math.max(math.abs(by - ay) - asy / 2, 0)
+					local dz = math.max(math.abs(bz - az) - asz / 2, 0)
+					local r = math.min(bsx, bsy, bsz) / 2
+					return dx * dx + dy * dy + dz * dz <= r * r
+				elseif ashapeName == "Ball" and bshapeName == "Ball" then
+					local r = (math.min(asx, asy, asz) + math.min(bsx, bsy, bsz)) / 2
+					return (bx-ax)^2 + (by-ay)^2 + (bz-az)^2 <= r*r
+				end
+				return math.abs(bx-ax) <= (asx+bsx)/2 and math.abs(by-ay) <= (asy+bsy)/2
+					and math.abs(bz-az) <= (asz+bsz)/2
+			end
 			for _, other in R.pairs(WORLD_PARTS) do
-				if other ~= part and not (INFO[other] and INFO[other].destroyed) then R.insert(out, other) end
+				if other ~= part and not (INFO[other] and INFO[other].destroyed) and allowed(other) and overlaps(other) then
+					R.insert(out, other)
+				end
 			end
 			return out
+		end,
+		Shapecast = function(self, part, direction, params)
+			local pos = partPos(part)
+			if pos == nil then return nil end
+			local ox, oy, oz = v3(pos, 0, 0, 0)
+			local dx, dy, dz = v3(direction, 0, 0, 0)
+			local len = math.sqrt(dx*dx + dy*dy + dz*dz)
+			if len == 0 then return nil end
+			local sx, sy, sz = v3(INFO[part].props.Size, 4, 4, 4)
+			local pi = INFO[params]
+			if not pi then
+				for proxy, real in R.next, REALV do
+					if R.rawequal(real, params) then pi = INFO[proxy]; break end
+				end
+			end
+			local filterType = pi and pi.props.FilterType or (params and params.FilterType)
+			local filterList = pi and pi.props.FilterDescendantsInstances or (params and params.FilterDescendantsInstances)
+			local fi = isP(filterType) and INFO[filterType]
+			local include = (fi and fi.props.Name == "Include") or R.find(R.tostring(filterType), "Include", 1, true) ~= nil
+			local function allowed(candidate)
+				if type(filterList) ~= "table" then return true end
+				local found = false
+				for _, root in R.ipairs(filterList) do
+					if root == candidate or (REALV[candidate] ~= nil and R.rawequal(root, REALV[candidate])) then found = true break end
+				end
+				return include and found or (not include and not found)
+			end
+			local best, bestT, normal = nil, math.huge, nil
+			for _, other in R.pairs(WORLD_PARTS) do
+				local op = partPos(other)
+				if other ~= part and op and allowed(other) and not (INFO[other] and INFO[other].destroyed) then
+					local bx, by, bz = v3(op, 0, 0, 0)
+					local bsx, bsy, bsz = v3(INFO[other].props.Size, 4, 4, 4)
+					local hx, hy, hz = (sx+bsx)/2, (sy+bsy)/2, (sz+bsz)/2
+					-- Roblox shapecasts do not report parts already intersecting
+					-- the cast shape at its starting pose.
+					local initiallyOverlapping = math.abs(ox-bx) <= hx and math.abs(oy-by) <= hy and math.abs(oz-bz) <= hz
+					if not initiallyOverlapping then
+						local t0, t1, hit, hitNormal = 0, len, true, nil
+						for axis = 1, 3 do
+							local o = axis == 1 and ox or (axis == 2 and oy or oz)
+							local d = axis == 1 and dx or (axis == 2 and dy or dz)
+							local c = axis == 1 and bx or (axis == 2 and by or bz)
+							local h = axis == 1 and hx or (axis == 2 and hy or hz)
+							if math.abs(d) < 1e-9 then
+								if o < c-h or o > c+h then hit = false break end
+							else
+							local tA, tB = (c-h-o)/d, (c+h-o)/d
+							local nA = axis == 1 and (d > 0 and -1 or 1) or (axis == 2 and 0 or 0)
+							if tA > tB then tA, tB = tB, tA end
+							if tA > t0 then t0, hitNormal = tA, nA end
+							if tB < t1 then t1 = tB end
+							if t0 > t1 then hit = false break end
+						end
+						end
+						if hit and t0 <= len and t0 < bestT then best, bestT, normal = other, t0, hitNormal end
+					end
+				end
+			end
+			if not best then return nil end
+			local vctor = R.rawget(E, "Vector3")
+			return { Instance = best, Position = vctor.new(ox + dx/len*bestT, oy + dy/len*bestT, oz + dz/len*bestT),
+				Normal = vctor.new(normal or 0, 0, 0), Distance = bestT }
 		end,
 	})
 

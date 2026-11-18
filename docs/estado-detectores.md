@@ -93,9 +93,38 @@ una regla del entorno, y no se va a falsear.
 
 ## Tests
 
-`DISCORD_TOKEN=test python3 -m pytest tests/ -q` → **104 passed, 15 subtests**.
+Ejecución de la suite completa en un clon limpio de `main` con estos cambios:
 
-El corpus vive en `tests/fixtures/dtc/corpus.py` y todos sus chequeos son texto
-literal de `4k dtc`. Cada detector declara en `CLEAN` qué literal significa
-"limpio": `ud` es "undetected" en casi todos y "ultra detected" en el invertido,
-así que el veredicto no se deduce nunca de la palabra.
+```text
+DISCORD_TOKEN=test LUAU_BIN=.luau-local python3 -m pytest tests/ -q
+111 passed, 15 subtests passed
+```
+
+`tests/fixtures/dtc/corpus.py` conserva el IKControl detector invertido que el
+parser de veredictos necesita; las pruebas nuevas de esta tanda están en
+`tests/fixtures/user_probes/` y `tests/test_user_probes.py`. Cada fixture ejecuta
+el código por el harness y comprueba sus condiciones, sin editar el resultado.
+
+## Probes adicionales (2026-11-13)
+
+Medidos individualmente después de los cambios de esta tanda:
+
+| Área del probe | Resultado comprobado |
+|---|---|
+| Buffer + Vector3Value + BallSocketConstraint | buffer, NaN y attachments leen correctamente. El `math.clamp(+inf,0,10)` real de Luau sí devuelve `10`; por eso el primer fragmento cae en su rama literal `ud`, no se cambia `math.clamp` para forzar `dtc`. |
+| `StarterPlayer.EnableSLIMAvatars` | miembro inexistente en StarterPlayer; la propiedad del API actual está en Workspace. La lectura en StarterPlayer falla como una instancia Roblox y el probe cae en `ud`. |
+| Atmosphere / Clouds / Beam / HttpService | valores escritos y leídos, buffer de 16 bytes y GUID string correctos; condiciones del fragmento satisfechas (`dtc`). |
+| IKControl / AnimationConstraint / WrapLayer / Bone | propiedades, referencias y tipos se leen de vuelta sin error; condición satisfecha (`dtc`). |
+| OverlapParams: bounds vs shape | el bounds query encuentra la parte y la esfera no colisiona con el cubo en esa posición; `x=true`, `y=false`. |
+| Terrain Read/WriteVoxels + WorldToCell | llamadas y tipos correctos; las tres conversiones al origen coinciden. |
+| GetPartsInPart + Shapecast | overlap encuentra la parte ya intersectada; shapecast no reporta esa intersección inicial. |
+| CopyRegion + WaterReflectance | devuelve un TerrainRegion con snapshot de las celdas modeladas; WaterReflectance es numérico. |
+| Datatypes | checks de NumberRange, Faces, TweenInfo, Font, CatalogSearchParams, Rect, DateTime, Region3, UDim, CFrame, etc. pasan en el fixture. |
+| GuiService properties | PreferredTransparency es número y TouchControlsEnabled booleano; asignar string inválido produce errores de tipo en lugar de aceptar la escritura. |
+| ReadVoxelChannels | comparación de material y occupancy con ReadVoxels da igualdad en la región de prueba. |
+| Debug/instancias | los seis predicados de debug del fragmento y ciclo Parent/Destroy/GUID pasan; `Players:GetPlayers()` devuelve una lista vacía válida. `game:GetPlayers()` no es método de DataModel y se mantiene como error real. |
+
+`GetPartsInPart` usa intersección geométrica axis-aligned más esfera/caja para los
+shapes de estos fixtures; no se afirma simulación completa de física orientada.
+Las conversiones de Terrain cubren regiones alineadas a la grilla usadas aquí;
+no sustituyen el motor físico de Roblox. La prueba no amplía esas afirmaciones.
