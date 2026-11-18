@@ -8,7 +8,6 @@ Commands
 ``.links``   every official link
 ``.support`` open a private support ticket (modal) plus the support link
 ``.help``    commands and how to reach a human (two pages)
-``.ping``    liveness and queue depth
 
 Security rules enforced here
 ----------------------------
@@ -407,16 +406,6 @@ def register(b: CatLogBot) -> None:
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()
-
-    @b.command(name="ping")
-    async def ping(ctx: commands.Context) -> None:
-        await ctx.reply(embed=ui.embed(
-            "Alive", "CatLog is up.",
-            fields=[("Latency", f"{b.latency * 1000:.0f} ms", True),
-                    ("Jobs running", str(len(b.busy)), True),
-                    ("Engine", "ready" if engine_available() else (engine_problem() or "unavailable"),
-                     True)]))
-
 
 async def start(cfg: Config) -> None:
     b = CatLogBot(cfg)

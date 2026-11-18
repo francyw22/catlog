@@ -113,7 +113,7 @@ class Disclosure(unittest.TestCase):
         banned = {"eval", "exec", "sh", "shell", "run", "py", "lua", "cat", "ls",
                   "env", "source", "debug", "reload", "token", "config", "files"}
         self.assertFalse(names & banned, f"dangerous command registered: {names & banned}")
-        self.assertEqual(names, {"l", "get", "detect", "help", "links", "ping",
+        self.assertEqual(names, {"l", "get", "detect", "help", "links",
                                  "support", "ticket"})
         for gone in ("deobf", "info"):
             self.assertNotIn(gone, names, f".{gone} must not exist")

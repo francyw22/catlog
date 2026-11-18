@@ -14,7 +14,6 @@ with a Discord bot that does the same thing from a chat upload.
 .links      every official link
 .support    support link + a private ticket modal
 .ticket     open the ticket modal directly
-.ping       liveness and queue depth
 ```
 
 `.l` also works as a **reply** to a message that carries the file, so you do not

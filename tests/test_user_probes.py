@@ -66,7 +66,24 @@ def test_datatype_constructor_fields_and_comparisons():
     assert "script error:" not in text
 
 
-def test_debug_surface_and_instance_lifecycle():
-    text = run_probe("debug_and_instances.lua")
-    assert 'print("PASS: debug-and-instances")' in text
+def test_instance_lifecycle():
+    text = run_probe("instance_lifecycle.lua")
+    assert 'print("PASS: instance-lifecycle")' in text
     assert "script error:" not in text
+
+
+def test_combined_uploaded_roblox_probes():
+    """Run the full supplied suite except the explicitly excluded debug check."""
+    import re
+
+    text = run_probe("roblox_combined_tests.lua")
+    assert '"Total tests: 15"' in text
+    assert '"Failed (ERROR): 0"' in text
+    assert '"PASS (including UD): 8"' in text
+    assert '"DTC: 7"' in text
+    assert '"Debug API checks"' not in text
+    assert "warn(\"[ERROR]" not in text
+    passed = re.findall(r'"PASS: [^\"]+"', text)
+    detected = re.findall(r'"DTC: [A-Za-z][^\"]+"', text)
+    failed = re.findall(r'"FAILED: [^\"]+"', text)
+    assert (len(passed), len(detected), len(failed)) == (8, 7, 0)

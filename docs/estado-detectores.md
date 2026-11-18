@@ -93,11 +93,11 @@ una regla del entorno, y no se va a falsear.
 
 ## Tests
 
-Ejecución de la suite completa en un clon limpio de `main` con estos cambios:
+Última ejecución de la suite completa en este workspace:
 
 ```text
 DISCORD_TOKEN=test LUAU_BIN=.luau-local python3 -m pytest tests/ -q
-111 passed, 15 subtests passed
+112 passed, 15 subtests passed
 ```
 
 `tests/fixtures/dtc/corpus.py` conserva el IKControl detector invertido que el
@@ -122,7 +122,14 @@ Medidos individualmente después de los cambios de esta tanda:
 | Datatypes | checks de NumberRange, Faces, TweenInfo, Font, CatalogSearchParams, Rect, DateTime, Region3, UDim, CFrame, etc. pasan en el fixture. |
 | GuiService properties | PreferredTransparency es número y TouchControlsEnabled booleano; asignar string inválido produce errores de tipo en lugar de aceptar la escritura. |
 | ReadVoxelChannels | comparación de material y occupancy con ReadVoxels da igualdad en la región de prueba. |
-| Debug/instancias | los seis predicados de debug del fragmento y ciclo Parent/Destroy/GUID pasan; `Players:GetPlayers()` devuelve una lista vacía válida. `game:GetPlayers()` no es método de DataModel y se mantiene como error real. |
+| Instances | ciclo Parent/Destroy/GUID y `Players:GetPlayers()` con cero jugadores pasan; `game:GetPlayers()` no se añade porque no es un método de DataModel. |
+| Datatypes adicionales | `BrickColor.new("Bright red").Name` y los campos de `PathWaypoint` ahora conservan los valores del constructor, cubriendo los dos errores que cortaban el fixture combinado. |
+
+El archivo combinado `roblox_combined_tests.lua` corre 15 pruebas independientes:
+**8 PASS** (incluye los resultados `UD` previstos por esos probes), **7 DTC**
+(detecciones positivas según el propio formato de la prueba) y **0 ERROR**. El
+Debug API anti-tamper se excluyó del fixture a petición del usuario porque en
+Roblox da DTC; no se ha alterado ni modelado para invertir ese veredicto.
 
 `GetPartsInPart` usa intersección geométrica axis-aligned más esfera/caja para los
 shapes de estos fixtures; no se afirma simulación completa de física orientada.

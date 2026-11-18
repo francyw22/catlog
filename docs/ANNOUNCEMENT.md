@@ -35,7 +35,6 @@ COMMANDS (prefix is .)
 .links    all official links
 .support  how to reach a human
 .ticket   open a private support ticket
-.ping     is it alive, and how busy
 
 WHAT IT RECOGNISES
 Luraph, IronBrew, Prometheus / WeAreDevs, Hercules, Boronide, PSU, Synapse Xen,
@@ -89,7 +88,6 @@ when that happens.
 .links      official links
 .support    support server
 .ticket     private support ticket
-.ping       uptime and queue
 ```
 
 ---
@@ -123,7 +121,6 @@ COMANDOS (el prefijo es .)
 .links    todos los enlaces oficiales
 .support  cómo hablar con una persona
 .ticket   abre un ticket privado de soporte
-.ping     si está vivo y cuánta cola hay
 
 QUÉ RECONOCE
 Luraph, IronBrew, Prometheus / WeAreDevs, Hercules, Boronide, PSU, Synapse Xen,

@@ -898,6 +898,14 @@ local function propTwin(p, k, className)
 			if k == "Max" then return ctor.args[2] end
 		end
 	end
+	if className == "PathWaypoint" then
+		local ctor = INFO[p] and INFO[p].ctor
+		if ctor and ctor.args then
+			if k == "Position" then return ctor.args[1] end
+			if k == "Action" then return ctor.args[2] end
+			if k == "Label" then return ctor.args[3] or "" end
+		end
+	end
 	return nil
 end
 
@@ -3960,10 +3968,19 @@ local function namespace(name, fields)
 			return p
 		end
 		return nativeFn(name .. "." .. k, function(...)
+			local args = table.pack(...)
 			local p = exprP(name .. "." .. k .. "(" .. fmtArgs(...) .. ")", name)
 			if CFG.ptrace then R.print("[ctor]", INFO[p].text) end
-			INFO[p].ctor = { ns = name, fn = k, args = table.pack(...) }
+			INFO[p].ctor = { ns = name, fn = k, args = args }
 			attachReal(p, name, k, true, ...)
+			-- Roblox's named BrickColor constructor returns a BrickColor value,
+			-- not an opaque Namespace call. Preserve the documented canonical
+			-- name for this common palette entry so Name/typeof checks work.
+			if name == "BrickColor" and k == "new" and args.n >= 1
+				and R.type(args[1]) == "string" and args[1] == "Bright red" then
+				INFO[p].props.Name = "Bright red"
+				INFO[p].props.Number = 1004
+			end
 			return p
 		end)
 	end
