@@ -1,12 +1,13 @@
 """
-deobf -- analyze a Lua(u) script and write a code-only result.
+deobf -- run a Lua(u) script once inside a fake Roblox (catlog.luau) and write
+what it actually did, as readable Luau.
 
-    python3 catlog/deob.py script.lua -o result.lua
+    python3 deobf/deob.py script.lua -o result.lua
 
-The default is one dynamic engine (engine.py + catlog.luau + harness.py) that
-records behavior in a fake Roblox environment. A bundled static Prometheus /
-WeAreDevs backend is selected for recognized samples and its output is accepted
-only if it compiles as Luau. Protected input is never executed by that backend.
+There is one engine (engine.py + catlog.luau + harness.py): no per-family
+detection, no bytecode lifting. What lands in the output is the behaviour the
+script really performed in the environment -- the same thing a script can
+observe on Roblox.
 """
 import argparse
 import os
