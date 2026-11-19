@@ -357,6 +357,54 @@ task.wait()
 assert(got == root.Later and coroutine.status(co) == 'dead')
 ]])
 assert(tree.status == 'finished', tree.error)
+local collection = new().run([[
+local service = game:GetService('CollectionService')
+local folder = Instance.new('Folder')
+local one = Instance.new('Part', folder)
+local two = Instance.new('Part', folder)
+one:AddTag('marked')
+two:AddTag('marked')
+local added, removed = {}, {}
+local sig = service:GetInstanceAddedSignal('marked')
+assert(sig == service:GetInstanceAddedSignal('marked'))
+sig:Connect(function(obj) table.insert(added, obj) end)
+service:GetInstanceRemovedSignal('marked'):Connect(function(obj) table.insert(removed, obj) end)
+assert(#service:GetTagged('marked') == 0 and #service:GetAllTags() == 0)
+folder.Parent = workspace
+assert(#added == 2 and #service:GetTagged('marked') == 2)
+assert(table.find(service:GetAllTags(), 'marked'))
+one:RemoveTag('marked')
+assert(#removed == 1 and removed[1] == one and #service:GetTagged('marked') == 1)
+one:AddTag('marked')
+assert(#added == 3)
+folder.Parent = nil
+assert(#removed == 3 and #service:GetTagged('marked') == 0)
+folder.Parent = workspace
+assert(#added == 5)
+folder:Destroy()
+assert(#removed == 5 and #service:GetTagged('marked') == 0)
+assert(Instance.new('Folder').GetTagged == nil)
+]])
+assert(collection.status == 'finished', collection.error)
+local values = new().run([[
+local i = Instance.new('IntValue')
+local changes = {}
+i.Changed:Connect(function(v) table.insert(changes, v) end)
+i.Value = 2.75
+assert(i.Value == 2 and changes[1] == 2)
+i.Value = -3.5
+assert(i.Value == -3 and changes[2] == -3)
+assert(not pcall(function() i.Value = 0/0 end))
+local obj = Instance.new('ObjectValue')
+local folder = Instance.new('Folder')
+obj.Value = folder
+assert(obj.Value == folder)
+assert(not pcall(function() obj.Value = 'not an instance' end))
+assert(obj.Value == folder)
+obj.Value = nil
+assert(obj.Value == nil)
+]])
+assert(values.status == 'finished', values.error)
 local suspended = new().run([[coroutine.yield()]])
 assert(suspended.status == 'suspended')
 local pending = new().run([[task.delay(100, function() print('later') end)]])

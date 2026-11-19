@@ -76,6 +76,13 @@ assert(part2:FindFirstAncestorWhichIsA('PVInstance') == model)
 local collection = game:GetService('CollectionService')
 collection:AddTag(part2, 'test')
 assert(part2:HasTag('test') and collection:HasTag(part2, 'test'))
+local tagged_added, tagged_removed = 0, 0
+collection:GetInstanceAddedSignal('test'):Connect(function(obj) if obj == part2 then tagged_added += 1 end end)
+collection:GetInstanceRemovedSignal('test'):Connect(function(obj) if obj == part2 then tagged_removed += 1 end end)
+model.Parent = workspace
+assert(tagged_added == 1 and table.find(collection:GetTagged('test'), part2))
+model.Parent = nil
+assert(tagged_removed == 1 and not table.find(collection:GetTagged('test'), part2))
 local attribute
 part2.AttributeChanged:Connect(function(name) attribute = name end)
 part2:SetAttribute('x', 1)
@@ -89,6 +96,13 @@ local shield = Instance.new('ForceField', model)
 humanoid:TakeDamage(5)
 assert(humanoid.Health == 75)
 shield:Destroy()
+local intvalue = Instance.new('IntValue')
+intvalue.Value = 3.7
+assert(intvalue.Value == 3)
+local reference = Instance.new('ObjectValue')
+assert(not pcall(function() reference.Value = 'invalid' end))
+reference.Value = part
+assert(reference.Value == part)
 local bindable = Instance.new('BindableFunction')
 bindable.OnInvoke = function(a, b) return a + b, a * b end
 local sum, product = bindable:Invoke(6, 7)

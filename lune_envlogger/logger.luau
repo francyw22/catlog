@@ -168,12 +168,32 @@ function Logger.new(deps, options)
             end
         end
     end
+    local game
+    local tagAddedSignals, tagRemovedSignals = {}, {}
+    local function inDataModel(obj)
+        local current = parents[obj]
+        while current do
+            if current == game then return true end
+            current = parents[current]
+        end
+        return false
+    end
+    local function fireTagMembership(descendants, added)
+        local registry = added and tagAddedSignals or tagRemovedSignals
+        for _, obj in ipairs(descendants) do
+            for tag in pairs(tags[obj]) do
+                if registry[tag] then fireSignal(registry[tag], obj) end
+            end
+        end
+    end
     local methods, services = {}, {}
     local restrictedMethods = {
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, Invoke={'BindableFunction'},
+        GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
+        GetInstanceAddedSignal={'CollectionService'}, GetInstanceRemovedSignal={'CollectionService'},
     }
     local createService
     local serviceNames = {
@@ -232,7 +252,10 @@ function Logger.new(deps, options)
         if prop.Value == nil then
             if class == 'StringValue' then prop.Value = ''
             elseif class == 'NumberValue' or class == 'IntValue' then prop.Value = 0
-            elseif class == 'BoolValue' then prop.Value = false end
+            elseif class == 'BoolValue' then prop.Value = false
+            elseif class == 'Vector3Value' and deps.roblox.Vector3 then prop.Value = deps.roblox.Vector3.new(0, 0, 0)
+            elseif class == 'CFrameValue' and deps.roblox.CFrame then prop.Value = deps.roblox.CFrame.new()
+            elseif class == 'Color3Value' and deps.roblox.Color3 then prop.Value = deps.roblox.Color3.new(0, 0, 0) end
         end
         if class == 'Workspace' and prop.Gravity == nil then prop.Gravity = 196.2 end
         if class == 'Humanoid' then
@@ -305,6 +328,7 @@ function Logger.new(deps, options)
                     subtree(obj, descendants)
                     local oldAncestors = ancestry(old)
                     local newAncestors = ancestry(value)
+                    local wasInDataModel = inDataModel(obj)
                     -- DescendantRemoving is raised while the old ancestry is still visible.
                     fireDescendants(oldAncestors, descendants, 'DescendantRemoving')
                     if parents[obj] ~= old then return end
@@ -315,6 +339,8 @@ function Logger.new(deps, options)
                     parents[obj] = value
                     if value then table.insert(children[value], obj) end
                     emit(id .. '.Parent = ' .. quote(value))
+                    local isInDataModel = inDataModel(obj)
+                    if wasInDataModel ~= isInDataModel then fireTagMembership(descendants, isInDataModel) end
                     if old and connections[old].ChildRemoved then fireSignal(connections[old].ChildRemoved, obj) end
                     if value and connections[value].ChildAdded then fireSignal(connections[value].ChildAdded, obj) end
                     fireDescendants(newAncestors, descendants, 'DescendantAdded')
@@ -323,6 +349,9 @@ function Logger.new(deps, options)
                     if objects[obj] == 'BindableFunction' and key == 'OnInvoke'
                         and value ~= nil and type(value) ~= 'function' then
                         error('OnInvoke must be a function or nil', 2)
+                    end
+                    if objects[obj] == 'ObjectValue' and key == 'Value' and value ~= nil and not objects[value] then
+                        error('Value must be an Instance or nil', 2)
                     end
                     if key == 'PrimaryPart' and methods.IsA(obj, 'Model') and value ~= nil
                         and (not objects[value] or not methods.IsA(value, 'BasePart')) then
@@ -349,6 +378,12 @@ function Logger.new(deps, options)
                         end
                     end
                     local requestedValue = value
+                    if objects[obj] == 'IntValue' and key == 'Value' then
+                        if value ~= value or value == math.huge or value == -math.huge then
+                            error('Value must be finite', 2)
+                        end
+                        value = math.modf(value)
+                    end
                     if objects[obj] == 'Humanoid' and key == 'Health' then
                         value = math.clamp(value, 0, math.max(0, prop.MaxHealth))
                     end
@@ -557,7 +592,9 @@ function Logger.new(deps, options)
             fireDescendants(ancestry(parent), {obj}, 'DescendantRemoving')
             local index = table.find(children[parent], obj)
             if index then table.remove(children[parent], index) end
+            local wasInDataModel = inDataModel(obj)
             parents[obj] = nil
+            if wasInDataModel then fireTagMembership({obj}, false) end
             if connections[parent].ChildRemoved then fireSignal(connections[parent].ChildRemoved, obj) end
             fireAncestry(obj)
         end
@@ -626,12 +663,14 @@ function Logger.new(deps, options)
         if tags[target][tag] then return end
         tags[target][tag] = true
         emit(names[target] .. ':AddTag(' .. quote(tag) .. ')')
+        if inDataModel(target) and tagAddedSignals[tag] then fireSignal(tagAddedSignals[tag], target) end
     end
     function methods:RemoveTag(first, second)
         local target, tag = tagTarget(self, first, second)
         if not tags[target][tag] then return end
         tags[target][tag] = nil
         emit(names[target] .. ':RemoveTag(' .. quote(tag) .. ')')
+        if inDataModel(target) and tagRemovedSignals[tag] then fireSignal(tagRemovedSignals[tag], target) end
     end
     function methods:HasTag(first, second)
         local target, tag = tagTarget(self, first, second)
@@ -644,6 +683,37 @@ function Logger.new(deps, options)
         for tag in pairs(tags[target]) do table.insert(result, tag) end
         table.sort(result)
         return result
+    end
+    function methods:GetTagged(tag)
+        assert(objects[self] == 'CollectionService' and type(tag) == 'string', 'invalid GetTagged call')
+        local result = {}
+        for obj in pairs(objects) do
+            if tags[obj][tag] and inDataModel(obj) then table.insert(result, obj) end
+        end
+        return result
+    end
+    function methods:GetAllTags()
+        assert(objects[self] == 'CollectionService', 'invalid GetAllTags call')
+        local seen, result = {}, {}
+        for obj in pairs(objects) do
+            if inDataModel(obj) then
+                for tag in pairs(tags[obj]) do
+                    if not seen[tag] then seen[tag] = true; table.insert(result, tag) end
+                end
+            end
+        end
+        table.sort(result)
+        return result
+    end
+    function methods:GetInstanceAddedSignal(tag)
+        assert(objects[self] == 'CollectionService' and type(tag) == 'string', 'invalid tag signal call')
+        if not tagAddedSignals[tag] then tagAddedSignals[tag] = signal() end
+        return tagAddedSignals[tag]
+    end
+    function methods:GetInstanceRemovedSignal(tag)
+        assert(objects[self] == 'CollectionService' and type(tag) == 'string', 'invalid tag signal call')
+        if not tagRemovedSignals[tag] then tagRemovedSignals[tag] = signal() end
+        return tagRemovedSignals[tag]
     end
     function methods:Invoke(...)
         assert(objects[self] == 'BindableFunction', 'Invoke is only available on BindableFunction')
@@ -679,7 +749,7 @@ function Logger.new(deps, options)
         -- Record the call; never send an actual network request.
         emit(names[self] .. ':FireServer(' .. args(...) .. ')')
     end
-    local game = make('DataModel', 'game')
+    game = make('DataModel', 'game')
     properties[game].PlaceId, properties[game].GameId = 0, 0
     properties[game].PlaceVersion, properties[game].JobId = 0, ''
     createService = function(name, propertyAccess)
