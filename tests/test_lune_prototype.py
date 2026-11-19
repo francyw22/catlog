@@ -5,11 +5,38 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from tools import ci_lune_corpus
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class LunePrototypeTests(unittest.TestCase):
+    def test_corpus_container_has_no_network_or_privileges(self):
+        protocol = {'version': 1, 'status': 'finished', 'events_hex': [], 'chunks_hex': [],
+                    'pending_tasks': 0, 'unsupported_values': 0}
+        commands = []
+
+        def fake_run(command, **kwargs):
+            commands.append(command)
+            if command[1] == 'run':
+                kwargs['stdout'].write(json.dumps(protocol).encode())
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(ci_lune_corpus.subprocess, 'run', side_effect=fake_run):
+            result = ci_lune_corpus.run_in_container(Path('/opt/lune'), Path('/tmp/input.lua'), 1)
+        cmd = commands[0]
+        self.assertEqual(result['status'], 'finished')
+        self.assertIn('--network', cmd)
+        self.assertEqual(cmd[cmd.index('--network') + 1], 'none')
+        self.assertIn('--read-only', cmd)
+        self.assertEqual(cmd[cmd.index('--cap-drop') + 1], 'ALL')
+        self.assertEqual(cmd[cmd.index('--user') + 1], '65534:65534')
+        self.assertNotIn('--privileged', cmd)
+        self.assertTrue(all('readonly' in cmd[i + 1] for i, arg in enumerate(cmd) if arg == '--mount'))
+        self.assertEqual(commands[1][:3], ['docker', 'rm', '-f'])
+
     def test_real_lune_driver_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
         if not binary:

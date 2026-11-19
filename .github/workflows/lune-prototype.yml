@@ -1,19 +1,16 @@
 name: Experimental Lune prototype
 
 on:
-  push:
-    paths:
-      - 'lune_envlogger/**'
-      - 'tests/test_lune_prototype.py'
-      - '.github/workflows/lune-prototype.yml'
   pull_request:
     paths:
       - 'lune_envlogger/**'
       - 'tests/test_lune_prototype.py'
+      - 'tools/ci_lune_corpus.py'
       - '.github/workflows/lune-prototype.yml'
 
 permissions:
   contents: read
+  checks: write
 
 jobs:
   lune:
@@ -42,4 +39,24 @@ jobs:
       - name: Fetch disposable runner image
         run: docker pull ubuntu:24.04
       - name: Test pinned samples in network-disabled containers
-        run: python3 tools/ci_lune_corpus.py --lune "$RUNNER_TEMP/lune/lune"
+        run: python3 tools/ci_lune_corpus.py --lune "$RUNNER_TEMP/lune/lune" | tee "$RUNNER_TEMP/corpus.jsonl"
+      - name: Publish corpus observations as a neutral check
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          python3 - <<'PY' > "$RUNNER_TEMP/check.json"
+          import json, os
+          from pathlib import Path
+          rows = [json.loads(line) for line in (Path(os.environ['RUNNER_TEMP']) / 'corpus.jsonl').read_text().splitlines()]
+          summary = 'Lune 0.11.1, disposable network-disabled containers. Original source was not verified.\n\n'
+          summary += '| Sample | Status | Events | Captured chunks |\n|---|---|---:|---:|\n'
+          for row in rows:
+              summary += f"| {row['sample']} | {row['status']} | {row.get('events', '—')} | {row.get('chunks', '—')} |\n"
+          print(json.dumps({'name': 'Lune corpus observations', 'head_sha': os.environ['HEAD_SHA'],
+              'status': 'completed', 'conclusion': 'neutral',
+              'output': {'title': 'Experimental Lune corpus smoke test', 'summary': summary}}))
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" >/dev/null
