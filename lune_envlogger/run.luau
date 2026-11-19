@@ -11,9 +11,14 @@ if not path then error('usage: lune run lune_envlogger/run.luau <input>') end
 local source = fs.readFile(path)
 local logger = Logger.new({
     roblox = roblox,
+    reflection = roblox.getReflectionDatabase(),
     typeof = typeof,
     load = function(text, env)
-        return luau.load(text, {environment=env, injectGlobals=false, debugName='Script'})
+        local fn = luau.load(text, {environment=env, injectGlobals=false, debugName='Script'})
+        -- luau.load copies the supplied environment; replace that copy so
+        -- nested loads and getfenv observe the same script globals.
+        setfenv(fn, env)
+        return fn
     end,
 })
 local result = logger.run(source)
@@ -24,4 +29,6 @@ end
 local events, chunks = {}, {}
 for _, text in ipairs(result.events) do table.insert(events, hex(text)) end
 for _, text in ipairs(result.chunks) do table.insert(chunks, hex(text)) end
-print(serde.encode('json', {version=1, status=result.status, error_hex=hex(result.error), events_hex=events, chunks_hex=chunks}))
+print(serde.encode('json', {version=1, status=result.status, error_hex=hex(result.error),
+    events_hex=events, chunks_hex=chunks, callback_errors=result.callback_errors or 0,
+    unsupported_values=result.unsupported_values or 0, signal_subscriptions=result.signal_subscriptions or 0}))

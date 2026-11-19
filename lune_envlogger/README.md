@@ -8,14 +8,20 @@ with no credentials, network access, host mounts or sensitive files. A Luau glob
 allowlist alone is not a security boundary. `@lune/roblox` datatypes and this
 small model do not implement Roblox 1:1.
 
-The model currently implements basic instance hierarchy, property writes,
-selected signals and attributes, `game:GetService`, some datatypes exported by
-Lune, a virtual clock, `print`/`warn`, and bounded `loadstring` capture. It
-serializes **observed operations**, not original source. Unknown values are
-marked as unsupported; callbacks, scheduling, inheritance, errors and many
-Roblox services are incomplete. Captured chunks are data seen at runtime, not
-necessarily the original program. No claim is made that any obfuscator's
-original source can be recovered.
+The model implements a subset of the instance hierarchy, userdata-shaped
+instances, parenting, cloning, selected signals, attributes, tags, services,
+client-player and scalar-property defaults, a virtual clock, `print`/`warn`,
+and bounded `loadstring` capture. The Lune driver requests the bundled
+reflection database for class ancestry and defaults; this integration is not yet
+verified against an actual Lune runtime. Network access is not simulated: an
+`HttpGet` attempt is recorded and then fails without making a request.
+
+It serializes **observed operations**, not original source. Unknown values are
+marked as unsupported; signal callbacks run synchronously in this approximation
+and their definitions are not included in the trace. Scheduling, inheritance,
+errors, properties and many Roblox services remain incomplete. Captured chunks
+are data seen at runtime, not necessarily the original program. A logger
+instance is single-use. No obfuscator original-source recovery is claimed.
 
 With Lune 0.11.1 installed, in an isolated environment:
 
@@ -25,7 +31,9 @@ python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/lune
 ```
 
 The driver prints one JSON object: protocol `version`, status, hex-encoded
-`error_hex`, `events_hex`, and `chunks_hex`. Encoding preserves binary strings.
+`error_hex`, `events_hex`, and `chunks_hex`, and counts for callback errors,
+unsupported values, and signal subscriptions whose callbacks are not recorded.
+Encoding preserves binary strings.
 Diagnostics and chunks may include untrusted input or sensitive data; do not
 publish the raw JSON to other users. The host must impose process, memory and
 output limits; the event/chunk limits are not a substitute. The benchmark adds
@@ -38,7 +46,8 @@ luau lune_envlogger/spec.luau
 python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/luau --portable
 ```
 
-`--portable` does **not** exercise Lune or the Roblox datatype library. Lune
+`--portable` uses a Luau native-vector adapter for basic Vector3 support, but
+does **not** exercise Lune, reflection, or the Roblox datatype library. Lune
 itself could not be installed in the development sandbox because its release
 asset host was unreachable. Thus the Lune driver, its API integration, and the
 security of this design have not been verified. See `CORPUS.md` for the actual

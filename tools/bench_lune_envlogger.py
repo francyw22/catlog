@@ -39,7 +39,7 @@ local function load(src, env)
   setfenv(fn, env)
   return fn
 end
-local l = logger.new({load=load, roblox={}, typeof=typeof})
+local l = logger.new({load=load, roblox={Vector3={new=vector.create}}, typeof=typeof})
 local r = l.run(SOURCE)
 local errorHex = string.gsub(r.error, '.', function(c) return string.format('%02x', string.byte(c)) end)
 print('RESULT:' .. r.status .. ':' .. #r.events .. ':' .. #r.chunks .. ':' .. errorHex)

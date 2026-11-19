@@ -1,12 +1,38 @@
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class LunePrototypeTests(unittest.TestCase):
+    def test_real_lune_driver_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed; real driver is unverified')
+        source = '''local part = Instance.new('Part')
+assert(part:IsA('BasePart') and part:IsA('Instance'))
+assert(game:GetService('RunService'):IsClient())
+shared = 17
+assert(getfenv().shared == 17 and _G.shared == 17)
+assert(loadstring('assert(shared == 17); shared = 18'))()
+assert(shared == 18)
+print('lune smoke')
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'smoke.luau'
+            path.write_text(source, encoding='utf-8')
+            proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path)],
+                                  cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+        result = json.loads(proc.stdout)
+        self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
+        self.assertIn('print("lune smoke")', [bytes.fromhex(v).decode() for v in result['events_hex']])
+
     def test_portable_core_contract(self):
         binary = Path(os.environ.get('TEST_LUAU', ROOT / '.luau-local' / 'luau'))
         if not binary.is_file():

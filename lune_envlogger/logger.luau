@@ -2,15 +2,31 @@
 -- Independent experimental event recorder. Dependencies are supplied by the host.
 -- This is a behavioural trace, not a source decompiler or an OS sandbox.
 local Logger = {}
+local SUPERCLASS = require('./classes')
 
 function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
-    local names, connections = {}, {}
+    local names, connections, destroyed, mockTypes, tags = {}, {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
-    local environment
+    local unsupportedValues, subscriptions = 0, 0
+    local environment, limitExceeded = nil, false
+    local classCache = {}
+    local function classInfo(class)
+        if not deps.reflection then return nil end
+        if classCache[class] == nil then
+            local ok, info = pcall(function() return deps.reflection:GetClass(class) end)
+            classCache[class] = ok and info or false
+        end
+        return classCache[class] or nil
+    end
+    local function superclass(class)
+        local info = classInfo(class)
+        return (info and info.Superclass) or SUPERCLASS[class]
+    end
     local function emit(text)
         if #events >= limit or eventBytes + #text > (options.maxEventBytes or 4 * 1024 * 1024) then
+            limitExceeded = true
             error('event limit reached', 0)
         end
         eventBytes += #text
@@ -35,8 +51,27 @@ function Logger.new(deps, options)
             return 'Vector2.new(' .. quote(value.X) .. ', ' .. quote(value.Y) .. ')'
         elseif robloxType == 'Color3' then
             return 'Color3.new(' .. quote(value.R) .. ', ' .. quote(value.G) .. ', ' .. quote(value.B) .. ')'
+        elseif robloxType == 'UDim' then
+            return 'UDim.new(' .. quote(value.Scale) .. ', ' .. quote(value.Offset) .. ')'
+        elseif robloxType == 'UDim2' then
+            return 'UDim2.new(' .. quote(value.X.Scale) .. ', ' .. quote(value.X.Offset) .. ', '
+                .. quote(value.Y.Scale) .. ', ' .. quote(value.Y.Offset) .. ')'
+        elseif robloxType == 'CFrame' then
+            local ok, components = pcall(function() return table.pack(value:GetComponents()) end)
+            if ok and components.n == 12 then
+                local items = {}
+                for i = 1, 12 do
+                    if type(components[i]) ~= 'number' then ok = false; break end
+                    items[i] = quote(components[i])
+                end
+                if ok then return 'CFrame.new(' .. table.concat(items, ', ') .. ')' end
+            end
+        elseif robloxType == 'EnumItem' then
+            local ok, text = pcall(tostring, value)
+            if ok and string.match(text, '^Enum%.[%a_][%w_]*%.[%a_][%w_]*$') then return text end
         end
         -- Avoid invoking arbitrary user-defined __tostring metamethods.
+        unsupportedValues += 1
         return 'nil --[[unsupported value]]'
     end
     local function args(...)
@@ -44,49 +79,160 @@ function Logger.new(deps, options)
         for i = 1, packed.n do out[i] = quote(packed[i]) end
         return table.concat(out, ', ')
     end
-    local function signal()
-        local list = {}
-        local sig = {}
-        function sig:Connect(fn)
-            assert(type(fn) == 'function', 'callback must be a function')
-            local connection = { Connected = true }
-            function connection:Disconnect() self.Connected = false end
-            table.insert(list, { connection, fn })
-            return connection
-        end
-        function sig:Once(fn)
-            local c
-            c = self:Connect(function(...) c:Disconnect(); fn(...) end)
-            return c
-        end
-        function sig:Fire(...)
-            local copy = table.clone(list)
-            for _, item in ipairs(copy) do
-                if item[1].Connected then item[2](...) end
+    local signalState, connectionState = {}, {}
+    local callbackErrors = 0
+    local function disconnect(connection)
+        local state = connectionState[connection]
+        if state then state.connected = false end
+    end
+    local function fireSignal(sig, ...)
+        local state = signalState[sig]
+        if not state then return end
+        -- Snapshot: listeners added by a callback only see subsequent fires.
+        for _, connection in ipairs(table.clone(state.listeners)) do
+            local entry = connectionState[connection]
+            if entry and entry.connected then
+                if entry.once then entry.connected = false end
+                local ok = pcall(entry.callback, ...)
+                if not ok then callbackErrors += 1 end
             end
         end
+        local waiters = state.waiters
+        state.waiters = {}
+        for _, thread in ipairs(waiters) do
+            if coroutine.status(thread) == 'suspended' then
+                local ok = coroutine.resume(thread, ...)
+                if not ok then callbackErrors += 1 end
+            end
+        end
+    end
+    local function signal()
+        local sig = newproxy(true)
+        local mt = getmetatable(sig)
+        local state = {listeners = {}, waiters = {}}
+        signalState[sig], mockTypes[sig] = state, 'RBXScriptSignal'
+        local function connect(_, fn, once)
+            assert(type(fn) == 'function', 'callback must be a function')
+            -- Callbacks run in the mock, but their definitions are not yet
+            -- reconstructed in the emitted event stream.
+            subscriptions += 1
+            local connection = newproxy(true)
+            local cmt = getmetatable(connection)
+            connectionState[connection] = {connected=true, callback=fn, once=once}
+            mockTypes[connection] = 'RBXScriptConnection'
+            cmt.__index = function(_, key)
+                if key == 'Connected' then return connectionState[connection].connected end
+                if key == 'Disconnect' then return disconnect end
+                return nil
+            end
+            cmt.__newindex = function() error('connection properties are read only', 2) end
+            cmt.__metatable = 'locked'
+            table.insert(state.listeners, connection)
+            return connection
+        end
+        mt.__index = function(_, key)
+            if key == 'Connect' then return function(self, fn) return connect(self, fn, false) end end
+            if key == 'Once' then return function(self, fn) return connect(self, fn, true) end end
+            if key == 'Wait' then return function()
+                if not coroutine.isyieldable() then error('signal wait requires a yieldable thread', 2) end
+                table.insert(state.waiters, coroutine.running())
+                return coroutine.yield()
+            end end
+            return nil
+        end
+        mt.__newindex = function() error('signal properties are read only', 2) end
+        mt.__metatable = 'locked'
         return sig
     end
-    local methods = {}
+    local function fireAncestry(obj)
+        local sig = connections[obj].AncestryChanged
+        if sig then fireSignal(sig, obj, parents[obj]) end
+        for _, child in ipairs(table.clone(children[obj])) do fireAncestry(child) end
+    end
+    local methods, services = {}, {}
+    local createService
+    local serviceNames = {
+        Workspace=true, Players=true, ReplicatedStorage=true, ReplicatedFirst=true,
+        ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
+        StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
+        UserInputService=true, HttpService=true, CollectionService=true, TeleportService=true,
+    }
     local function make(class, explicit)
         serial += 1
-        local obj = {}
+        local obj = newproxy(true)
         local id = explicit or ('instance' .. serial)
         objects[obj], names[obj] = class, id
-        properties[obj], children[obj], attributes[obj], connections[obj] = {Name = class, ClassName = class}, {}, {}, {}
-        setmetatable(obj, {
+        properties[obj], children[obj], attributes[obj], connections[obj], tags[obj] = {Name = class, ClassName = class, Archivable = true}, {}, {}, {}, {}
+        local prop = properties[obj]
+        -- Lune's bundled reflection database provides class inheritance and
+        -- default properties. The portable test adapter uses the small local
+        -- hierarchy instead. Neither supplies Roblox service behaviour.
+        local chain, seen, current = {}, {}, class
+        while current and not seen[current] and #chain < 64 do
+            seen[current] = true
+            local info = classInfo(current)
+            if info then table.insert(chain, info) end
+            current = superclass(current)
+        end
+        for i = #chain, 1, -1 do
+            local defaults = chain[i].DefaultProperties or {}
+            for key, value in pairs(defaults) do
+                local kind = type(value)
+                if type(key) == 'string' and key ~= 'Parent' and key ~= 'ClassName' and key ~= 'Name'
+                    and (kind == 'boolean' or kind == 'number' or kind == 'string' or kind == 'userdata') then
+                    prop[key] = value
+                end
+            end
+        end
+        local parentClass = class
+        local visited = {}
+        while parentClass and not visited[parentClass] do
+            visited[parentClass] = true
+            if parentClass == 'BasePart' then
+                if prop.Anchored == nil then prop.Anchored = false end
+                if prop.CanCollide == nil then prop.CanCollide = true end
+                if prop.Transparency == nil then prop.Transparency = 0 end
+                if deps.roblox.Vector3 then
+                    if prop.Size == nil then prop.Size = deps.roblox.Vector3.new(4, 1, 2) end
+                    if prop.Position == nil then prop.Position = deps.roblox.Vector3.new(0, 0, 0) end
+                end
+                break
+            end
+            parentClass = superclass(parentClass)
+        end
+        if prop.Value == nil then
+            if class == 'StringValue' then prop.Value = ''
+            elseif class == 'NumberValue' or class == 'IntValue' then prop.Value = 0
+            elseif class == 'BoolValue' then prop.Value = false end
+        end
+        if class == 'Workspace' and prop.Gravity == nil then prop.Gravity = 196.2 end
+        local mt = getmetatable(obj)
+        local definition = {
             __metatable = 'locked',
             __tostring = function() return properties[obj].Name end,
             __index = function(_, key)
                 local method = methods[key]
                 if method then return method end
                 if key == 'Parent' then return parents[obj] end
-                if key == 'Changed' or key == 'ChildAdded' or key == 'ChildRemoved' then
+                if key == 'Changed' or key == 'ChildAdded' or key == 'ChildRemoved' or key == 'Destroying' or key == 'AncestryChanged'
+                    or (key == 'Event' and objects[obj] == 'BindableEvent') then
                     if not connections[obj][key] then connections[obj][key] = signal() end
                     return connections[obj][key]
                 end
                 local value = properties[obj][key]
                 if value ~= nil then return value end
+                if objects[obj] == 'DataModel' and serviceNames[key] then
+                    return createService(key, true)
+                end
+                if objects[obj] == 'Players' and key == 'LocalPlayer' then
+                    local player = make('Player')
+                    properties[player].Name = 'Player'
+                    properties[obj].LocalPlayer = player
+                    parents[player] = obj
+                    table.insert(children[obj], player)
+                    emit('local ' .. names[player] .. ' = ' .. id .. '.LocalPlayer')
+                    return player
+                end
                 for _, child in ipairs(children[obj]) do
                     if properties[child].Name == key then return child end
                 end
@@ -94,6 +240,9 @@ function Logger.new(deps, options)
             end,
             __newindex = function(_, key, value)
                 if key == 'ClassName' then error('ClassName is read only', 2) end
+                if key == 'Parent' and destroyed[obj] and value ~= nil then
+                    error('Parent is locked after Destroy', 2)
+                end
                 if key == 'Parent' then
                     if value ~= nil and not objects[value] then error('Parent must be an Instance or nil', 2) end
                     local p = value
@@ -110,25 +259,110 @@ function Logger.new(deps, options)
                     parents[obj] = value
                     if value then table.insert(children[value], obj) end
                     emit(id .. '.Parent = ' .. quote(value))
-                    if old and connections[old].ChildRemoved then connections[old].ChildRemoved:Fire(obj) end
-                    if value and connections[value].ChildAdded then connections[value].ChildAdded:Fire(obj) end
+                    if old and connections[old].ChildRemoved then fireSignal(connections[old].ChildRemoved, obj) end
+                    if value and connections[value].ChildAdded then fireSignal(connections[value].ChildAdded, obj) end
+                    fireAncestry(obj)
                 else
+                    local current = properties[obj][key]
+                    -- Enforce the scalar defaults we model. This is not a full
+                    -- Roblox property database and unknown properties remain
+                    -- outside the model's fidelity guarantees.
+                    local expected = type(current)
+                    if (expected == 'boolean' or expected == 'number' or expected == 'string')
+                        and type(value) ~= expected then
+                        error(key .. ' expects ' .. expected, 2)
+                    end
+                    if current == value then return end
                     properties[obj][key] = value
                     emit(id .. '[' .. quote(key) .. '] = ' .. quote(value))
                 end
-                if connections[obj].Changed then connections[obj].Changed:Fire(key) end
+                if connections[obj].Changed then
+                    local valueClass, visited = objects[obj], {}
+                    while valueClass and valueClass ~= 'ValueBase' and not visited[valueClass] do
+                        visited[valueClass] = true
+                        valueClass = superclass(valueClass)
+                    end
+                    if valueClass == 'ValueBase' and key == 'Value' then
+                        fireSignal(connections[obj].Changed, value)
+                    else
+                        fireSignal(connections[obj].Changed, key)
+                    end
+                end
                 local changed = connections[obj]['property:' .. tostring(key)]
-                if changed then changed:Fire() end
+                if changed then fireSignal(changed) end
             end,
-        })
+        }
+        for key, value in pairs(definition) do mt[key] = value end
         return obj
     end
     function methods:IsA(class)
-        local own = objects[self]
-        return own == class or class == 'Instance' or
-            ((own == 'Part' or own == 'MeshPart') and (class == 'BasePart' or class == 'PVInstance'))
+        assert(type(class) == 'string', 'class name must be a string')
+        local own, visited = objects[self], {}
+        while own and not visited[own] do
+            visited[own] = true
+            if own == class then return true end
+            if own == 'Instance' then break end
+            own = superclass(own) or 'Instance'
+        end
+        return false
     end
     function methods:GetChildren() return table.clone(children[self]) end
+    function methods:GetDescendants()
+        local result = {}
+        local function visit(obj)
+            for _, child in ipairs(children[obj]) do
+                table.insert(result, child)
+                visit(child)
+            end
+        end
+        visit(self)
+        return result
+    end
+    function methods:IsDescendantOf(ancestor)
+        assert(objects[ancestor], 'argument must be an Instance')
+        local current = parents[self]
+        while current do
+            if current == ancestor then return true end
+            current = parents[current]
+        end
+        return false
+    end
+    function methods:IsAncestorOf(descendant)
+        assert(objects[descendant], 'argument must be an Instance')
+        return methods.IsDescendantOf(descendant, self)
+    end
+    function methods:GetFullName()
+        local parts, current = {}, self
+        while current do
+            table.insert(parts, 1, properties[current].Name)
+            current = parents[current]
+        end
+        return table.concat(parts, '.')
+    end
+    function methods:FindFirstChildOfClass(class)
+        for _, child in ipairs(children[self]) do
+            if objects[child] == class then return child end
+        end
+        return nil
+    end
+    function methods:FindFirstChildWhichIsA(class, recursive)
+        for _, child in ipairs(children[self]) do
+            if methods.IsA(child, class) then return child end
+            if recursive then
+                local found = methods.FindFirstChildWhichIsA(child, class, true)
+                if found then return found end
+            end
+        end
+        return nil
+    end
+    function methods:FindFirstAncestor(name)
+        local current = parents[self]
+        while current do
+            if properties[current].Name == name then return current end
+            current = parents[current]
+        end
+        return nil
+    end
     function methods:FindFirstChild(name, recursive)
         for _, child in ipairs(children[self]) do
             if properties[child].Name == name then return child end
@@ -143,37 +377,169 @@ function Logger.new(deps, options)
         return connections[self][key]
     end
     function methods:SetAttribute(name, value)
+        if attributes[self][name] == value then return end
         attributes[self][name] = value
         emit(names[self] .. ':SetAttribute(' .. args(name, value) .. ')')
         local changed = connections[self]['attribute:' .. name]
-        if changed then changed:Fire() end
+        if changed then fireSignal(changed) end
     end
     function methods:GetAttribute(name) return attributes[self][name] end
+    function methods:GetAttributes() return table.clone(attributes[self]) end
     function methods:GetAttributeChangedSignal(name)
         local key = 'attribute:' .. name
         if not connections[self][key] then connections[self][key] = signal() end
         return connections[self][key]
     end
+    local function destroyRecursive(obj)
+        if destroyed[obj] then return end
+        destroyed[obj] = true
+        if connections[obj].Destroying then fireSignal(connections[obj].Destroying) end
+        for _, child in ipairs(table.clone(children[obj])) do destroyRecursive(child) end
+        local parent = parents[obj]
+        if parent then
+            local index = table.find(children[parent], obj)
+            if index then table.remove(children[parent], index) end
+            parents[obj] = nil
+            if connections[parent].ChildRemoved then fireSignal(connections[parent].ChildRemoved, obj) end
+            fireAncestry(obj)
+        end
+        for _, sig in pairs(connections[obj]) do
+            local state = signalState[sig]
+            if state then
+                for _, connection in ipairs(state.listeners) do disconnect(connection) end
+            end
+        end
+    end
     function methods:Destroy()
-        for _, child in ipairs(table.clone(children[self])) do methods.Destroy(child) end
-        self.Parent = nil
+        if destroyed[self] then return end
         emit(names[self] .. ':Destroy()')
+        destroyRecursive(self)
+    end
+    function methods:Clone()
+        if not properties[self].Archivable or destroyed[self] then return nil end
+        local map = {}
+        local function copyTree(original, path)
+            if not properties[original].Archivable then return nil end
+            local copy = make(objects[original], path)
+            map[original] = copy
+            properties[copy] = table.clone(properties[original])
+            attributes[copy] = table.clone(attributes[original])
+            tags[copy] = table.clone(tags[original])
+            local index = 0
+            for _, child in ipairs(children[original]) do
+                if properties[child].Archivable then
+                    index += 1
+                    local childCopy = copyTree(child, names[copy] .. ':GetChildren()[' .. index .. ']')
+                    parents[childCopy] = copy
+                    table.insert(children[copy], childCopy)
+                end
+            end
+            return copy
+        end
+        local copy = copyTree(self)
+        for _, cloned in pairs(map) do
+            for key, value in pairs(properties[cloned]) do
+                if (type(value) == 'userdata' or type(value) == 'table') and map[value] then
+                    properties[cloned][key] = map[value]
+                end
+            end
+        end
+        emit('local ' .. names[copy] .. ' = ' .. names[self] .. ':Clone()')
+        return copy
+    end
+    function methods:GetPlayers()
+        assert(objects[self] == 'Players', 'GetPlayers is only available on Players')
+        local localPlayer = self.LocalPlayer
+        local result = {}
+        for _, child in ipairs(children[self]) do
+            if objects[child] == 'Player' then table.insert(result, child) end
+        end
+        return result
+    end
+    function methods:AddTag(tag)
+        assert(type(tag) == 'string', 'tag must be a string')
+        if tags[self][tag] then return end
+        tags[self][tag] = true
+        emit(names[self] .. ':AddTag(' .. quote(tag) .. ')')
+    end
+    function methods:RemoveTag(tag)
+        assert(type(tag) == 'string', 'tag must be a string')
+        if not tags[self][tag] then return end
+        tags[self][tag] = nil
+        emit(names[self] .. ':RemoveTag(' .. quote(tag) .. ')')
+    end
+    function methods:HasTag(tag) return tags[self][tag] == true end
+    function methods:GetTags()
+        local result = {}
+        for tag in pairs(tags[self]) do table.insert(result, tag) end
+        table.sort(result)
+        return result
+    end
+    function methods:Fire(...)
+        assert(objects[self] == 'BindableEvent', 'Fire is only available on BindableEvent')
+        emit(names[self] .. ':Fire(' .. args(...) .. ')')
+        fireSignal(self.Event, ...)
+    end
+    function methods:FireServer(...)
+        assert(objects[self] == 'RemoteEvent' or objects[self] == 'UnreliableRemoteEvent',
+               'FireServer is only available on RemoteEvent')
+        -- Record the call; never send an actual network request.
+        emit(names[self] .. ':FireServer(' .. args(...) .. ')')
     end
     local game = make('DataModel', 'game')
-    local services = {}
-    function methods:GetService(name)
-        assert(self == game and type(name) == 'string', 'invalid GetService call')
+    properties[game].PlaceId, properties[game].GameId = 0, 0
+    properties[game].PlaceVersion, properties[game].JobId = 0, ''
+    createService = function(name, propertyAccess)
         if not services[name] then
             local obj = make(name)
             services[name] = obj
-            emit('local ' .. names[obj] .. ' = game:GetService(' .. quote(name) .. ')')
+            parents[obj] = game
+            table.insert(children[game], obj)
+            local expression = propertyAccess and ('game.' .. name) or ('game:GetService(' .. quote(name) .. ')')
+            emit('local ' .. names[obj] .. ' = ' .. expression)
         end
         return services[name]
     end
+    function methods:GetService(name)
+        assert(self == game and type(name) == 'string', 'invalid GetService call')
+        return createService(name, false)
+    end
     function methods:FindService(name) return services[name] end
+    function methods:IsLoaded()
+        assert(self == game, 'IsLoaded is only available on DataModel')
+        return true
+    end
+    function methods:IsClient()
+        assert(objects[self] == 'RunService', 'IsClient is only available on RunService')
+        return true
+    end
+    function methods:IsServer()
+        assert(objects[self] == 'RunService', 'IsServer is only available on RunService')
+        return false
+    end
+    function methods:IsStudio()
+        assert(objects[self] == 'RunService', 'IsStudio is only available on RunService')
+        return false
+    end
+    function methods:HttpGet(url)
+        assert(self == game and type(url) == 'string', 'invalid HttpGet call')
+        emit('game:HttpGet(' .. quote(url) .. ')')
+        error('network requests are disabled in the experimental mock', 2)
+    end
     local instance = {}
+    local abstractClasses = {Instance=true, DataModel=true, ServiceProvider=true, PVInstance=true,
+        WorldRoot=true, BasePart=true, GuiBase2d=true, GuiObject=true, LayerCollector=true,
+        LuaSourceContainer=true, BaseScript=true, ValueBase=true, Workspace=true}
     function instance.new(class, parent)
         assert(type(class) == 'string', 'class name must be a string')
+        if abstractClasses[class] then error('instance class is not creatable: ' .. class, 2) end
+        if deps.reflection then
+            local info = classInfo(class)
+            if not info then error('unknown instance class: ' .. class, 2) end
+            if info.Tags and table.find(info.Tags, 'NotCreatable') then
+                error('instance class is not creatable: ' .. class, 2)
+            end
+        end
         local obj = make(class)
         emit('local ' .. names[obj] .. ' = Instance.new(' .. quote(class) .. ')')
         if parent ~= nil then obj.Parent = parent end
@@ -211,13 +577,18 @@ function Logger.new(deps, options)
     }
     environment.typeof = function(value)
         if objects[value] then return 'Instance' end
-        return deps.typeof(value)
+        if mockTypes[value] then return mockTypes[value] end
+        local detected = deps.typeof(value)
+        if detected == 'vector' then return 'Vector3' end
+        return detected
     end
     for _, key in ipairs({'Vector3','Vector2','CFrame','Color3','UDim','UDim2','Enum','BrickColor','NumberRange'}) do
         if deps.roblox[key] ~= nil then environment[key] = deps.roblox[key] end
     end
     local workspace = make('Workspace', 'workspace')
     services.Workspace = workspace
+    parents[workspace] = game
+    table.insert(children[game], workspace)
     environment.workspace = workspace
     environment._G = environment
     environment._ENV = environment
@@ -238,16 +609,21 @@ function Logger.new(deps, options)
         if not ok then return nil, 'invalid source' end
         return result
     end
-    local instanceLogger = {}
+    local instanceLogger, used = {}, false
     function instanceLogger.run(source)
+        assert(not used, 'logger instances are single-use')
+        used = true
         local ok, closure = pcall(deps.load, source, environment)
         if not ok then return {status='compile_error', events=events, chunks=chunks,
                                error=type(closure) == 'string' and string.sub(closure, 1, 500) or ''} end
         local ran, reason = pcall(closure)
-        local status = ran and 'finished' or
-            (type(reason) == 'string' and reason:find('event limit reached', 1, true) and 'event_limit' or 'script_error')
+        -- A script or a callback may catch the stop error; it still truncated
+        -- the recording and must not be reported as a completed trace.
+        local status = limitExceeded and 'event_limit' or (ran and 'finished' or 'script_error')
         return {status=status, events=events, chunks=chunks,
-                error=not ran and type(reason) == 'string' and string.sub(reason, 1, 500) or ''}
+                error=not ran and type(reason) == 'string' and string.sub(reason, 1, 500) or '',
+                callback_errors=callbackErrors, unsupported_values=unsupportedValues,
+                signal_subscriptions=subscriptions}
     end
     return instanceLogger
 end

@@ -31,11 +31,183 @@ assert(r2.status == 'finished' and #r2.chunks == 1)
 assert(table.find(r2.events, 'print("inside")'))
 local r3 = new({maxEvents=2}).run([[print(1); print(2); print(3)]])
 assert(r3.status == 'event_limit')
+local caughtLimit = new({maxEvents=1}).run([[pcall(function() print(1); print(2) end)]])
+assert(caughtLimit.status == 'event_limit')
 local r4 = new().run([[assert(require == nil and io == nil and process == nil and setfenv == nil); assert(getfenv().require == nil and debug.getinfo().func == nil); print('restricted')]])
 assert(r4.status == 'finished' and table.find(r4.events, 'print("restricted")'))
 local r5 = new().run([[local a = Instance.new('Folder'); local b = Instance.new('Folder', a); assert(not pcall(function() a.Parent = b end)); print('no cycle')]])
 assert(r5.status == 'finished')
+local globalEnv = new().run([[sharedValue = 13; assert(getfenv().sharedValue == 13); assert(loadstring('assert(sharedValue == 13); sharedValue = 14'))(); assert(_G.sharedValue == 14)]])
+assert(globalEnv.status == 'finished', globalEnv.error)
 local first, second = new(), new()
 assert(first.run([[print('first')]]).events[1] == 'print("first")')
 assert(second.run([[print('second')]]).events[1] == 'print("second")')
+local database = {classes = {
+    Instance = {DefaultProperties={Archivable=true}},
+    CustomBase = {Superclass='Instance', DefaultProperties={Power=12, Enabled=true}},
+    CustomPart = {Superclass='CustomBase', DefaultProperties={Power=18}},
+    Abstract = {Superclass='Instance', DefaultProperties={}, Tags={'NotCreatable'}},
+}}
+function database:GetClass(name) return self.classes[name] end
+local withReflection = Logger.new({load=loader, roblox={}, typeof=typeof, reflection=database}).run([[
+local thing = Instance.new('CustomPart')
+assert(thing:IsA('CustomBase') and thing:IsA('Instance'))
+assert(thing.Power == 18 and thing.Enabled == true)
+assert(not pcall(function() thing.Power = 'bad' end))
+assert(not pcall(function() Instance.new('Abstract') end))
+assert(not pcall(function() Instance.new('DefinitelyNotAClass') end))
+print('reflection passed')
+]])
+assert(withReflection.status == 'finished', withReflection.error)
+local fakeFrame = {GetComponents=function() return 1,2,3,1,0,0,0,1,0,0,0,1 end}
+local fakeItem = setmetatable({}, {__tostring=function() return 'Enum.PartType.Block' end})
+local fakeTypes = Logger.new({load=loader, roblox={CFrame={identity=fakeFrame}, Enum={PartType={Block=fakeItem}}},
+    typeof=function(v)
+        if v == fakeFrame then return 'CFrame' end
+        if v == fakeItem then return 'EnumItem' end
+        return typeof(v)
+    end}).run([[print(CFrame.identity, Enum.PartType.Block)]])
+assert(fakeTypes.status == 'finished', fakeTypes.error)
+assert(fakeTypes.events[1] == 'print(CFrame.new(1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1), Enum.PartType.Block)')
+assert(fakeTypes.unsupported_values == 0)
+local hierarchy = new().run([[
+assert(typeof(game) == 'Instance' and type(game) == 'userdata')
+assert(game:IsA('ServiceProvider'))
+assert(not pcall(function() Instance.new('DataModel') end))
+assert(not pcall(function() Instance.new('BasePart') end))
+assert(workspace.Parent == game and game.Workspace == workspace)
+assert(workspace == game:GetService('Workspace'))
+local players = game:GetService('Players')
+assert(players.Parent == game and game.Players == players)
+assert(game:FindService('Players') == players)
+local root = Instance.new('Folder', workspace)
+root.Name = 'Root'
+local frame = Instance.new('Frame', root)
+local label = Instance.new('TextLabel', frame)
+label.Name = 'Label'
+assert(label:IsA('GuiObject') and label:IsA('GuiBase2d') and label:IsA('Instance'))
+assert(not label:IsA('BasePart'))
+assert(root:FindFirstChildWhichIsA('GuiObject') == frame)
+assert(root:FindFirstChild('Label', true) == label)
+assert(root:FindFirstChildOfClass('Frame') == frame)
+assert(label:FindFirstAncestor('Root') == root)
+assert(label:IsDescendantOf(root) and root:IsAncestorOf(label))
+assert(#root:GetDescendants() == 2)
+assert(string.find(label:GetFullName(), 'Root.Frame.Label', 1, true))
+local value = Instance.new('BoolValue')
+assert(value.Value == false)
+local seen = nil
+value.Changed:Connect(function(v) seen = v end)
+value.Value = true
+assert(seen == true)
+value.Value = false
+assert(seen == false)
+local attributeCount = 0
+root:GetAttributeChangedSignal('key'):Connect(function() attributeCount += 1 end)
+root:SetAttribute('key', 4)
+root:SetAttribute('key', 4)
+assert(attributeCount == 1)
+local snapshot = root:GetAttributes()
+snapshot.key = 99
+assert(root:GetAttribute('key') == 4)
+assert(not pcall(rawset, root, 'Name', 'spoof'))
+print('hierarchy passed')
+]])
+assert(hierarchy.status == 'finished', hierarchy.error)
+
+local signals = new().run([[
+local parent = Instance.new('Folder')
+local child = Instance.new('Part')
+local fired, last, removed = 0, nil, 0
+local connection = parent.ChildAdded:Connect(function(obj) fired += 1; last = obj end)
+assert(typeof(parent.ChildAdded) == 'RBXScriptSignal')
+assert(typeof(connection) == 'RBXScriptConnection' and connection.Connected)
+parent.ChildRemoved:Once(function() removed += 1 end)
+child.Parent = parent
+assert(fired == 1 and last == child)
+connection:Disconnect()
+assert(not connection.Connected)
+child.Parent = nil
+child.Parent = parent
+child.Parent = nil
+assert(fired == 1 and removed == 1)
+local event = Instance.new('BindableEvent')
+local got
+local thread = coroutine.create(function() got = event.Event:Wait() end)
+assert(coroutine.resume(thread))
+event:Fire(42)
+assert(got == 42 and coroutine.status(thread) == 'dead')
+local errors = 0
+event.Event:Connect(function() error('listener error') end)
+event.Event:Connect(function() errors += 1 end)
+event:Fire(1)
+assert(errors == 1)
+local destroyed = false
+child.Destroying:Connect(function() destroyed = true end)
+child.Parent = parent
+parent:Destroy()
+assert(destroyed and child.Parent == nil)
+assert(not pcall(function() child.Parent = workspace end))
+print('signals passed')
+]])
+assert(signals.status == 'finished', signals.error)
+assert(signals.callback_errors == 1, signals.callback_errors)
+assert(signals.signal_subscriptions > 0)
+local isolated = new()
+assert(isolated.run([[print('one')]]).status == 'finished')
+assert(not pcall(function() isolated.run([[print('two')]]) end))
+local unsupported = new().run([[print({a = 1})]])
+assert(unsupported.unsupported_values == 1)
+local player = new().run([[
+local players = game.Players
+assert(players == game:GetService('Players'))
+assert(players.LocalPlayer == players.LocalPlayer and players.LocalPlayer.Parent == players)
+assert(players:GetPlayers()[1] == players.LocalPlayer)
+local part = Instance.new('Part')
+assert(not pcall(function() part.Transparency = 'bad' end))
+assert(part.Transparency == 0)
+part:AddTag('Tagged')
+assert(part:HasTag('Tagged') and #part:GetTags() == 1)
+part:RemoveTag('Tagged')
+assert(not part:HasTag('Tagged'))
+print('player and tags passed')
+]])
+assert(player.status == 'finished', player.error)
+local cloneTest = new().run([[
+local folder = Instance.new('Folder')
+folder.Name = 'Source'
+local part = Instance.new('Part', folder)
+part.Name = 'PartA'
+part:SetAttribute('score', 5)
+local ref = Instance.new('ObjectValue', folder)
+ref.Name = 'Ref'
+ref.Value = part
+local skip = Instance.new('Folder', folder)
+skip.Archivable = false
+local copy = folder:Clone()
+assert(copy ~= folder and copy.Parent == nil and copy.Name == 'Source')
+local other = copy:FindFirstChild('PartA')
+assert(other ~= part and other:GetAttribute('score') == 5)
+assert(copy:FindFirstChild('Ref').Value == other)
+assert(#copy:GetChildren() == 2)
+assert(skip:Clone() == nil)
+local run = game:GetService('RunService')
+assert(run:IsClient() and not run:IsServer() and not run:IsStudio())
+assert(not pcall(function() return game:HttpGet('https://example.invalid/') end))
+print('clone passed')
+]])
+assert(cloneTest.status == 'finished', cloneTest.error)
+local cloneLines = 0
+for _, event in ipairs(cloneTest.events) do
+    if string.find(event, ':Clone()', 1, true) then cloneLines += 1 end
+end
+assert(cloneLines == 1)
+local compiled, compileError = loadstring(table.concat(cloneTest.events, '\n'))
+assert(compiled, compileError)
+local callbackLimit = new({maxEvents=1}).run([[
+local obj = Instance.new('BindableEvent')
+obj.Event:Connect(function() print('over limit') end)
+pcall(function() obj:Fire() end)
+]])
+assert(callbackLimit.status == 'event_limit')
 print('experimental logger core tests passed')
