@@ -3,6 +3,7 @@ local fs = require('@lune/fs')
 local process = require('@lune/process')
 local luau = require('@lune/luau')
 local serde = require('@lune/serde')
+local stdio = require('@lune/stdio')
 local roblox = require('@lune/roblox')
 local Logger = require('./logger')
 
@@ -29,6 +30,7 @@ end
 local events, chunks = {}, {}
 for _, text in ipairs(result.events) do table.insert(events, hex(text)) end
 for _, text in ipairs(result.chunks) do table.insert(chunks, hex(text)) end
-print(serde.encode('json', {version=1, status=result.status, error_hex=hex(result.error),
+stdio.write(serde.encode('json', {version=1, status=result.status, error_hex=hex(result.error),
     events_hex=events, chunks_hex=chunks, callback_errors=result.callback_errors or 0,
-    unsupported_values=result.unsupported_values or 0, signal_subscriptions=result.signal_subscriptions or 0}))
+    unsupported_values=result.unsupported_values or 0, signal_subscriptions=result.signal_subscriptions or 0,
+    scheduled_callbacks=result.scheduled_callbacks or 0, pending_tasks=result.pending_tasks or 0}) .. '\n')

@@ -42,7 +42,9 @@ end
 local l = logger.new({load=load, roblox={Vector3={new=vector.create}}, typeof=typeof})
 local r = l.run(SOURCE)
 local errorHex = string.gsub(r.error, '.', function(c) return string.format('%02x', string.byte(c)) end)
-print('RESULT:' .. r.status .. ':' .. #r.events .. ':' .. #r.chunks .. ':' .. errorHex)
+print('RESULT:' .. r.status .. ':' .. #r.events .. ':' .. #r.chunks .. ':' .. errorHex .. ':'
+  .. (r.unsupported_values or 0) .. ':' .. (r.signal_subscriptions or 0) .. ':'
+  .. (r.scheduled_callbacks or 0) .. ':' .. (r.pending_tasks or 0) .. ':' .. (r.callback_errors or 0))
 '''.replace('SOURCE', lua_string(data))
             with tempfile.NamedTemporaryFile(mode='w', suffix='.luau', prefix='bench_',
                                              dir=LOGGER, delete=False, encoding='ascii') as f:
@@ -56,17 +58,22 @@ print('RESULT:' .. r.status .. ':' .. #r.events .. ':' .. #r.chunks .. ':' .. er
             return dict(result, status='driver_error')
         if portable:
             line = proc.stdout.decode('utf-8', 'replace').strip().splitlines()[-1]
-            marker, status, events, chunks, error_hex = line.split(':')
+            marker, status, events, chunks, error_hex, unsupported, subscriptions, scheduled, pending, errors = line.split(':')
             if marker != 'RESULT':
                 raise ValueError('missing result marker')
             return dict(result, status=status, events=int(events), captured_chunks=int(chunks),
-                        diagnostic=bytes.fromhex(error_hex).decode('utf-8', 'replace'))
+                        diagnostic=bytes.fromhex(error_hex).decode('utf-8', 'replace'),
+                        unsupported_values=int(unsupported), signal_subscriptions=int(subscriptions),
+                        scheduled_callbacks=int(scheduled), pending_tasks=int(pending), callback_errors=int(errors))
         output = json.loads(proc.stdout)
         if output.get('version') != 1:
             raise ValueError('unknown protocol')
         return dict(result, status=output['status'], events=len(output['events_hex']),
                     captured_chunks=len(output['chunks_hex']),
-                    diagnostic=bytes.fromhex(output['error_hex']).decode('utf-8', 'replace'))
+                    diagnostic=bytes.fromhex(output['error_hex']).decode('utf-8', 'replace'),
+                    unsupported_values=output['unsupported_values'], signal_subscriptions=output['signal_subscriptions'],
+                    scheduled_callbacks=output['scheduled_callbacks'], pending_tasks=output['pending_tasks'],
+                    callback_errors=output['callback_errors'])
     except subprocess.TimeoutExpired:
         return dict(result, status='timeout')
     except (OSError, ValueError, KeyError, IndexError, json.JSONDecodeError):

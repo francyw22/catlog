@@ -16,7 +16,15 @@ class LunePrototypeTests(unittest.TestCase):
             self.skipTest('Lune CLI not installed; real driver is unverified')
         source = '''local part = Instance.new('Part')
 assert(part:IsA('BasePart') and part:IsA('Instance'))
+assert(typeof(part.Size) == 'Vector3')
+assert(not pcall(function() part.Size = 'bad' end))
+part.Size = Vector3.new(2, 3, 4)
+assert(typeof(part.Size) == 'Vector3')
 assert(game:GetService('RunService'):IsClient())
+local fired = false
+task.delay(0.05, function() fired = true end)
+task.wait(0.1)
+assert(fired)
 shared = 17
 assert(getfenv().shared == 17 and _G.shared == 17)
 assert(loadstring('assert(shared == 17); shared = 18'))()

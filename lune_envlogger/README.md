@@ -14,11 +14,14 @@ client-player and scalar-property defaults, a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
 reflection database for class ancestry and defaults; this integration is not yet
 verified against an actual Lune runtime. Network access is not simulated: an
-`HttpGet` attempt is recorded and then fails without making a request.
+`HttpGet` attempt is recorded and then fails without making a request. A
+bounded virtual-time scheduler models a subset of `task.spawn`, `defer`,
+`delay`, `cancel`, and `wait`; it is not frame-accurate and future tasks may
+remain pending when the main script ends.
 
 It serializes **observed operations**, not original source. Unknown values are
-marked as unsupported; signal callbacks run synchronously in this approximation
-and their definitions are not included in the trace. Scheduling, inheritance,
+marked as unsupported; callbacks are approximated in separate coroutines and
+their definitions are not included in the trace. Scheduling, inheritance,
 errors, properties and many Roblox services remain incomplete. Captured chunks
 are data seen at runtime, not necessarily the original program. A logger
 instance is single-use. No obfuscator original-source recovery is claimed.
@@ -32,8 +35,10 @@ python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/lune
 
 The driver prints one JSON object: protocol `version`, status, hex-encoded
 `error_hex`, `events_hex`, and `chunks_hex`, and counts for callback errors,
-unsupported values, and signal subscriptions whose callbacks are not recorded.
-Encoding preserves binary strings.
+unsupported values, signal subscriptions, scheduled callbacks whose definitions
+are not recorded, and tasks still pending at the end. `suspended` and
+`scheduler_limit` statuses distinguish incomplete executions. Encoding preserves
+binary strings.
 Diagnostics and chunks may include untrusted input or sensitive data; do not
 publish the raw JSON to other users. The host must impose process, memory and
 output limits; the event/chunk limits are not a substitute. The benchmark adds

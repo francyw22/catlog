@@ -3,6 +3,7 @@
 -- This is a behavioural trace, not a source decompiler or an OS sandbox.
 local Logger = {}
 local SUPERCLASS = require('./classes')
+local Scheduler = require('./scheduler')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -80,7 +81,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local callbackErrors = 0
+    local scheduler
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -93,16 +94,14 @@ function Logger.new(deps, options)
             local entry = connectionState[connection]
             if entry and entry.connected then
                 if entry.once then entry.connected = false end
-                local ok = pcall(entry.callback, ...)
-                if not ok then callbackErrors += 1 end
+                scheduler.invoke(entry.callback, ...)
             end
         end
         local waiters = state.waiters
         state.waiters = {}
         for _, thread in ipairs(waiters) do
             if coroutine.status(thread) == 'suspended' then
-                local ok = coroutine.resume(thread, ...)
-                if not ok then callbackErrors += 1 end
+                scheduler.resumeWaiter(thread, ...)
             end
         end
     end
@@ -136,7 +135,7 @@ function Logger.new(deps, options)
             if key == 'Wait' then return function()
                 if not coroutine.isyieldable() then error('signal wait requires a yieldable thread', 2) end
                 table.insert(state.waiters, coroutine.running())
-                return coroutine.yield()
+                return scheduler.waitSignal()
             end end
             return nil
         end
@@ -150,6 +149,11 @@ function Logger.new(deps, options)
         for _, child in ipairs(table.clone(children[obj])) do fireAncestry(child) end
     end
     local methods, services = {}, {}
+    local restrictedMethods = {
+        GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
+        GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
+        Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
+    }
     local createService
     local serviceNames = {
         Workspace=true, Players=true, ReplicatedStorage=true, ReplicatedFirst=true,
@@ -212,7 +216,14 @@ function Logger.new(deps, options)
             __tostring = function() return properties[obj].Name end,
             __index = function(_, key)
                 local method = methods[key]
-                if method then return method end
+                if method then
+                    local allowed = restrictedMethods[key]
+                    if not allowed then return method end
+                    for _, class in ipairs(allowed) do
+                        if methods.IsA(obj, class) then return method end
+                    end
+                    return nil
+                end
                 if key == 'Parent' then return parents[obj] end
                 if key == 'Changed' or key == 'ChildAdded' or key == 'ChildRemoved' or key == 'Destroying' or key == 'AncestryChanged'
                     or (key == 'Event' and objects[obj] == 'BindableEvent') then
@@ -271,6 +282,17 @@ function Logger.new(deps, options)
                     if (expected == 'boolean' or expected == 'number' or expected == 'string')
                         and type(value) ~= expected then
                         error(key .. ' expects ' .. expected, 2)
+                    end
+                    local expectedType = current ~= nil and environment.typeof(current) or nil
+                    local strictTypes = {Vector2=true, Vector3=true, CFrame=true, Color3=true,
+                        UDim=true, UDim2=true, EnumItem=true}
+                    if strictTypes[expectedType] then
+                        if environment.typeof(value) ~= expectedType then
+                            error(key .. ' expects ' .. expectedType, 2)
+                        end
+                        if expectedType == 'EnumItem' and current.EnumType ~= value.EnumType then
+                            error(key .. ' expects an item of the same enum', 2)
+                        end
                     end
                     if current == value then return end
                     properties[obj][key] = value
@@ -548,30 +570,22 @@ function Logger.new(deps, options)
     local function recordCall(name, ...)
         emit(name .. '(' .. args(...) .. ')')
     end
-    local clock = 0
-    local fakeTask = {
-        wait = function(duration)
-            local elapsed = math.max(1/30, tonumber(duration) or 0)
-            clock += elapsed
-            recordCall('task.wait', duration)
-            return elapsed
-        end,
-        spawn = function(fn, ...)
-            local thread = coroutine.create(fn)
-            local ok, err = coroutine.resume(thread, ...)
-            if not ok then error(err, 0) end
-            return thread
-        end,
-    }
-    -- Explicit allowlist, no require/io/process/debug/getfenv/setfenv.
+    scheduler = Scheduler.new({
+        maxSteps = options.maxSchedulerSteps,
+        onWait = function(duration) recordCall('task.wait', duration) end,
+    })
+    local fakeTask = scheduler.task
+    local scriptCoroutine = table.clone(coroutine)
+    scriptCoroutine.resume = scheduler.resumeManual
+    -- Explicit allowlist: no host require, process, filesystem or setfenv.
     environment = {
         assert=assert, error=error, ipairs=ipairs, pairs=pairs, next=next,
         pcall=pcall, xpcall=xpcall, select=select, tonumber=tonumber, tostring=tostring,
         type=type, unpack=unpack, rawequal=rawequal, rawget=rawget, rawset=rawset,
         setmetatable=setmetatable, getmetatable=getmetatable,
-        math=math, string=string, table=table, coroutine=coroutine, bit32=bit32,
+        math=math, string=string, table=table, coroutine=scriptCoroutine, bit32=bit32,
         utf8=utf8, buffer=buffer, task=fakeTask,
-        os={clock=function() return clock end}, game=game, Instance=instance,
+        os={clock=scheduler.clock}, game=game, Instance=instance,
         print=function(...) recordCall('print', ...) end,
         warn=function(...) recordCall('warn', ...) end,
     }
@@ -616,14 +630,15 @@ function Logger.new(deps, options)
         local ok, closure = pcall(deps.load, source, environment)
         if not ok then return {status='compile_error', events=events, chunks=chunks,
                                error=type(closure) == 'string' and string.sub(closure, 1, 500) or ''} end
-        local ran, reason = pcall(closure)
-        -- A script or a callback may catch the stop error; it still truncated
-        -- the recording and must not be reported as a completed trace.
-        local status = limitExceeded and 'event_limit' or (ran and 'finished' or 'script_error')
+        local state, reason, callbackErrors, scheduledCallbacks, pendingTasks = scheduler.run(closure)
+        -- A script or callback may catch the stop error; the recording is
+        -- still truncated and must not be reported as completed.
+        local status = limitExceeded and 'event_limit' or state
         return {status=status, events=events, chunks=chunks,
-                error=not ran and type(reason) == 'string' and string.sub(reason, 1, 500) or '',
+                error=type(reason) == 'string' and string.sub(reason, 1, 500) or '',
                 callback_errors=callbackErrors, unsupported_values=unsupportedValues,
-                signal_subscriptions=subscriptions}
+                signal_subscriptions=subscriptions, scheduled_callbacks=scheduledCallbacks,
+                pending_tasks=pendingTasks}
     end
     return instanceLogger
 end

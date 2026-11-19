@@ -27,6 +27,6 @@ six-obfuscator recovery goal, and is not a replacement for the existing bot
 engine. The actual Lune backend remains untested.
 
 As a separate portable smoke test, the user-supplied `eunc_v5.txt` reported
-144 passes and 932 failures out of 1,076 checks (13.4%). This is the script's
+147 passes and 929 failures out of 1,076 checks (13.7%). This is the script's
 own report for this adapter, not a Roblox conformance certification. The
 original file was not added to the repository.
