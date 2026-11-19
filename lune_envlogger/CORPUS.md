@@ -24,7 +24,20 @@ was produced, nor that any source was recovered. Four samples requested network
 content, which the mock deliberately blocks; two others failed on missing or
 incompatible environment functions. This prototype **does not meet** the
 six-obfuscator recovery goal, and is not a replacement for the existing bot
-engine. The actual Lune backend remains untested.
+engine.
+
+## Lune 0.11.1 CI run
+
+The same eight pinned and SHA-256-verified samples were also run with the real
+Lune driver in disposable, non-root, read-only Docker containers with networking
+and Linux capabilities disabled, resource limits, and a 12-second timeout.
+[CI run](https://github.com/francyw22/catlog/actions/runs/44602473976).
+The result was again two finished and six script errors; the event and chunk
+counts match the table above. None captured any chunks or verified original
+source. The CI additionally checked for the exact observed event `print("ud")`
+and did not find it in any sample; this is not proof about unobserved paths.
+The separate Lune integration smoke test passed in CI. A container is defense
+in depth, not a guarantee that untrusted code is safe to run on a host.
 
 As a separate portable smoke test, the user-supplied `eunc_v5.txt` reported
 147 passes and 929 failures out of 1,076 checks (13.7%). This is the script's
