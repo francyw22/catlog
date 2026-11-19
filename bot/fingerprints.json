@@ -24,6 +24,17 @@
     }
    ]
   },
+  "aztupbrew": {
+   "display": "AztupBrew",
+   "output": "IronBrew2-derived VM; source lifting is not currently supported",
+   "patterns": [
+    {
+     "id": "aztupbrew_banner",
+     "weight": 0.99,
+     "regex": "\\bAztupBrew\\s*\\(\\s*Fork\\s+of\\s+IronBrew2\\s*\\)"
+    }
+   ]
+  },
   "ironbrew": {
    "display": "IronBrew",
    "output": "devirtualized (ironbrew1 plugin) for 1.x, behaviour trace for 2.x/3.x",

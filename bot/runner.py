@@ -121,10 +121,9 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
                              None, "", [], time.monotonic() - started)
         payload = data                        # in memory from here on
         recovered = _read_recovered(workdir)  # also in memory
-        if not payload.strip():
-            # A validly terminated analysis with no observed script statements
-            # is not a successful dump. Keep any recovered payload metadata, but
-            # never upload an empty file or a CatLog-only comment banner.
+        if not payload.strip() or re.fullmatch(rb'(?:\s*--[^\n]*(?:\n|$))+\s*', payload):
+            # Comment-only diagnostic output is not executable code or a
+            # successful dump. Retain any recovered payload metadata.
             return JobResult(False,
                              "no executable script code was observed; no dump produced",
                              None, "", recovered, time.monotonic() - started)
@@ -215,7 +214,7 @@ async def run_luraph_job(source: bytes, *, plugin: str, timeout: int = 180,
         if not data.strip():
             return JobResult(False, "the Luraph lifter produced an empty result",
                              None, "", [], time.monotonic() - started)
-        if re.search(rb'''\berror\s*\(\s*["']devirt:''', data):
+        if re.search(rb'''\berror\s*\(\s*["'](?:devirt:|Luraph runtime function, not devirtualized)''', data):
             return JobResult(False, "the lifter could only produce incomplete code for this sample",
                              None, "", [], time.monotonic() - started)
         label = "v14 experimental" if plugin == "luraph_v14" else "v15"

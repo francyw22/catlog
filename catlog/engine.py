@@ -124,11 +124,21 @@ def luraph_source(source, input_path, out_path, args):
     their version-specific passes. If its prerequisites or lift are unavailable,
     return None so CatLog can still produce its ordinary behavior trace.
     """
-    header = re.search(r"This file (?:was )?(?:protected|generated) (?:using|with) Luraph Obfuscator v\d+", source[:1000], re.I)
+    header = re.search(
+        r"This file (?:was )?(?:protected|generated) (?:using|with) Luraph Obfuscator v(\d+)(?:\.(\d+))?",
+        source[:1000], re.I)
     vm_shape = ("return setmetatable({" in source[:65536]
                 and re.search(r"\[\s*\d+\]\s*=\s*(?:bit32|buffer|string|table|math)\.", source[:65536]))
-    if not header and not vm_shape:
-        return None, "not a Luraph VM"
+    if not header:
+        return (None, "Luraph version is unknown; source lifting is not verified"
+                if vm_shape else "not a Luraph VM")
+    major, minor = int(header.group(1)), int(header.group(2) or 0)
+    if major == 14 and minor in (7, 8, 9):
+        selected_plugin = "luraph_v14"
+    elif major == 15 and minor in (0, 1):
+        selected_plugin = "luraph_v15"
+    else:
+        return None, "Luraph v%d.%d is not supported for source lifting" % (major, minor)
 
     node = os.environ.get("NODE_BIN") or shutil.which("node")
     if not node:
@@ -148,8 +158,8 @@ def luraph_source(source, input_path, out_path, args):
             out = os.path.join(work, "output.lua")
             with open(inp, "w", encoding="latin-1", newline="") as f:
                 f.write(source)
-            cmd = [node, script, inp, "-o", out, "--timeout", str(timeout),
-                   "--budget", str(budget), "--devirt-rounds", "200"]
+            cmd = [node, script, inp, "--plugin", selected_plugin, "-o", out,
+                   "--timeout", str(timeout), "--budget", str(budget), "--devirt-rounds", "200"]
             if getattr(args, "input_text", None) is not None:
                 cmd.extend(("--input-text", args.input_text))
             if getattr(args, "executor", None):
@@ -164,8 +174,14 @@ def luraph_source(source, input_path, out_path, args):
             if proc.returncode != 0 or not os.path.isfile(out):
                 detail = (proc.stderr or proc.stdout or "Luraph engine failed").strip()[-500:]
                 return None, detail
+            log = (proc.stdout or "") + "\n" + (proc.stderr or "")
+            if re.search(r"writing (?:the )?behavio[u]?r trace|devirtualization produced no output",
+                         log, re.IGNORECASE):
+                return None, "Luraph source lift failed; the engine produced a behavior trace"
             with open(out, encoding="utf-8", errors="replace") as f:
                 code = f.read()
+            if re.search(r'''\berror\s*\(\s*["'](?:devirt:|Luraph runtime function, not devirtualized)''', code):
+                return None, "Luraph source lift contains unlifted blocks"
             if not code.strip() or not _parses_luau(code):
                 return None, "Luraph engine produced empty or invalid Luau"
             with open(out_path, "w", encoding="utf-8", newline="\n") as f:
