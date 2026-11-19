@@ -63,6 +63,19 @@ local attribute
 part2.AttributeChanged:Connect(function(name) attribute = name end)
 part2:SetAttribute('x', 1)
 assert(attribute == 'x')
+local humanoid = Instance.new('Humanoid', model)
+local observed_health
+humanoid.HealthChanged:Connect(function(value) observed_health = value end)
+humanoid:TakeDamage(25)
+assert(humanoid.Health == 75 and observed_health == 75)
+local shield = Instance.new('ForceField', model)
+humanoid:TakeDamage(5)
+assert(humanoid.Health == 75)
+shield:Destroy()
+local bindable = Instance.new('BindableFunction')
+bindable.OnInvoke = function(a, b) return a + b, a * b end
+local sum, product = bindable:Invoke(6, 7)
+assert(sum == 13 and product == 42)
 local wrapped_done = false
 coroutine.wrap(function() task.wait(0.05); wrapped_done = true end)()
 local fired = false

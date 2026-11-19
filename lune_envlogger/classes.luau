@@ -7,7 +7,7 @@ return {
     BasePart = 'PVInstance', Part = 'BasePart', MeshPart = 'BasePart',
     UnionOperation = 'BasePart', TrussPart = 'BasePart', WedgePart = 'BasePart',
     SpawnLocation = 'Part', Terrain = 'BasePart', Attachment = 'Instance',
-    Camera = 'Instance', Humanoid = 'Instance', Animator = 'Instance',
+    Camera = 'Instance', Humanoid = 'Instance', Animator = 'Instance', ForceField = 'Instance',
     Players = 'Instance', Player = 'Instance', PlayerGui = 'BasePlayerGui',
     BasePlayerGui = 'Instance', PlayerScripts = 'Instance',
     ReplicatedStorage = 'Instance', ReplicatedFirst = 'Instance',

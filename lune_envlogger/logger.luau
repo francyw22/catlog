@@ -153,6 +153,7 @@ function Logger.new(deps, options)
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
+        TakeDamage={'Humanoid'}, Invoke={'BindableFunction'},
     }
     local createService
     local serviceNames = {
@@ -210,6 +211,17 @@ function Logger.new(deps, options)
             elseif class == 'BoolValue' then prop.Value = false end
         end
         if class == 'Workspace' and prop.Gravity == nil then prop.Gravity = 196.2 end
+        if class == 'Humanoid' then
+            if prop.MaxHealth == nil then prop.MaxHealth = 100 end
+            if prop.Health == nil then prop.Health = prop.MaxHealth end
+            if prop.WalkSpeed == nil then prop.WalkSpeed = 16 end
+            if prop.JumpPower == nil then prop.JumpPower = 50 end
+            if prop.JumpHeight == nil then prop.JumpHeight = 7.2 end
+            if prop.UseJumpPower == nil then prop.UseJumpPower = true end
+            if prop.MoveDirection == nil and deps.roblox.Vector3 then
+                prop.MoveDirection = deps.roblox.Vector3.new(0, 0, 0)
+            end
+        end
         local mt = getmetatable(obj)
         local definition = {
             __metatable = 'locked',
@@ -226,7 +238,8 @@ function Logger.new(deps, options)
                 end
                 if key == 'Parent' then return parents[obj] end
                 if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved' or key == 'Destroying' or key == 'AncestryChanged'
-                    or (key == 'Event' and objects[obj] == 'BindableEvent') then
+                    or (key == 'Event' and objects[obj] == 'BindableEvent')
+                    or (objects[obj] == 'Humanoid' and (key == 'HealthChanged' or key == 'Died')) then
                     if not connections[obj][key] then connections[obj][key] = signal() end
                     return connections[obj][key]
                 end
@@ -274,6 +287,10 @@ function Logger.new(deps, options)
                     if value and connections[value].ChildAdded then fireSignal(connections[value].ChildAdded, obj) end
                     fireAncestry(obj)
                 else
+                    if objects[obj] == 'BindableFunction' and key == 'OnInvoke'
+                        and value ~= nil and type(value) ~= 'function' then
+                        error('OnInvoke must be a function or nil', 2)
+                    end
                     if key == 'PrimaryPart' and methods.IsA(obj, 'Model') and value ~= nil
                         and (not objects[value] or not methods.IsA(value, 'BasePart')) then
                         error('PrimaryPart must be a BasePart or nil', 2)
@@ -298,9 +315,21 @@ function Logger.new(deps, options)
                             error(key .. ' expects an item of the same enum', 2)
                         end
                     end
+                    local requestedValue = value
+                    if objects[obj] == 'Humanoid' and key == 'Health' then
+                        value = math.clamp(value, 0, math.max(0, prop.MaxHealth))
+                    end
                     if current == value then return end
                     properties[obj][key] = value
-                    emit(id .. '[' .. quote(key) .. '] = ' .. quote(value))
+                    emit(id .. '[' .. quote(key) .. '] = ' .. quote(requestedValue))
+                    if objects[obj] == 'BindableFunction' and key == 'OnInvoke' and value ~= nil
+                        and connections[obj]['internal:OnInvoke'] then
+                        fireSignal(connections[obj]['internal:OnInvoke'])
+                    end
+                    if objects[obj] == 'Humanoid' and key == 'Health' then
+                        if connections[obj].HealthChanged then fireSignal(connections[obj].HealthChanged, value) end
+                        if value <= 0 and current > 0 and connections[obj].Died then fireSignal(connections[obj].Died) end
+                    end
                 end
                 if connections[obj].Changed then
                     local valueClass, visited = objects[obj], {}
@@ -531,6 +560,29 @@ function Logger.new(deps, options)
         for tag in pairs(tags[target]) do table.insert(result, tag) end
         table.sort(result)
         return result
+    end
+    function methods:Invoke(...)
+        assert(objects[self] == 'BindableFunction', 'Invoke is only available on BindableFunction')
+        emit(names[self] .. ':Invoke(' .. args(...) .. ')')
+        while not properties[self].OnInvoke do
+            local key = 'internal:OnInvoke'
+            if not connections[self][key] then connections[self][key] = signal() end
+            connections[self][key]:Wait()
+        end
+        return properties[self].OnInvoke(...)
+    end
+    function methods:TakeDamage(amount)
+        assert(objects[self] == 'Humanoid', 'TakeDamage is only available on Humanoid')
+        assert(type(amount) == 'number', 'damage must be a number')
+        local parent = parents[self]
+        if parent then
+            for _, child in ipairs(children[parent]) do
+                if methods.IsA(child, 'ForceField') then return end
+            end
+        end
+        -- Go through the property setter so HealthChanged, Died and clamping
+        -- follow the same path as direct assignments.
+        self.Health = self.Health - amount
     end
     function methods:Fire(...)
         assert(objects[self] == 'BindableEvent', 'Fire is only available on BindableEvent')

@@ -12,8 +12,8 @@ The model implements a subset of the instance hierarchy, userdata-shaped
 instances, parenting, cloning, selected signals, attributes, tags, services,
 client-player and scalar-property defaults, a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
-reflection database for class ancestry and defaults; this integration is not yet
-verified against an actual Lune runtime. Network access is not simulated: an
+reflection database for class ancestry and defaults; the basic integration has
+been exercised with Lune 0.11.1 in CI, not comprehensively verified. Network access is not simulated: an
 `HttpGet` attempt is recorded and then fails without making a request. A
 bounded virtual-time scheduler models a subset of `task.spawn`, `defer`,
 `delay`, `cancel`, and `wait`; it is not frame-accurate and future tasks may
@@ -54,6 +54,6 @@ python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/luau --
 `--portable` uses a Luau native-vector adapter for basic Vector3 support, but
 does **not** exercise Lune, reflection, or the Roblox datatype library. Lune
 itself could not be installed in the development sandbox because its release
-asset host was unreachable. Thus the Lune driver, its API integration, and the
-security of this design have not been verified. See `CORPUS.md` for the actual
-portable results and limitations.
+asset host was unreachable. CI separately runs Lune smoke tests and the pinned
+corpus in restricted containers. Those tests do not verify the security of this
+design or full Roblox compatibility. See `CORPUS.md` for results and limitations.
