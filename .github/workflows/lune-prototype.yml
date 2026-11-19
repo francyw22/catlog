@@ -52,9 +52,9 @@ jobs:
           from pathlib import Path
           rows = [json.loads(line) for line in (Path(os.environ['RUNNER_TEMP']) / 'corpus.jsonl').read_text().splitlines()]
           summary = 'Lune 0.11.1, disposable network-disabled containers. Original source was not verified.\n\n'
-          summary += '| Sample | Status | Events | Captured chunks |\n|---|---|---:|---:|\n'
+          summary += '| Sample | Status | Events | Captured chunks | Observed ud |\n|---|---|---:|---:|---|\n'
           for row in rows:
-              summary += f"| {row['sample']} | {row['status']} | {row.get('events', '—')} | {row.get('chunks', '—')} |\n"
+              summary += f"| {row['sample']} | {row['status']} | {row.get('events', '—')} | {row.get('chunks', '—')} | {row.get('observed_ud', '—')} |\n"
           print(json.dumps({'name': 'Lune corpus observations', 'head_sha': os.environ['HEAD_SHA'],
               'status': 'completed', 'conclusion': 'neutral',
               'output': {'title': 'Experimental Lune corpus smoke test', 'summary': summary}}))

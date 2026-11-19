@@ -70,6 +70,7 @@ def run_in_container(binary, sample, timeout):
         return {'status': data['status'], 'events': len(data['events_hex']),
                 'chunks': len(data['chunks_hex']), 'pending_tasks': data['pending_tasks'],
                 'unsupported_values': data['unsupported_values'],
+                'observed_ud': b'print("ud")' in [bytes.fromhex(event) for event in data['events_hex']],
                 'original_source_verified': False}
     except subprocess.TimeoutExpired:
         return {'status': 'timeout', 'original_source_verified': False}
