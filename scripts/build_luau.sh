@@ -11,7 +11,7 @@
 # "Exec format error". Building also lets us apply the one patch the engine
 # needs (see the patch step below).
 #
-# Needs: git, make (or ninja) and a C++ compiler.
+# Needs: git, cmake, make (or ninja) and a C++ compiler.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,7 +22,7 @@ jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 
 say() { printf '%s\n' "$*"; }
 
-for tool in git; do
+for tool in git cmake; do
     command -v "$tool" >/dev/null 2>&1 || { say "missing $tool"; exit 1; }
 done
 if ! command -v make >/dev/null 2>&1 && ! command -v ninja >/dev/null 2>&1; then
@@ -209,14 +209,9 @@ PY2
 
 # -DLUAU_BUILD_TESTS=OFF keeps the build small and fast; the Luraph lifter
 # additionally needs Luau.Ast.CLI (luau-ast) to inspect VM syntax trees.
-if command -v cmake >/dev/null 2>&1; then
-    cmake -B build -DCMAKE_BUILD_TYPE=Release \
-          -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF ${CMAKE_ARGS:-} >/dev/null
-    cmake --build build --target Luau.Repl.CLI Luau.Compile.CLI Luau.Ast.CLI -j "$jobs"
-else
-    say "cmake not found, using the Makefile"
-    make -j "$jobs" luau luau-compile luau-ast
-fi
+cmake -B build -DCMAKE_BUILD_TYPE=Release \
+      -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF ${CMAKE_ARGS:-} >/dev/null
+cmake --build build --target Luau.Repl.CLI Luau.Compile.CLI Luau.Ast.CLI -j "$jobs"
 
 mkdir -p "$dest"
 found=0

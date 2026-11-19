@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import signal
 import shutil
 import sys
 import tempfile
@@ -159,7 +160,12 @@ async def run_luraph_job(source: bytes, *, plugin: str, timeout: int = 180,
 
         env = dict(os.environ)
         env.pop("DISCORD_TOKEN", None)
-        env.setdefault("LUAU_BIN", str(HERE.parent / ".luau-local"))
+        # Pass the same resolved binaries that luraph_problem() checked. The
+        # two tools may be in different directories (catlog/bin, PATH, etc.).
+        sys.path.insert(0, str(HERE.parent / "catlog"))
+        import binpath
+        env["CATLOG_LUAU"] = binpath.tool("luau")
+        env["CATLOG_LUAU_AST"] = binpath.tool("luau-ast")
         cmd = [node, str(LURAPH_DRIVER), str(input_path), "--plugin", plugin,
                "-o", str(output_path), "--timeout", str(timeout),
                "--budget", str(timeout)]
@@ -167,12 +173,23 @@ async def run_luraph_job(source: bytes, *, plugin: str, timeout: int = 180,
             proc = await asyncio.create_subprocess_exec(
                 *cmd, cwd=str(LURAPH_PLUGIN), env=env,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                limit=1 << 20)
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
+                limit=1 << 20, start_new_session=(os.name == "posix"))
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                # Node starts Python and Luau children that inherit its pipes.
+                # Killing only Node leaves them running and communicate() stuck.
+                if os.name == "posix":
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                elif proc.returncode is None:
+                    proc.kill()
+                await proc.wait()
+                raise
         except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
-            return JobResult(False, "the Luraph lifter ran out of time", None, "", [],
+            return JobResult(False, "the Luraph lifter ran out of time; this sample could not be recovered", None, "", [],
                              time.monotonic() - started)
         except OSError as exc:
             LOG.warning("Luraph lifter could not start: %s", type(exc).__name__)
@@ -182,19 +199,24 @@ async def run_luraph_job(source: bytes, *, plugin: str, timeout: int = 180,
         log = (out + b"\n" + err).decode("utf-8", "replace")
         if proc.returncode != 0 or not output_path.is_file():
             LOG.warning("Luraph lifter failed: %s", _redact_for_log(log))
-            return JobResult(False, "the Luraph lifter could not recover this sample",
-                             None, "", [], time.monotonic() - started)
+            status = ("the Luraph lifter ran out of time; this sample could not be recovered"
+                      if re.search(r"timed out|timeout", log, re.IGNORECASE)
+                      else "the Luraph lifter could not recover this sample")
+            return JobResult(False, status, None, "", [], time.monotonic() - started)
         if re.search(r"writing (?:the )?behavio[u]?r trace|devirtualization produced no output",
                      log, re.IGNORECASE):
             return JobResult(False, "no source lift was produced; behavior traces are not substituted",
+                             None, "", [], time.monotonic() - started)
+        if output_path.stat().st_size > max_output:
+            return JobResult(False,
+                             f"output is larger than the {max_output // (1024 * 1024)} MB limit",
                              None, "", [], time.monotonic() - started)
         data = output_path.read_bytes()
         if not data.strip():
             return JobResult(False, "the Luraph lifter produced an empty result",
                              None, "", [], time.monotonic() - started)
-        if len(data) > max_output:
-            return JobResult(False,
-                             f"output is larger than the {max_output // (1024 * 1024)} MB limit",
+        if re.search(rb'''\berror\s*\(\s*["']devirt:''', data):
+            return JobResult(False, "the lifter could only produce incomplete code for this sample",
                              None, "", [], time.monotonic() - started)
         label = "v14 experimental" if plugin == "luraph_v14" else "v15"
         return JobResult(True, f"Luraph {label} source lift finished", data,

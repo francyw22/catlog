@@ -10,7 +10,7 @@ case "$arch" in
         echo "use scripts/build_luau.sh instead." >&2
         exit 1 ;;
 esac
-dir="$(cd "$(dirname "$0")/../.luau-local" && pwd)"
+dir="$(cd "$(dirname "$0")/.." && pwd)/.luau-local"
 mkdir -p "$dir"
 if [ -n "$1" ]; then
     unzip -o "$1" -d "$dir"
