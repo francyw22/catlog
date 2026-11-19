@@ -29,6 +29,7 @@ import io
 import logging
 import re
 import time
+from urllib.parse import urlsplit, urlunsplit
 
 import sys
 from pathlib import Path
@@ -145,7 +146,22 @@ def _attachment_of(ctx: commands.Context) -> discord.Attachment | None:
     return files[0] if files else None
 
 
-async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
+def _github_raw_url(url: str) -> str:
+    """Turn a GitHub file page into a raw URL; fetch() still validates every hop."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    segments = parts.path.split("/")
+    if (parts.scheme == "https" and parts.netloc.lower() == "github.com"
+            and len(segments) >= 6 and segments[3] == "blob"
+            and all(segments[i] for i in (1, 2, 4, 5))):
+        path = "/" + "/".join((segments[1], segments[2], *segments[4:]))
+        return urlunsplit(("https", "raw.githubusercontent.com", path, parts.query, ""))
+    return url
+
+
+async def _source_of(ctx: commands.Context, *, github_files: bool = False) -> tuple[bytes | None, str, str]:
     """(bytes, name, error) from an attachment, pasted code, or a link.
 
     In that order: an attachment is unambiguous, pasted code is what the person
@@ -165,11 +181,39 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
     url = find_url(_strip_code(ctx.message.content))
     if not url:
         return None, "", "nothing to work on"
+    if github_files:
+        url = _github_raw_url(url)
     result = await fetch(url, max_bytes=MAX_ATTACHMENT_BYTES)
     if not result.ok or result.data is None:
         return None, url, result.error or "that link could not be fetched"
     name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
     return result.data, name, ""
+
+
+async def _luraph_source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
+    """Accept a file, code or link in the command or the replied-to message."""
+    data, name, problem = await _source_of(ctx, github_files=True)
+    if data is not None or problem != "nothing to work on":
+        return data, name, problem
+    ref = getattr(ctx.message, "reference", None)
+    if ref is None:
+        return data, name, problem
+    replied = getattr(ref, "resolved", None)
+    if replied is None and getattr(ref, "message_id", None):
+        # Only fetch from the current channel; never use a cross-channel ID.
+        if getattr(ref, "channel_id", None) not in (None, ctx.channel.id):
+            return data, name, problem
+        try:
+            replied = await ctx.channel.fetch_message(ref.message_id)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return None, "", "the replied-to message could not be read"
+    if replied is None:
+        return data, name, problem
+    # Reuse the same parser, download limits, and URL security checks.
+    from types import SimpleNamespace
+    message = SimpleNamespace(attachments=getattr(replied, "attachments", []),
+                              content=getattr(replied, "content", ""), reference=None)
+    return await _source_of(SimpleNamespace(message=message), github_files=True)
 
 
 def _luraph_plugin(source: str) -> tuple[str | None, str | None]:
@@ -367,12 +411,11 @@ def register(b: CatLogBot) -> None:
     @b.command(name="luraph")
     async def luraph(ctx: commands.Context) -> None:
         """Run only the bundled Luraph source lifter; never substitute a behavior trace."""
-        data, file_name, problem = await _source_of(ctx)
+        data, file_name, problem = await _luraph_source_of(ctx)
         if data is None:
-            await ctx.reply(embed=ui.embed(
-                "Attach a Luraph script",
-                "Use `.luraph` with a `.lua`/`.luau` file, pasted code, a zip containing a script, "
-                "a reply to a message with one, or a direct link.", colour=ui.WARN))
+            await ctx.reply(
+                "Use `.luraph` with a `.lua`/`.luau` file, pasted code, a reply to a "
+                "message with one, or a direct link.")
             return
         source = data
         source_name = file_name

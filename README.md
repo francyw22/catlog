@@ -19,7 +19,9 @@ with a Discord bot that does the same thing from a chat upload.
 ```
 
 `.l` and `.luraph` also work as a **reply** to a message that carries the file,
-so you do not have to upload it twice.
+so you do not have to upload it twice. `.luraph` can also use a code block or
+link in the replied-to message, including a GitHub file page; links are still
+subject to the bot's fetch security rules.
 
 `.luraph` uses the bundled version-specific source lifter directly: v14.7–v14.9
 are experimental, and v15.0–v15.1 use the v15 lifter. Unlike `.l`, it does not
@@ -120,9 +122,10 @@ prebuilt binaries are intentionally not copied into CatLog.
 The dedicated `.luraph` command rejects empty, trace-only and known incomplete
 lifts rather than presenting them as recovered source. In a recent check using
 `terrorlua/obfuscator-samples`, v15.0 sample `5ae248d6527b5c01.lua` produced
-`print("hello")`; v14.8 sample `0942aaa445539073.lua` had unlifted blocks,
-v15.1 sample `2153b779fa7a87f2.lua` contained an unlifted-block error, and
-v14.9 sample `e462eaaccbac09b0.lua` timed out. These are individual results,
+`print("hello")`; v14.7 sample `01385d4abb32dd0a.lua` produced an empty result,
+v14.8 sample `0942aaa445539073.lua` had unlifted blocks, v15.1 sample
+`2153b779fa7a87f2.lua` contained an unlifted-block error, and v14.9 sample
+`e462eaaccbac09b0.lua` timed out with a 25-second budget. These are individual results,
 not guarantees for a version. `JOB_TIMEOUT` sets the engine budget; the bot's
 outer deadline allows up to 30 additional seconds.
 
