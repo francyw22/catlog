@@ -62,7 +62,9 @@ end
 local EXEC_APIS = "getgenv,getrenv,getgc,getreg,getrawmetatable,setrawmetatable,hookmetamethod,getnamecallmethod,hookfunction,replaceclosure,clonefunction,cloneref,compareinstances,checkcaller,iscclosure,islclosure,isexecutorclosure,newcclosure,getconnections,firesignal,getinstances,getnilinstances,getscripts,getloadedmodules,getrunningscripts,getsenv,getscriptclosure,getscriptbytecode,getscripthash,setreadonly,isreadonly,gethiddenproperty,sethiddenproperty,isscriptable,setscriptable,setfpscap,setclipboard,request,http_request,identifyexecutor,getexecutorname,protectgui,gethui,queue_on_teleport,crypt,Drawing,WebSocket,writefile,readfile,isfile,isfolder,makefolder,delfolder,listfiles,appendfile,getcustomasset,setthreadidentity,getthreadidentity,getcallbackvalue,setcallbackvalue,getfunctionhash,fireclickdetector,firetouchinterest,setrbxclipboard,getnilinstances,loadstring"
 K.MAX_STMTS = CFG.max_stmts or 250000
 K.MAX_BLOCK = CFG.max_block or 25000
-K.MAX_WAITS = CFG.max_waits or 50
+-- Checks often contain many independent waits; a low global cap cuts them off.
+-- Repeating loops are also bounded by the time/statement watchdogs.
+K.MAX_WAITS = CFG.max_waits or 2000
 K.MAX_DEPTH = CFG.max_depth or 24
 -- How many iterator loops (`for ... in ipairs(x) do`) may sit unfinished on the
 -- stack at once. A loop body that leaves by `break`/`return` never calls its
@@ -127,6 +129,10 @@ if NATIVE then
 	end
 end
 local START = R.clock()
+-- Script-visible time advances when the mock yields without sleeping; runtime
+-- budgets and watchdogs continue to use the real monotonic clock in R.clock.
+K.waitElapsed = 0
+K.scriptClock = function() return R.clock() + K.waitElapsed end
 
 -- sentinels used to unwind the script
 local LOOP = R.setmetatable({}, { __tostring = function() return "<catlog: loop truncated>" end })
@@ -3448,7 +3454,7 @@ local function symbolic(v, want)
 	return R.type(v) == "userdata" and want ~= "userdata"
 end
 E.os = {
-	clock = os.clock,
+	clock = K.scriptClock,
 	time = function(t)
 		if t ~= nil and (R.type(t) == "table" or symbolic(t, "table")) then return os.time() end
 		return os.time(t)
@@ -3777,7 +3783,9 @@ local function doWait(label, t)
 	-- bastidores y un script real lo nota (tick() salta, los handlers corren)
 	gap("timeline", "wait/" .. R.tostring(label))
 	onWait()
-	return (R.type(t) == "number" and t) or 0.03, R.clock()
+	local elapsed = R.type(t) == "number" and math.max(0.03, t) or 0.03
+	K.waitElapsed += math.min(elapsed, 3600)
+	return elapsed, K.scriptClock()
 end
 -- Errors are raised exactly like luaL_typeerror in a C function would
 -- (no position prefix); the obfuscator calls these with bad arguments on purpose.
@@ -3875,9 +3883,9 @@ E.spawn = function(fn) return spawnLike("spawn", fn) end
 E.delay = function(t, fn)
 	return E.task.delay(t, fn)
 end
-E.tick = function() return os.clock() + 1.7e9 end
-E.time = os.clock
-E.elapsedTime = os.clock
+E.tick = function() return K.scriptClock() + 1.7e9 end
+E.time = K.scriptClock
+E.elapsedTime = K.scriptClock
 E.getgenv = function() return GENV end
 installLegacyGlobals()
 -- getrenv(): Roblox's own globals (libraries, game, datatypes), no executor
@@ -4016,7 +4024,16 @@ for name in K.DATATYPES do
 end
 -- In Roblox, Vector3 *is* the native Luau vector type; the obfuscator checks this.
 local function vec(x, y, z)
-	return vector.create(R.tonumber(x) or 0, R.tonumber(y) or 0, R.tonumber(z) or 0)
+	-- Flush float32 denormal inputs without changing ordinary number arithmetic.
+	-- Round first, as a value just below the normal boundary may round up to it.
+	local b = buffer.create(4)
+	local function component(value)
+		buffer.writef32(b, 0, R.tonumber(value) or 0)
+		local n = buffer.readf32(b, 0)
+		if math.abs(n) < 1.1754943508222875e-38 then return 0 end
+		return n
+	end
+	return vector.create(component(x), component(y), component(z))
 end
 E.Vector3 = namespace("Vector3", {
 	new = function(x, y, z)
@@ -7293,7 +7310,9 @@ patch("Instance", {
 	elseif err == TAMPER then
 		status = "the obfuscator anti-tamper triggered in the main thread (run stopped)"
 	else
-		status = "script error: " .. R.tostring(err)
+		-- Keep the first error line; a traceback can contain temporary host paths.
+		local message = R.tostring(err)
+		status = "script error: " .. (R.match(message, "^[^\r\n]*") or "script failed")
 	end
 end
 

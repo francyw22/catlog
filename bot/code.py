@@ -46,7 +46,11 @@ def extract_code(content: str, prefix: str = ".") -> str:
         return ""
 
     blocks = [body for _tag, body in FENCE.findall(text)]
-    blocks += [body for _tag, body in FENCE_NO_NEWLINE.findall(text)]
+    for tag, body in FENCE_NO_NEWLINE.findall(text):
+        # In ```local x = ...``` the first word is code, not a language tag.
+        if tag in {"local", "return", "if", "for", "while", "function", "do", "repeat"}:
+            body = tag + " " + body
+        blocks.append(body)
     blocks = [b.strip("\n") for b in blocks if b and b.strip()]
 
     # a fenced block that was opened but never closed is caught by FENCE's \Z

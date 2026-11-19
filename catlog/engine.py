@@ -163,7 +163,11 @@ def _deobfuscate(input_path, source, out_path, args):
         # comment rather than leaking harness stdout/stderr into the dump.
         with open(out_path, "w", encoding="utf-8", newline="\n") as f:
             f.write("-- [ERROR] Stopped due to: Environment logger did not return a complete trace.\n")
-        print("[*] Stopped due to environment logger error", file=sys.stderr)
+        if err and err.startswith("timed out after"):
+            print("[*] environment logger timed out before completing the trace", file=sys.stderr)
+        else:
+            print("[*] environment logger did not return a complete trace", file=sys.stderr)
+        shutil.rmtree(workdir, ignore_errors=True)
         return out_path
     runner.finish()
     harness.save_raw(args.raw)
@@ -177,6 +181,8 @@ def _deobfuscate(input_path, source, out_path, args):
     # scripts can finish without exposing any statement or source payload; do
     # not ship the CatLog banner as if it were recovered program code.
     if trace.stmt_count(body) == 0:
+        # Preserve the runtime's reason even when it emitted no statements.
+        trace.status_line(body)
         with open(out_path, "w", encoding="utf-8", newline="\n") as f:
             f.write("")
         print("[*] no executable script code was observed; no dump produced", file=sys.stderr)
