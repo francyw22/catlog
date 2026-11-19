@@ -74,6 +74,13 @@ SOURCE_REPO=
 DOCS_URL=
 ```
 
+## Experimental Lune logger
+
+An independent prototype is available in [`lune_envlogger/`](lune_envlogger/README.md).
+It is not used by the bot, is not a security sandbox, and does not yet provide
+original-source recovery. Its portable corpus results and Lune testing limitations
+are documented alongside it.
+
 ## How it works
 
 | piece | what it does |
