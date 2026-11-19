@@ -225,7 +225,7 @@ function Logger.new(deps, options)
                     return nil
                 end
                 if key == 'Parent' then return parents[obj] end
-                if key == 'Changed' or key == 'ChildAdded' or key == 'ChildRemoved' or key == 'Destroying' or key == 'AncestryChanged'
+                if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved' or key == 'Destroying' or key == 'AncestryChanged'
                     or (key == 'Event' and objects[obj] == 'BindableEvent') then
                     if not connections[obj][key] then connections[obj][key] = signal() end
                     return connections[obj][key]
@@ -274,6 +274,10 @@ function Logger.new(deps, options)
                     if value and connections[value].ChildAdded then fireSignal(connections[value].ChildAdded, obj) end
                     fireAncestry(obj)
                 else
+                    if key == 'PrimaryPart' and methods.IsA(obj, 'Model') and value ~= nil
+                        and (not objects[value] or not methods.IsA(value, 'BasePart')) then
+                        error('PrimaryPart must be a BasePart or nil', 2)
+                    end
                     local current = properties[obj][key]
                     -- Enforce the scalar defaults we model. This is not a full
                     -- Roblox property database and unknown properties remain
@@ -385,6 +389,24 @@ function Logger.new(deps, options)
         end
         return nil
     end
+    function methods:FindFirstAncestorOfClass(class)
+        assert(type(class) == 'string', 'class name must be a string')
+        local current = parents[self]
+        while current do
+            if objects[current] == class then return current end
+            current = parents[current]
+        end
+        return nil
+    end
+    function methods:FindFirstAncestorWhichIsA(class)
+        assert(type(class) == 'string', 'class name must be a string')
+        local current = parents[self]
+        while current do
+            if methods.IsA(current, class) then return current end
+            current = parents[current]
+        end
+        return nil
+    end
     function methods:FindFirstChild(name, recursive)
         for _, child in ipairs(children[self]) do
             if properties[child].Name == name then return child end
@@ -402,6 +424,7 @@ function Logger.new(deps, options)
         if attributes[self][name] == value then return end
         attributes[self][name] = value
         emit(names[self] .. ':SetAttribute(' .. args(name, value) .. ')')
+        if connections[self].AttributeChanged then fireSignal(connections[self].AttributeChanged, name) end
         local changed = connections[self]['attribute:' .. name]
         if changed then fireSignal(changed) end
     end
@@ -478,22 +501,34 @@ function Logger.new(deps, options)
         end
         return result
     end
-    function methods:AddTag(tag)
+    local function tagTarget(self, first, second)
+        local target, tag = self, first
+        if objects[self] == 'CollectionService' then target, tag = first, second end
+        assert(objects[target], 'tag target must be an Instance')
         assert(type(tag) == 'string', 'tag must be a string')
-        if tags[self][tag] then return end
-        tags[self][tag] = true
-        emit(names[self] .. ':AddTag(' .. quote(tag) .. ')')
+        return target, tag
     end
-    function methods:RemoveTag(tag)
-        assert(type(tag) == 'string', 'tag must be a string')
-        if not tags[self][tag] then return end
-        tags[self][tag] = nil
-        emit(names[self] .. ':RemoveTag(' .. quote(tag) .. ')')
+    function methods:AddTag(first, second)
+        local target, tag = tagTarget(self, first, second)
+        if tags[target][tag] then return end
+        tags[target][tag] = true
+        emit(names[target] .. ':AddTag(' .. quote(tag) .. ')')
     end
-    function methods:HasTag(tag) return tags[self][tag] == true end
-    function methods:GetTags()
+    function methods:RemoveTag(first, second)
+        local target, tag = tagTarget(self, first, second)
+        if not tags[target][tag] then return end
+        tags[target][tag] = nil
+        emit(names[target] .. ':RemoveTag(' .. quote(tag) .. ')')
+    end
+    function methods:HasTag(first, second)
+        local target, tag = tagTarget(self, first, second)
+        return tags[target][tag] == true
+    end
+    function methods:GetTags(target)
+        target = objects[self] == 'CollectionService' and target or self
+        assert(objects[target], 'tag target must be an Instance')
         local result = {}
-        for tag in pairs(tags[self]) do table.insert(result, tag) end
+        for tag in pairs(tags[target]) do table.insert(result, tag) end
         table.sort(result)
         return result
     end
@@ -551,7 +586,7 @@ function Logger.new(deps, options)
     local instance = {}
     local abstractClasses = {Instance=true, DataModel=true, ServiceProvider=true, PVInstance=true,
         WorldRoot=true, BasePart=true, GuiBase2d=true, GuiObject=true, LayerCollector=true,
-        LuaSourceContainer=true, BaseScript=true, ValueBase=true, Workspace=true}
+        LuaSourceContainer=true, BaseScript=true, ValueBase=true, Workspace=true, Terrain=true}
     function instance.new(class, parent)
         assert(type(class) == 'string', 'class name must be a string')
         if abstractClasses[class] then error('instance class is not creatable: ' .. class, 2) end
@@ -577,6 +612,14 @@ function Logger.new(deps, options)
     local fakeTask = scheduler.task
     local scriptCoroutine = table.clone(coroutine)
     scriptCoroutine.resume = scheduler.resumeManual
+    scriptCoroutine.wrap = function(fn)
+        local thread = coroutine.create(fn)
+        return function(...)
+            local result = table.pack(scheduler.resumeManual(thread, ...))
+            if not result[1] then error(result[2], 2) end
+            return table.unpack(result, 2, result.n)
+        end
+    end
     -- Explicit allowlist: no host require, process, filesystem or setfenv.
     environment = {
         assert=assert, error=error, ipairs=ipairs, pairs=pairs, next=next,
@@ -596,7 +639,10 @@ function Logger.new(deps, options)
         if detected == 'vector' then return 'Vector3' end
         return detected
     end
-    for _, key in ipairs({'Vector3','Vector2','CFrame','Color3','UDim','UDim2','Enum','BrickColor','NumberRange'}) do
+    for _, key in ipairs({'Vector3','Vector2','CFrame','Color3','UDim','UDim2','Enum','BrickColor',
+        'NumberRange','NumberSequence','NumberSequenceKeypoint','ColorSequence','ColorSequenceKeypoint',
+        'PhysicalProperties','Ray','Rect','Axes','Faces','Font','Content','Region3','Region3int16',
+        'Vector2int16','Vector3int16','UniqueId'}) do
         if deps.roblox[key] ~= nil then environment[key] = deps.roblox[key] end
     end
     local workspace = make('Workspace', 'workspace')

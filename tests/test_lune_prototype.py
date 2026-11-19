@@ -48,10 +48,27 @@ assert(not pcall(function() part.Size = 'bad' end))
 part.Size = Vector3.new(2, 3, 4)
 assert(typeof(part.Size) == 'Vector3')
 assert(game:GetService('RunService'):IsClient())
+assert(typeof(Rect.new(0, 0, 2, 3)) == 'Rect')
+assert(typeof(NumberSequence.new(0.5)) == 'NumberSequence')
+local model = Instance.new('Model')
+local folder = Instance.new('Folder', model)
+assert(not pcall(function() model.PrimaryPart = folder end))
+local part2 = Instance.new('Part', folder)
+model.PrimaryPart = part2
+assert(part2:FindFirstAncestorWhichIsA('PVInstance') == model)
+local collection = game:GetService('CollectionService')
+collection:AddTag(part2, 'test')
+assert(part2:HasTag('test') and collection:HasTag(part2, 'test'))
+local attribute
+part2.AttributeChanged:Connect(function(name) attribute = name end)
+part2:SetAttribute('x', 1)
+assert(attribute == 'x')
+local wrapped_done = false
+coroutine.wrap(function() task.wait(0.05); wrapped_done = true end)()
 local fired = false
 task.delay(0.05, function() fired = true end)
 task.wait(0.1)
-assert(fired)
+assert(fired and wrapped_done)
 shared = 17
 assert(getfenv().shared == 17 and _G.shared == 17)
 assert(loadstring('assert(shared == 17); shared = 18'))()

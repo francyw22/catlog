@@ -40,6 +40,6 @@ The separate Lune integration smoke test passed in CI. A container is defense
 in depth, not a guarantee that untrusted code is safe to run on a host.
 
 As a separate portable smoke test, the user-supplied `eunc_v5.txt` reported
-147 passes and 929 failures out of 1,076 checks (13.7%). This is the script's
+156 passes and 920 failures out of 1,076 checks (14.5%). This is the script's
 own report for this adapter, not a Roblox conformance certification. The
 original file was not added to the repository.
