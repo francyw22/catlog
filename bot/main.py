@@ -3,7 +3,6 @@
 Commands
 --------
 ``.l``      run CatLog on an attached script **or** on a link in the message
-``.luraph``  run the bundled Luraph source lifter (v14.7–14.9 / v15.0–15.1)
 ``.get``    fetch a script from a link and send it back, untouched
 ``.detect``  (with an attachment) name the obfuscator, nothing is executed
 ``.links``   every official link
@@ -12,7 +11,7 @@ Commands
 
 Security rules enforced here
 ----------------------------
-* Child processes are limited to the known CatLog/Luraph engines and started
+* Child processes are limited to the CatLog engine and started
   with argument lists in ``runner.py``. No shell or user-built command is used.
 * Nothing in this package reads or returns the bot token, the environment, the
   working tree, or this file. There is no eval/exec/shell/cat/ls command, on
@@ -46,8 +45,7 @@ from .code import extract_code, has_code  # noqa: E402
 from .fetch import fetch, find_url  # noqa: E402
 from .config import Config
 from .detector import best as detect_obfuscator
-from .runner import (JobResult, engine_available, engine_problem, luraph_problem,
-                     run_job, run_luraph_job)
+from .runner import JobResult, engine_available, engine_problem, run_job
 
 LOG = logging.getLogger("catlog.bot")
 
@@ -170,21 +168,6 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
         return None, url, result.error or "that link could not be fetched"
     name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
     return result.data, name, ""
-
-
-def _luraph_plugin(source: str) -> tuple[str | None, str | None]:
-    """Return the supported bundled lifter and displayed version, if identified."""
-    match = re.search(
-        r"Luraph Obfuscator v(\d+)(?:\.(\d+))?", source[:1000], re.IGNORECASE)
-    if not match:
-        return None, None
-    major = int(match.group(1))
-    minor = int(match.group(2) or 0)
-    if major == 14 and minor in {7, 8, 9}:
-        return "luraph_v14", f"v14.{minor} (experimental)"
-    if major == 15 and minor in {0, 1}:
-        return "luraph_v15", f"v15.{minor}"
-    return None, f"v{major}.{minor}"
 
 
 def _strip_code(content: str) -> str:
@@ -360,91 +343,6 @@ def register(b: CatLogBot) -> None:
                         await thinking.edit(embed=embed)
                 else:
                     await thinking.edit(embed=embed)
-        finally:
-            b.busy.discard(ctx.author.id)
-            b.cooldown[ctx.author.id] = time.monotonic()
-
-    @b.command(name="luraph")
-    async def luraph(ctx: commands.Context) -> None:
-        """Run only the bundled Luraph source lifter; never substitute a behavior trace."""
-        data, file_name, problem = await _source_of(ctx)
-        if data is None:
-            await ctx.reply(embed=ui.embed(
-                "Attach a Luraph script",
-                "Use `.luraph` with a `.lua`/`.luau` file, pasted code, a zip containing a script, "
-                "a reply to a message with one, or a direct link.", colour=ui.WARN))
-            return
-        source = data
-        source_name = file_name
-        if is_zip(data):
-            archive = read_zip(data)
-            main_entry = archive.pick_main()
-            if main_entry is None:
-                await ctx.reply(embed=ui.embed(
-                    "That zip has no script in it",
-                    "I look for `.lua`, `.luau` and `.txt` inside; no files are extracted to disk.",
-                    colour=ui.WARN))
-                return
-            source = main_entry.text.encode("utf-8")
-            source_name = main_entry.name
-
-        plugin, version = _luraph_plugin(source.decode("latin-1"))
-        if plugin is None:
-            if version is None:
-                detail = "I could not identify a Luraph version banner in the file."
-            else:
-                detail = f"`{version}` is not in the bundled source-lifter range."
-            await ctx.reply(embed=ui.embed(
-                "Unsupported Luraph version",
-                detail + " Supported routes are v14.7–v14.9 (experimental) and v15.0–v15.1. "
-                "Use `.l` if you want a behavior trace instead.", colour=ui.WARN))
-            return
-        refusal = b.check_user(ctx.author.id)
-        if refusal:
-            await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
-            return
-        problem = luraph_problem()
-        if problem:
-            await ctx.reply(embed=ui.embed(
-                "Luraph lifter unavailable", f"The bot is missing a local prerequisite: {problem}.",
-                colour=ui.BAD))
-            return
-
-        b.busy.add(ctx.author.id)
-        try:
-            async with b.sem:
-                thinking = await ctx.reply(embed=ui.embed(
-                    "Deobfuscating Luraph…", f"`{source_name}` · {version} · "
-                    f"source lift only; time limit: {b.cfg.job_timeout + 30} seconds. "
-                    "Some samples cannot be recovered."))
-                result = await run_luraph_job(
-                    source, plugin=plugin, timeout=b.cfg.job_timeout,
-                    max_output=b.cfg.max_output_bytes,
-                    name=source_name if "." in source_name else "input.lua")
-                if not result.ok or not result.output:
-                    await thinking.edit(embed=ui.embed(
-                        "No source lift", result.status or
-                        "The Luraph source lifter could not recover this sample. "
-                        "No behavior trace is being presented as deobfuscated source.",
-                        colour=ui.WARN,
-                        fields=[("Version", version, True),
-                                ("Time", ui.human_seconds(result.seconds), True)]))
-                    return
-                output_name = "luraph_deobfuscated.lua"
-                files = _result_files(result.output, output_name)
-                note = (f"The source lift finished for {version}. Output is split into "
-                        f"{len(files)} parts." if len(files) > 1 else
-                        f"Source lift finished for {version}.")
-                await ctx.reply(
-                    content=_preview_text(result.output) + "\n\n" + note,
-                    files=files,
-                    view=views.ResultView(owner_id=ctx.author.id,
-                                          result_bytes=result.output,
-                                          output_name=output_name,
-                                          status=result.status,
-                                          seconds=result.seconds,
-                                          links=b.links))
-                await thinking.delete()
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()

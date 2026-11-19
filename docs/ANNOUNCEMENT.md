@@ -37,7 +37,7 @@ COMMANDS (prefix is .)
 .ticket   open a private support ticket
 
 WHAT IT RECOGNISES
-Luraph, IronBrew, Prometheus / WeAreDevs, Hercules, Boronide, PSU, Synapse Xen,
+IronBrew, Prometheus / WeAreDevs, Hercules, Boronide, PSU, Synapse Xen,
 MoonSec, MoonVeil, 77fuscator, luaobfuscator.com, wYnFuscate, PS99 / Sirius,
 Ibscura, plus generic string-array obfuscation and raw LuaJIT bytecode.
 
@@ -123,7 +123,7 @@ COMANDOS (el prefijo es .)
 .ticket   abre un ticket privado de soporte
 
 QUÉ RECONOCE
-Luraph, IronBrew, Prometheus / WeAreDevs, Hercules, Boronide, PSU, Synapse Xen,
+IronBrew, Prometheus / WeAreDevs, Hercules, Boronide, PSU, Synapse Xen,
 MoonSec, MoonVeil, 77fuscator, luaobfuscator.com, wYnFuscate, PS99 / Sirius,
 Ibscura, además de ofuscación genérica por array de strings y bytecode LuaJIT
 crudo.

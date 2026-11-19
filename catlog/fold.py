@@ -7,7 +7,7 @@ The runtime prefixes every rendered statement with a marker line
     --@<n> <pid>:<inv>,<pid>:<inv>,...
 
 <n> is the number of output lines the statement takes (nested markers
-included). The chain lists the script functions (Luraph protos) that were on
+included). The chain lists the script functions (the obfuscator protos) that were on
 the Lua stack when the statement was recorded, outermost first, each with the
 number of its invocation. So consecutive statements that share an entry
 beyond the enclosing function's own frame were produced by one call of a

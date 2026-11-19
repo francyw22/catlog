@@ -2,12 +2,9 @@
 --[[
 	catlog.luau - CatLog: dynamic deobfuscation runtime (fake Roblox/executor environment).
 
-	The Luraph VM cannot be read statically in any useful way (its bytecode is
-	encrypted and its interpreter is split into hundreds of flattened state
-	machine fragments), but everything the protected script *does* has to go
-	through the environment it runs in. This runtime executes the script against
-	a fake Roblox environment made of logging proxies and reconstructs readable
-	Luau from the observed operations.
+	This runtime executes the script against a fake Roblox environment made of
+	logging proxies and reconstructs readable Luau from observed operations.
+	It records behavior rather than recovering the original source.
 
 	harness.build_harness prepends locals before this file, e.g.:
 		__SOURCE  : string  - the protected script
@@ -154,9 +151,9 @@ local STACK = { ROOT }
 local stmtCount = 0
 
 -- proto attribution (for folding repeated helpers, see fold.py): every
--- statement records which script functions (Luraph protos) were on the Lua
+-- statement records which script functions (the obfuscator protos) were on the Lua
 -- stack when it was emitted, outermost first, as "pid:invocation,...".
--- pf: closure -> proto (filled where Luraph makes closures), pid: proto -> id,
+-- pf: closure -> proto (filled where the obfuscator makes closures), pid: proto -> id,
 -- plast: id -> number of its latest entry (tells invocations apart)
 local CHAIN = { pf = nil, pid = nil, plast = nil }
 function CHAIN.get()
@@ -176,7 +173,7 @@ function CHAIN.get()
 		lvl += 1
 	end
 	-- the function the first proto (the VM root) called last: the script's
-	-- main function when Luraph's bootstrap and the script share one VM
+	-- main function when the obfuscator's bootstrap and the script share one VM
 	-- (not a bootstrap probe helper: after it ran, the root itself emits more)
 	CHAIN.seen = CHAIN.seen or {}
 	if inner and parts[1] == "1:" .. R.tostring(plast[1]) then
@@ -1062,7 +1059,7 @@ local popTo -- forward
 local lastThread = nil
 
 -- Callbacks (task.spawn, event handlers, ...) run in a thread of their own, as
--- they do in Roblox; Luraph checks this by closing a thread it captured with
+-- they do in Roblox; the obfuscator checks this by closing a thread it captured with
 -- coroutine.running() inside a spawned function.
 local function runInBlock(block, fn, ...)
 	block.isRoot = true
@@ -1084,7 +1081,7 @@ local function runInBlock(block, fn, ...)
 			R.insert(block.lines, { text = "-- [catlog] trace budget ran out here: " .. R.tostring(ABORT_REASON) })
 			R.error(ABORT, 0)
 		elseif err == TAMPER then
-			R.insert(block.lines, { text = "-- [catlog] Luraph integrity-check thread (anti-tamper) suppressed here" })
+			R.insert(block.lines, { text = "-- [catlog] the obfuscator integrity-check thread (anti-tamper) suppressed here" })
 		elseif err ~= LOOP then
 			R.insert(block.lines, { text = "-- [catlog] error: " .. R.gsub(R.tostring(err), "\n", " ") })
 		end
@@ -1095,7 +1092,7 @@ end
 -- Runs `fn` with fresh parameter proxies and returns a token standing for
 -- `function(params) <recorded body> end`.
 local DEFERRED = {}
--- event handlers: recorded after the main script, never while it runs (Luraph
+-- event handlers: recorded after the main script, never while it runs (the obfuscator
 -- connects tamper responses to signals that must not fire, e.g.
 -- game.DescendantRemoving; running those early looks like tampering)
 local HANDLERS = {}
@@ -1650,7 +1647,7 @@ JSON.encode = function(v)
 end
 
 -- Instance attributes: SetAttribute/GetAttribute/GetAttributes/... are a real
--- key-value store. Scripts and Luraph's own checks write an attribute and read
+-- key-value store. Scripts and the obfuscator's own checks write an attribute and read
 -- it back, so a placeholder answer is a detection.
 local ATTRS = {}
 local DEBIDS = { n = 0 }
@@ -2506,7 +2503,7 @@ end
 end
 
 -- values that are certainly not numbers/strings in Roblox: arithmetic on
--- them raises the same error the engine would (Luraph relies on that)
+-- them raises the same error the engine would (the obfuscator relies on that)
 K.OPAQUE = { EnumItem = 1, Enum = 1, Enums = 1, RBXScriptSignal = 1, RBXScriptConnection = 1 }
 local function opaqueType(v)
 	if not isP(v) then return nil end
@@ -2551,7 +2548,7 @@ local function binop(op, tname)
 end
 
 -- Methods (inst:FindFirstChild, signal:Connect, ...) are real functions in
--- Roblox; Luraph inspects some with debug.info, so hand out native-looking
+-- Roblox; the obfuscator inspects some with debug.info, so hand out native-looking
 -- functions that route to the call logger.
 K.METHOD_PREFIX = { "Get", "Find", "Wait", "Is", "Clone", "Destroy", "Connect", "Once", "Fire", "Invoke",
 	"Set", "Clear", "Remove", "Add", "Load", "Play", "Stop", "Pause", "Resume", "Adjust", "Move", "Pivot",
@@ -2579,7 +2576,7 @@ function isMethodName(k)
 	return false
 end
 -- In Roblox a method is one C function shared by every object of a type
--- (workspace.FindFirstChild == game.FindFirstChild); Luraph compares them.
+-- (workspace.FindFirstChild == game.FindFirstChild); the obfuscator compares them.
 local SHARED_METHODS = {}
 K.SIGNAL_T = { RBXScriptSignal = true, RBXScriptConnection = true }
 function methodFn(p, k)
@@ -3290,7 +3287,7 @@ do
 	end
 end
 E.coroutine = coroutine
--- Unicode NFC/NFD (tables generated by gen_unicode.py). Luraph feeds random
+-- Unicode NFC/NFD (tables generated by gen_unicode.py). The obfuscator feeds random
 -- Hangul/Latin strings to utf8.nfcnormalize/nfdnormalize and checks results.
 local UNorm = (function()
 	local U = __UNICODE or { decomp = "", ccc = "", comp = "" }
@@ -3404,11 +3401,11 @@ local UNorm = (function()
 end)()
 
 -- Roblox's utf8 library has three functions the standalone runtime lacks;
--- Luraph fingerprints the key set of this table
+-- the obfuscator fingerprints the key set of this table
 E.utf8 = (function()
 	-- Roblox's utf8 table carries nine members. An anti-tamper walks it with
 	-- next() and compares the sequence against the one a real client produces
-	-- (Luraph's "library-key:<name>" check). A hash table's iteration order
+	-- (the obfuscator's "library-key:<name>" check). A hash table's iteration order
 	-- depends on the insertion sequence, so the members are inserted in the
 	-- sequence that reproduces it; every value is the real function.
 	local graphemes = function(s, i, j)
@@ -3471,7 +3468,7 @@ E.debug = debug
 E.buffer = (function()
 	local b = {}
 	-- exactly Roblox's buffer library (a newer local Luau has extra functions,
-	-- and Luraph fingerprints library contents)
+	-- and the obfuscator fingerprints library contents)
 	local ROBLOX_BUFFER = {}
 	for n in string.gmatch("copy,create,fill,fromstring,len,readbits,readf32,readf64,readi16,readi32,readi8,"
 		.. "readstring,readu16,readu32,readu8,tostring,writebits,writef32,writef64,writei16,writei32,writei8,"
@@ -3479,7 +3476,7 @@ E.buffer = (function()
 	for k, f in R.pairs(buffer) do
 		if ROBLOX_BUFFER[k] then b[k] = f end
 	end
-	-- Luraph's tamper response scribbles single bytes (value & 255) over its
+	-- the obfuscator's tamper response scribbles single bytes (value & 255) over its
 	-- bytecode buffer at random offsets and then spins forever. The legitimate
 	-- decoder writes full 32-bit words sequentially, so small scattered writes
 	-- are logged together with the bytes they overwrite. Once the pattern is
@@ -3533,7 +3530,7 @@ for _, k in { "assert", "error", "next", "rawget", "rawset", "rawequal", "rawlen
 	E[k] = REAL_G[k]
 end
 
--- Wrappers forward `...` untouched: Luraph calls them with missing or bad
+-- Wrappers forward `...` untouched: the obfuscator calls them with missing or bad
 -- arguments and compares the resulting errors with the real functions'.
 E.type = function(...)
 	local v = ...
@@ -3599,7 +3596,7 @@ E.ipairs = function(...)
 	if isP(t) then return iterProxy(t, "ipairs"), t, 0 end
 	return R.ipairs(...)
 end
--- The real pcall/xpcall: Luraph looks at the call stack from inside a
+-- The real pcall/xpcall: the obfuscator looks at the call stack from inside a
 -- protected call (debug.info(3, "f") must be the xpcall it holds), so these
 -- cannot be wrapped. Our stop signals may therefore be swallowed by a script
 -- pcall; they are re-raised on the next opportunity instead (see STICKY).
@@ -3608,7 +3605,7 @@ E.ypcall = R.pcall -- Roblox's deprecated alias (same function)
 E.xpcall = R.xpcall
 -- the real getfenv: the script runs in a thread whose globals are ENV (see the
 -- runner below), so getfenv(0)/getfenv() already return ENV. A Lua wrapper here
--- would add a stack frame on every VM call, which Luraph notices through the
+-- would add a stack frame on every VM call, which the obfuscator notices through the
 -- position in its stack-overflow probe's error message.
 -- getfenv(n>0): el entorno de un nivel superior es el del JUEGO, no el del
 -- script. Un anti-tamper recorre getfenv(0..20) buscando `getgenv`: si el mock
@@ -3631,7 +3628,7 @@ E.setfenv = function(x, env)
 	if R.type(x) == "number" then
 		return R.setfenv(x == 0 and 0 or x + 1, env)
 	end
-	-- a C function's environment cannot be changed; Luraph tests exactly this
+	-- a C function's environment cannot be changed; the obfuscator tests exactly this
 	if CFUNCS[x] or isP(x) or (R.type(x) == "function" and debug.info(x, "s") == HARNESS_SRC0) then
 		R.error("'setfenv' cannot change environment of given object", 0)
 	end
@@ -3783,7 +3780,7 @@ local function doWait(label, t)
 	return (R.type(t) == "number" and t) or 0.03, R.clock()
 end
 -- Errors are raised exactly like luaL_typeerror in a C function would
--- (no position prefix); Luraph calls these with bad arguments on purpose.
+-- (no position prefix); the obfuscator calls these with bad arguments on purpose.
 local function typeName(n, ...)
 	if R.select("#", ...) < n then return "no value" end
 	return R.typeof((R.select(n, ...)))
@@ -3921,7 +3918,7 @@ E.Game = E.game
 E.workspace = globalP("workspace")
 INFO[E.workspace].className = "Workspace"
 E.Workspace = E.workspace
--- identity properties Luraph checks (game.Parent == nil, type(game.Name), ...)
+-- identity properties the obfuscator checks (game.Parent == nil, type(game.Name), ...)
 INFO[E.game].nilParent = true
 INFO[E.game].props.Name = CFG.place_name or "Game"
 INFO[E.game].props.ClassName = "DataModel"
@@ -4017,7 +4014,7 @@ for name in K.DATATYPES do
 		E[name] = namespace(name, fields)
 	end
 end
--- In Roblox, Vector3 *is* the native Luau vector type; Luraph checks this.
+-- In Roblox, Vector3 *is* the native Luau vector type; the obfuscator checks this.
 local function vec(x, y, z)
 	return vector.create(R.tonumber(x) or 0, R.tonumber(y) or 0, R.tonumber(z) or 0)
 end
@@ -4387,7 +4384,7 @@ enumRoot = E.Enum
 
 ---------------------------------------------------------------------------
 -- executor API + anti-tamper camouflage
--- Luraph probes the environment (identifyexecutor, iscclosure(print), ...)
+-- the obfuscator probes the environment (identifyexecutor, iscclosure(print), ...)
 -- and silently spins forever when something looks off, so every function we
 -- hand out must look like a native C function.
 ---------------------------------------------------------------------------
@@ -4434,7 +4431,7 @@ end
 E.newlclosure = function(f) return f end
 E.clonefunction = function(f) return f end
 E.checkcaller = function() return true end
--- hook checks (a truthy stand-in would make scripts run their LPH_CRASH spin)
+-- hook checks (a truthy stand-in would make scripts run their anti-tamper loop)
 -- but true for a function the script hooked itself (Script42 hooks print, checks)
 do
 	local hooked = R.setmetatable({}, { __mode = "k" })
@@ -5092,7 +5089,7 @@ E.__PK = {}     -- proto -> its first closure (maker hook; see CHAIN callPath)
 if E.__PA then
 	-- Copy of each proto's number arrays (instructions, operands) when its
 	-- first closure is made (`__PA[proto]={}` in the maker runs this
-	-- __newindex). The script's own LPH_CRASH() scrambles the arrays of the
+	-- __newindex). The script's own anti-tamper routine scrambles the arrays of the
 	-- proto it runs in; the dump puts the copy back (CHAIN.unscramble).
 	local orig = R.setmetatable({}, { __mode = "k" })
 	CHAIN.paOrig = orig
@@ -5218,7 +5215,7 @@ if E.__PA then
 		-- it was before it ran, which the lifter emulates; otherwise each
 		-- restored proto gets its own copy with the data as it was, and the live
 		-- protos keep the decrypted data they rely on (fetched.lua: a
-		-- 20-instruction function scrambled, LPH_JIT code decoded at run time).
+		-- 20-instruction function scrambled, dynamically generated code decoded at run time).
 		local users = {}
 		for proto, hs in R.next, holders do
 			for key, arr in R.next, hs do
@@ -5356,7 +5353,7 @@ do
 		-- devirtualizer asks for the slots it needs (CFG.force_req, paths like
 		-- "12,U,57" = captured value U of the proto with capture number 12,
 		-- index 57; longer paths walk into child protos). Indexing them runs
-		-- Luraph's own decoder; this happens after the trace is rendered.
+		-- the obfuscator's own decoder; this happens after the trace is rendered.
 		local forced = {}
 		local fstats = { calls = 0, got = 0, t0 = R.clock() }
 		CHAIN.forceStats = fstats
@@ -5366,7 +5363,7 @@ do
 				byseq[cap.__seq] = R.setmetatable({ self = proto }, { __index = cap })
 			end
 		end
-		-- Decoding on request runs Luraph's own code, which decrypts shared VM
+		-- Decoding on request runs the obfuscator's own code, which decrypts shared VM
 		-- state in place as a side effect (string offsets, bytes). Snapshot
 		-- everything reachable from the protos now and restore it before the
 		-- dump: only the requested constants may stay (re-inserted below),
@@ -5452,7 +5449,7 @@ do
 		-- through such a step reports its value in fstats.over.
 		-- decoding a child proto decrypts its data in place: a second decode
 		-- of the same slot would read garbage, so results are shared per prefix
-		-- Decoding runs Luraph's decoder, a pure-VM loop: a long constant (a
+		-- Decoding runs the obfuscator's decoder, a pure-VM loop: a long constant (a
 		-- 200 KB loadstring source) takes more steps than the spin watchdog
 		-- allows code without environment access. While decoding, the watchdog
 		-- applies a time limit instead (CHAIN.decodeUntil), and an abort
@@ -5497,7 +5494,7 @@ do
 					derived = true
 					x = derivedCache[prefix] or nil
 				elseif ovs[si] ~= nil then
-					-- Luraph's decoder caches into the array: restore the slot afterwards
+					-- the obfuscator's decoder caches into the array: restore the slot afterwards
 					fstats.calls += 1
 					derived = true
 					local k0 = R.rawget(v, 0)
@@ -5538,7 +5535,7 @@ do
 		-- "!<proto path, ~ for ,>!<args, / separated>": call a closure of that
 		-- proto (it has no upvalues) with constant arguments; "F" is a fresh
 		-- table standing for the caller's register frame. -> the entries the
-		-- call wrote into it (LPH_ENCSTR-style decryptors store the string in
+		-- call wrote into it (string decryptors store the string in
 		-- a caller register). Nil when it fails or returns values.
 		local function callPath(path, derivedCache, forced)
 			local pp, as = string.match(path, "^!([^!]*)!(.*)$")
@@ -5848,7 +5845,7 @@ function traceWrap(label, v)
 end
 
 -- Like a Roblox script environment, what getfenv() hands out is a nearly
--- empty table whose metatable falls through to the globals; Luraph walks it.
+-- empty table whose metatable falls through to the globals; the obfuscator walks it.
 if __EXEC then
 	local function installExecutor()
 		local function instantiate(className)
@@ -7294,7 +7291,7 @@ patch("Instance", {
 	elseif err == ABORT then
 		status = "aborted: " .. R.tostring(ABORT_REASON)
 	elseif err == TAMPER then
-		status = "Luraph anti-tamper triggered in the main thread (run stopped)"
+		status = "the obfuscator anti-tamper triggered in the main thread (run stopped)"
 	else
 		status = "script error: " .. R.tostring(err)
 	end

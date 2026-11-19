@@ -8,8 +8,6 @@ with a Discord bot that does the same thing from a chat upload.
 .l          dump a script: attach it, paste it in a ``` code block ``` (or
             `inline`), reply `.l` to a message that has one, or paste a link —
             a whole loadstring(game:HttpGet("https://…"))() line works
-.luraph     run the dedicated Luraph source lifter on an attachment, pasted
-            script, zip, reply, or link; only v14.7–v14.9 and v15.0–v15.1
 .get        fetch the script behind a link and send it back untouched
 .detect     name the obfuscator, nothing is executed
 .help       what the bot does (two-page panel)
@@ -18,17 +16,9 @@ with a Discord bot that does the same thing from a chat upload.
 .ticket     open the ticket modal directly
 ```
 
-`.l` and `.luraph` also work as a **reply** to a message that carries the file,
-so you do not have to upload it twice.
+`.l` also works as a **reply** to a message that carries a file.
 
-`.luraph` uses the bundled version-specific source lifter directly: v14.7–v14.9
-are experimental, and v15.0–v15.1 use the v15 lifter. Unlike `.l`, it does not
-fall back to a behavior trace or label one as deobfuscated source; when a source
-lift fails, it reports that instead. It requires Node.js 18+ and the locally
-built `luau`, `luau-ast` tools. Other Luraph versions are not claimed as lifted.
-
-Every `.l` result carries **exactly one comment**, and it is this one. `.luraph`
-returns the lifter's source output directly:
+Every `.l` result carries **exactly one comment**, and it is this one:
 
 ```lua
 -- Logged with Catmio | https://discord.gg/2aDSEyhcq
@@ -53,14 +43,12 @@ and a universal macOS build, so on ARM there is nothing to download.
 
 | your machine | do this |
 |---|---|
-| x86-64 Linux, trace-only | `scripts/fetch_luau.sh` (downloads the release, ~6 MB) |
-| any architecture, including x86-64 with Luraph lifting | `scripts/build_luau.sh` (git + cmake + C++ compiler, ~3 min) |
+| x86-64 Linux | `scripts/fetch_luau.sh` (downloads the release, ~6 MB) |
+| any architecture | `scripts/build_luau.sh` (git + cmake + C++ compiler, ~3 min) |
 | anywhere, no network rules | `scripts/build_luau.sh` always works if the toolchain is there |
 
-The standard release download does not include `luau-ast`. Luraph static lifting
-requires it, so use `scripts/build_luau.sh` to build/install `luau`,
-`luau-compile` and `luau-ast` together. Node.js 18+ is required only for the
-Luraph engine.
+The standard release download may not include `luau-ast`; build the tools
+with `scripts/build_luau.sh` if an AST-based tool needs it.
 
 Both install into `.luau-local/` (gitignored). `LUAU_BIN=/some/dir` overrides
 the lookup. The bot checks **architecture**, not just presence: if `luau` was
@@ -94,53 +82,9 @@ DOCS_URL=
 | `catlog/harness.py` | builds the harness, runs it, collects the trace |
 | `catlog/engine.py` | turns the trace into readable Luau and keeps the recovered payloads |
 | `catlog/redact.py` | strips every comment, keeps the banner, and refuses to deliver code that no longer compiles |
-| `catlog/luraph/` | MIT-licensed Luraph VM lifter, version-specific mappers and runtime; no upstream sample corpus or test files are vendored |
 | `bot/archive.py` | reads a `.zip` in memory (no extraction to disk) and hands its files back |
 | `bot/chunker.py` | splits an oversized result at a point that cannot be inside a string |
 | `bot/` | Discord front end: prefix commands only, no slash commands, no voice |
-
-## Luraph coverage
-
-Luraph inputs are routed to a vendored MIT-licensed VM lifter (license and
-attribution are in `catlog/luraph/LICENSE`). The vendor source is
-[`unknown0x75/Luraph_v15_1_Deob`](https://github.com/unknown0x75/Luraph_v15_1_Deob),
-commit `1a758ba299cfe6172e23a27a2077c9e3068de8d3`, distributed under MIT; CatLog's
-adapter and version routing are local changes. The integration includes only
-the engine/runtime files needed to run it; upstream samples, test suites and
-prebuilt binaries are intentionally not copied into CatLog.
-
-| version | current status |
-|---|---|
-| v15.0 | Routed to the v15 VM lifter; output quality depends on the sample/layout. |
-| v15.1 | Routed through the v15 lifter. I ran four upstream reference samples and got byte-identical outputs; this is useful validation, not proof of universal coverage. |
-| v14.7 | Dedicated mapper/lifter, experimental and sample-dependent. |
-| v14.8–v14.9 | Dedicated mapper/lifter, experimental; some builds produce only a behavior trace or partial lift. |
-| Other banner versions (including v1–v14.6, v15.2+, and future releases) | Version is recognized and routed to behavior tracing only; no bytecode lift is claimed. |
-
-The dedicated `.luraph` command rejects empty, trace-only and known incomplete
-lifts rather than presenting them as recovered source. In a recent check using
-`terrorlua/obfuscator-samples`, v15.0 sample `5ae248d6527b5c01.lua` produced
-`print("hello")`; v14.8 sample `0942aaa445539073.lua` had unlifted blocks,
-v15.1 sample `2153b779fa7a87f2.lua` contained an unlifted-block error, and
-v14.9 sample `e462eaaccbac09b0.lua` timed out. These are individual results,
-not guarantees for a version. `JOB_TIMEOUT` sets the engine budget; the bot's
-outer deadline allows up to 30 additional seconds.
-
-I sampled the smallest non-empty file from each of the 49 version folders in
-[`terrorlua/obfuscator-samples`](https://github.com/terrorlua/obfuscator-samples/tree/main/Luraph)
-without copying the corpus into CatLog: 45 runs exited successfully and 42
-wrote non-empty output. This is only a routing/trace smoke check, not a source-
-recovery score. The selected v14.6.0, v14.8 and v14.9 files timed out at 120 s;
-a short v14.3 file failed. Those cases remain known gaps.
-
-Version routing uses the Luraph banner where present; if the banner is stripped,
-CatLog cannot reliably distinguish every historical VM generation. A behavior
-trace records executed operations; it is **not** recovered source and may miss
-paths that did not execute. Recovery of names, comments, encrypted functions,
-hidden branches, and server-keyed payloads is not guaranteed. Large
-inputs may need a longer runtime budget. Node.js 18+ and the `luau-ast` binary
-are required for static Luraph lifting; without them CatLog falls back to its
-normal trace path.
 
 ## Security boundaries
 
@@ -176,7 +120,7 @@ the link is last because it is the only source that leaves the machine. A URL
 
 ## Links
 
-`.l`, `.luraph`, `.get` and `.detect` accept a URL in the message. Because the bot is
+`.l`, `.get` and `.detect` accept a URL in the message. Because the bot is
 the one making the request, every hop is checked first — a bot that fetches
 whatever it is given is a server-side request forgery hole:
 
@@ -210,8 +154,7 @@ IP, no URL.
 ## A zip, without asking you to unzip it
 
 With `.l`, upload a `.zip` and you get back the CatLog result **plus** the other
-scripts inside it, as ordinary attachments. `.luraph` instead lifts only the
-selected Luraph entry. Nothing is extracted on the host; archive contents stay
+scripts inside it, as ordinary attachments. Nothing is extracted on the host; archive contents stay
 in memory.
 
 * the entry point is `init.lua` / `main.lua` / `index.lua`, else the biggest script;

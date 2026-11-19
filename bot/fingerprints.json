@@ -2,25 +2,20 @@
  "_meta": {
   "sources": [
    "terrorlua/obfuscator-samples (25ms corpus): 11 families, 8140 files",
-   "in-house probes from earlier sessions (Moondiety Luraph v15.1, Agaric, GBvZ)"
+   "in-house probes from earlier sessions (Agaric, GBvZ)"
   ],
   "generated_by": "hand-curated from corpus banners + tools/derive_signatures.py tokens",
   "rule": "a rule only goes in if it fires on the corpus files of its own family and on nothing else"
  },
  "families": {
-  "luraph": {
-   "display": "Luraph",
-   "output": "v15/v15.1 lift; v14.7-v14.9 experimental; other versioned builds routed to behavior trace",
+  "aztupbrew": {
+   "display": "AztupBrew",
+   "output": "IronBrew2-derived VM; source lifting is not currently supported",
    "patterns": [
     {
-     "id": "luraph_banner",
-     "weight": 0.98,
-     "regex": "This file (?:was|has been) (?:generated|protected) (?:using|with) Luraph"
-    },
-    {
-     "id": "luraph_vm_shape",
-     "weight": 0.8,
-     "regex": "return\\s+setmetatable\\(\\s*\\{\\s*\\[\\s*\\d+\\s*\\]\\s*=\\s*(?:buffer|bit32|string)\\."
+     "id": "aztupbrew_banner",
+     "weight": 0.99,
+     "regex": "\\bAztupBrew\\s*\\(\\s*Fork\\s+of\\s+IronBrew2\\s*\\)"
     }
    ]
   },

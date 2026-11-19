@@ -957,7 +957,7 @@ return function(ctx)
 	end)
 	D.setmemorycategory = D.setmemorycategory or cclosure(function(t) return "Default" end)
 
-	-- Roblox's debug table iterates in this sequence (Luraph walks it with
+	-- Roblox's debug table iterates in this sequence (the obfuscator walks it with
 	-- next() and compares, "library-key:<name>"). A hash table's iteration
 	-- order follows the insertion sequence, so the same 27 entries are
 	-- re-inserted in the sequence that reproduces it. The values are untouched.
