@@ -68,5 +68,6 @@ def recover_note(body, summary, nfiles):
 
 
 def status_line(body):
-    status = body.splitlines()[0] if body else ""
+    status = next((line for line in body.splitlines()
+                   if line.startswith("-- run status:")), "")
     print("[*] " + status.lstrip("- "), file=sys.stderr)

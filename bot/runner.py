@@ -60,14 +60,25 @@ def _engine_cmd(input_path: Path, output_path: Path, timeout: int, recover: bool
     return cmd
 
 
-def _read_recovered(workdir: Path) -> list[tuple[str, bytes]]:
-    folder = workdir / "recovered"
+def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
+    # The engine writes artifacts next to result.lua, in result.recovered/.
+    folder = workdir / "result.recovered"
     if not folder.is_dir():
         return []
     out = []
-    for path in sorted(folder.iterdir()):
-        if path.is_file() and path.suffix in (".bin", ".lua", ".txt"):
-            out.append((path.name, path.read_bytes()))
+    remaining = max_bytes
+    # Prefer candidate source files over raw binary fragments and the index.
+    paths = sorted(folder.iterdir(), key=lambda p: (p.suffix != ".lua", p.name))
+    for path in paths:
+        if (len(out) >= 9 or path.is_symlink() or not path.is_file()
+                or path.suffix not in (".bin", ".lua", ".txt")):
+            continue
+        size = path.stat().st_size
+        if size > remaining:
+            continue
+        data = path.read_bytes()
+        remaining -= len(data)
+        out.append((path.name, data))
     return out
 
 
@@ -103,13 +114,16 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
             await proc.wait()
             return JobResult(False, "the engine ran out of time", None, "", [],
                              time.monotonic() - started)
-        status = redact(_status_line(out.decode("utf-8", "replace")))
+        stdout_text = out.decode("utf-8", "replace")
+        stderr_text = err.decode("utf-8", "replace")
+        status = redact(_status_line(stdout_text))
+        reason = _failure_reason(stderr_text)
         if not status:
             # stderr belongs in the log, never in a Discord embed
             LOG.log(logging.WARNING if proc.returncode else logging.DEBUG,
                     "engine stderr: %s", _redact_for_log(err.decode("utf-8", "replace")))
         if not output_path.is_file():
-            return JobResult(False, status or "the engine stopped before writing a result",
+            return JobResult(False, reason or "the engine stopped before writing a result",
                              None, "", [], time.monotonic() - started)
         data = output_path.read_bytes()
         if len(data) > max_output:
@@ -117,13 +131,16 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
                              f"output is larger than the {max_output // (1024 * 1024)} MB limit",
                              None, "", [], time.monotonic() - started)
         payload = data                        # in memory from here on
-        recovered = _read_recovered(workdir)  # also in memory
+        recovered = _read_recovered(workdir, max_output)  # also in memory
         if not payload.strip() or re.fullmatch(rb'(?:\s*--[^\n]*(?:\n|$))+\s*', payload):
             # Comment-only diagnostic output is not executable code or a
             # successful dump. Retain any recovered payload metadata.
             return JobResult(False,
-                             "no executable script code was observed; no dump produced",
+                             reason or "no executable script code was observed; no dump produced",
                              None, "", recovered, time.monotonic() - started)
+        if reason:
+            return JobResult(False, reason, payload, "catlog_partial.lua",
+                             recovered, time.monotonic() - started)
         return JobResult(True, status or "finished", payload, "catlog_result.lua",
                          recovered, time.monotonic() - started)
     finally:
@@ -145,6 +162,47 @@ def _redact_for_log(text: str) -> str:
     """Keep the shape of an error for debugging, drop every absolute path."""
     text = re.sub(r"(/[\w.\-]+){2,}", "<path>", text or "")
     return text.strip()[-400:]
+
+
+def _failure_reason(stderr: str) -> str:
+    """Publish only known runtime diagnostics, never arbitrary script or host text."""
+    lines = [line[4:].strip() for line in stderr.splitlines() if line.startswith("[*] ")]
+    for line in lines:
+        if line.startswith("run status: script error:"):
+            detail = line.split("script error:", 1)[1]
+            types = r"(?:nil|number|string|boolean|table|function|thread|userdata|vector)"
+            patterns = (
+                rf"attempt to compare {types} (?:<|<=|with) {types}",
+                rf"attempt to (?:index|call|perform arithmetic on|concatenate|get length of) (?:a )?{types} value",
+                rf"attempt to (?:add|subtract|multiply|divide|compare|concatenate) {types} and {types}",
+                rf"invalid argument #\d+ to '[A-Za-z_][A-Za-z0-9_]*' \({types} expected, got {types}\)",
+            )
+            for pattern in patterns:
+                match = re.search(pattern, detail, re.IGNORECASE)
+                if match:
+                    return "script error: " + match.group(0).lower()
+            return "script raised an error; its details are unavailable or unsafe to display"
+        if line.startswith("run status: stopped in an endless loop"):
+            return "script stopped in an endless loop; trace is incomplete"
+        if line.startswith("run status: aborted:"):
+            detail = line.split("aborted:", 1)[1].strip()
+            known = {
+                "a stopped loop kept running (its error was caught by the script)":
+                    "a stopped loop continued after its error was caught",
+                "statement limit reached": "the trace statement limit was reached",
+                "time budget exhausted": "the execution time budget was exhausted",
+                "endless loop in the script's own code (no environment access)":
+                    "the script appears to be stuck in a loop",
+                "constant decode took too long": "constant decoding exceeded its time limit",
+            }
+            return known.get(detail, "execution exceeded a tracing limit; trace is incomplete")
+        if line.startswith("run status: the obfuscator anti-tamper triggered"):
+            return "the script's anti-tamper check stopped execution"
+        if line == "environment logger timed out before completing the trace":
+            return line
+        if line == "environment logger did not return a complete trace":
+            return line
+    return ""
 
 
 def _status_line(text: str) -> str:

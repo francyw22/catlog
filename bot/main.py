@@ -222,9 +222,13 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
         fields.append(("Recovered payloads",
                        ", ".join(f"`{n}` ({ui.human_bytes(len(d))})" for n, d in result.recovered[:6]),
                        False))
+    reason = result.status.replace("`", "'").replace("\n", " ")[:300]
+    description = (f"Input: `{source_name}`\nThe result is attached." if result.ok else
+                   f"```\n-- CatLog could not finish: {reason or 'reason unavailable'}\n```\n"
+                   f"Input: `{source_name}`" + ("\nA partial trace is attached." if result.output else ""))
     return ui.embed(
         "CatLog finished" if result.ok else "CatLog could not finish",
-        f"Input: `{source_name}`" + ("\nThe result is attached." if result.ok else ""),
+        description,
         colour=colour, fields=fields,
         footer="Powered by CatLog · .help for commands")
 
@@ -314,11 +318,13 @@ def register(b: CatLogBot) -> None:
                         value=ui.clip("\n".join(f"• {s}" for s in skipped[:6]), 1024),
                         inline=False)
                 if payload:
-                    files = _result_files(payload)
+                    files = _result_files(payload, result.output_name or "catlog_result.lua")
                     # Discord allows 10 files per message: the result plus the rest
                     # of the archive, untouched, so nothing is lost and no unzip
                     # step is needed on your side.
-                    for name, blob in extras[:9]:
+                    for name, blob in extras[:max(0, 10 - len(files))]:
+                        files.append(discord.File(fp=io.BytesIO(blob), filename=name))
+                    for name, blob in result.recovered[:max(0, 10 - len(files))]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=name))
                     note = []
                     if len(files) > 1:
@@ -332,7 +338,7 @@ def register(b: CatLogBot) -> None:
                         content=content or None,
                         files=files,
                         view=views.ResultView(owner_id=ctx.author.id, result_bytes=payload,
-                                              output_name="catlog_result.lua",
+                                              output_name=result.output_name or "catlog_result.lua",
                                               status=result.status, seconds=result.seconds,
                                               links=b.links))
                     if result.ok:
@@ -342,6 +348,11 @@ def register(b: CatLogBot) -> None:
                     else:
                         await thinking.edit(embed=embed)
                 else:
+                    if result.recovered:
+                        files = [discord.File(fp=io.BytesIO(blob), filename=name)
+                                 for name, blob in result.recovered[:10]]
+                        await ctx.reply(content="Recovered runtime artifacts (not necessarily original source):",
+                                        files=files, mention_author=False)
                     await thinking.edit(embed=embed)
         finally:
             b.busy.discard(ctx.author.id)
