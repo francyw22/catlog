@@ -117,6 +117,15 @@ prebuilt binaries are intentionally not copied into CatLog.
 | v14.8–v14.9 | Dedicated mapper/lifter, experimental; some builds produce only a behavior trace or partial lift. |
 | Other banner versions (including v1–v14.6, v15.2+, and future releases) | Version is recognized and routed to behavior tracing only; no bytecode lift is claimed. |
 
+The dedicated `.luraph` command rejects empty, trace-only and known incomplete
+lifts rather than presenting them as recovered source. In a recent check using
+`terrorlua/obfuscator-samples`, v15.0 sample `5ae248d6527b5c01.lua` produced
+`print("hello")`; v14.8 sample `0942aaa445539073.lua` had unlifted blocks,
+v15.1 sample `2153b779fa7a87f2.lua` contained an unlifted-block error, and
+v14.9 sample `e462eaaccbac09b0.lua` timed out. These are individual results,
+not guarantees for a version. `JOB_TIMEOUT` sets the engine budget; the bot's
+outer deadline allows up to 30 additional seconds.
+
 I sampled the smallest non-empty file from each of the 49 version folders in
 [`terrorlua/obfuscator-samples`](https://github.com/terrorlua/obfuscator-samples/tree/main/Luraph)
 without copying the corpus into CatLog: 45 runs exited successfully and 42

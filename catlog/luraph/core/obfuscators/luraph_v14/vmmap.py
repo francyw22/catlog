@@ -51,8 +51,8 @@ def _normalize(n):
 
 
 def load_ast(path):
-    exe = os.path.join(BIN_DIR, "luau-ast.exe" if os.name == "nt" else "luau-ast")
-    r = subprocess.run([exe, path], capture_output=True)
+    from harness import run_luau_ast
+    r = run_luau_ast(path)
     errs = r.stderr.decode("latin-1").strip().splitlines()
     if r.returncode != 0 or (errs and errs[0].startswith("Parse errors")):
         raise SyntaxError("not valid Luau (%s)" % (errs[1].strip() if len(errs) > 1 else "luau-ast exit %#x"

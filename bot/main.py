@@ -415,7 +415,8 @@ def register(b: CatLogBot) -> None:
             async with b.sem:
                 thinking = await ctx.reply(embed=ui.embed(
                     "Deobfuscating Luraph…", f"`{source_name}` · {version} · "
-                    "source lift only; this may take a while."))
+                    f"source lift only; time limit: {b.cfg.job_timeout + 30} seconds. "
+                    "Some samples cannot be recovered."))
                 result = await run_luraph_job(
                     source, plugin=plugin, timeout=b.cfg.job_timeout,
                     max_output=b.cfg.max_output_bytes,

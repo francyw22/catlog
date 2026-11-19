@@ -41,6 +41,7 @@ function _ensureExec(p) {
 
 let _luauExe = null;
 function findLuau() {
+  if (process.env.CATLOG_LUAU) return _ensureExec(process.env.CATLOG_LUAU);
   if (_luauExe) return _ensureExec(_luauExe);
   const exe = process.platform === 'win32' ? 'luau.exe' : 'luau';
   const local = path.join(BIN, exe);
@@ -69,6 +70,7 @@ function findLuau() {
 }
 
 function luauAst() {
+  if (process.env.CATLOG_LUAU_AST) return _ensureExec(process.env.CATLOG_LUAU_AST);
   const exe = process.platform === 'win32' ? 'luau-ast.exe' : 'luau-ast';
   const local = path.join(BIN, exe);
   if (fs.existsSync(local)) return _ensureExec(local);

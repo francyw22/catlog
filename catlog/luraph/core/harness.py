@@ -39,6 +39,8 @@ def _ensure_exec(p):
     return p
 
 def find_luau():
+    if os.environ.get("CATLOG_LUAU"):
+        return _ensure_exec(os.environ["CATLOG_LUAU"])
     exe = "luau.exe" if os.name == "nt" else "luau"
     local = os.path.join(BIN, exe)
     if os.path.exists(local):
@@ -64,7 +66,8 @@ def find_luau():
 
 def luau_ast():
     """Path of luau-ast (prints a file's AST as JSON; decode it as latin-1)."""
-    return _ensure_exec(os.path.join(BIN, "luau-ast.exe" if os.name == "nt" else "luau-ast"))
+    return _ensure_exec(os.environ.get("CATLOG_LUAU_AST") or
+                        os.path.join(BIN, "luau-ast.exe" if os.name == "nt" else "luau-ast"))
 
 AST_TIMEOUT = 120  # seconds; 1.7 MB scripts parse in seconds, this only guards a hung binary
 
