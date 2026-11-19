@@ -894,12 +894,17 @@ def state_machine(entry, blocks, name):
 
 def sccs(nodes, succ):
     """Strongly connected components of the subgraph on `nodes` (iterative Tarjan)."""
+    # Callers may pass a sorted list to preserve traversal order. Membership
+    # tests against that list make dense/large VM graphs quadratic, so keep the
+    # original order for roots but use a set for edge filtering.
+    nodes = tuple(nodes)
+    node_set = set(nodes)
     index, low, on, stack, out = {}, {}, set(), [], []
     n = 0
     for root in nodes:
         if root in index:
             continue
-        work = [(root, iter([s for s in succ(root) if s in nodes]))]
+        work = [(root, iter([s for s in succ(root) if s in node_set]))]
         index[root] = low[root] = n
         n += 1
         stack.append(root)
@@ -912,7 +917,7 @@ def sccs(nodes, succ):
                     n += 1
                     stack.append(w)
                     on.add(w)
-                    work.append((w, iter([s for s in succ(w) if s in nodes])))
+                    work.append((w, iter([s for s in succ(w) if s in node_set])))
                     break
                 if w in on:
                     low[v] = min(low[v], index[w])
