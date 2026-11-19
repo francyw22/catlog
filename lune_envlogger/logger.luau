@@ -191,7 +191,7 @@ function Logger.new(deps, options)
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
-        TakeDamage={'Humanoid'}, Invoke={'BindableFunction'},
+        TakeDamage={'Humanoid'}, Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
         GetInstanceAddedSignal={'CollectionService'}, GetInstanceRemovedSignal={'CollectionService'},
     }
@@ -641,6 +641,39 @@ function Logger.new(deps, options)
         end
         emit('local ' .. names[copy] .. ' = ' .. names[self] .. ':Clone()')
         return copy
+    end
+    function methods:GetBoundingBox()
+        assert(methods.IsA(self, 'Model'), 'GetBoundingBox is only available on Model')
+        local CFrame, Vector3 = deps.roblox.CFrame, deps.roblox.Vector3
+        if not CFrame or not Vector3 then error('CFrame and Vector3 are required for bounding boxes', 2) end
+        local primary = properties[self].PrimaryPart
+        local orientation = primary and properties[primary].CFrame.Rotation or CFrame.new()
+        local minX, minY, minZ = math.huge, math.huge, math.huge
+        local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+        local found = false
+        for _, item in ipairs(methods.GetDescendants(self)) do
+            if methods.IsA(item, 'BasePart') then
+                local frame, size = properties[item].CFrame, properties[item].Size
+                if frame and size then
+                    found = true
+                    -- Transform all eight corners into the primary part's rotation
+                    -- space before measuring, not merely the centers of the parts.
+                    for _, sx in ipairs({-0.5, 0.5}) do
+                        for _, sy in ipairs({-0.5, 0.5}) do
+                            for _, sz in ipairs({-0.5, 0.5}) do
+                                local corner = frame:PointToWorldSpace(Vector3.new(size.X * sx, size.Y * sy, size.Z * sz))
+                                local p = orientation:PointToObjectSpace(corner)
+                                minX, minY, minZ = math.min(minX, p.X), math.min(minY, p.Y), math.min(minZ, p.Z)
+                                maxX, maxY, maxZ = math.max(maxX, p.X), math.max(maxY, p.Y), math.max(maxZ, p.Z)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if not found then return CFrame.new(), Vector3.new(0, 0, 0) end
+        local center = Vector3.new((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2)
+        return orientation * CFrame.new(center), Vector3.new(maxX - minX, maxY - minY, maxZ - minZ)
     end
     function methods:GetPlayers()
         assert(objects[self] == 'Players', 'GetPlayers is only available on Players')

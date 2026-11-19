@@ -11,6 +11,7 @@ small model do not implement Roblox 1:1.
 The model implements a subset of the instance hierarchy, userdata-shaped
 instances, parenting, cloning, descendant signals, timed child waits, attributes,
 DataModel-scoped collection tags, selected services, coupled part transforms,
+model bounding boxes (using part geometry and primary-part orientation),
 client-player and scalar-property defaults, a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
 reflection database for class ancestry and defaults; the basic integration has
