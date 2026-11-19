@@ -148,6 +148,26 @@ function Logger.new(deps, options)
         if sig then fireSignal(sig, obj, parents[obj]) end
         for _, child in ipairs(table.clone(children[obj])) do fireAncestry(child) end
     end
+    local function subtree(obj, result)
+        table.insert(result, obj)
+        for _, child in ipairs(table.clone(children[obj])) do subtree(child, result) end
+    end
+    local function ancestry(start)
+        local result, current = {}, start
+        while current do
+            table.insert(result, current)
+            current = parents[current]
+        end
+        return result
+    end
+    local function fireDescendants(ancestors, descendants, event)
+        for _, ancestor in ipairs(ancestors) do
+            local sig = connections[ancestor][event]
+            if sig then
+                for _, descendant in ipairs(descendants) do fireSignal(sig, descendant) end
+            end
+        end
+    end
     local methods, services = {}, {}
     local restrictedMethods = {
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
@@ -201,6 +221,10 @@ function Logger.new(deps, options)
                     if prop.Size == nil then prop.Size = deps.roblox.Vector3.new(4, 1, 2) end
                     if prop.Position == nil then prop.Position = deps.roblox.Vector3.new(0, 0, 0) end
                 end
+                if deps.roblox.CFrame then
+                    if prop.CFrame == nil then prop.CFrame = deps.roblox.CFrame.new(0, 0, 0) end
+                    prop.Position = prop.CFrame.Position
+                end
                 break
             end
             parentClass = superclass(parentClass)
@@ -237,7 +261,8 @@ function Logger.new(deps, options)
                     return nil
                 end
                 if key == 'Parent' then return parents[obj] end
-                if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved' or key == 'Destroying' or key == 'AncestryChanged'
+                if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved'
+                    or key == 'DescendantAdded' or key == 'DescendantRemoving' or key == 'Destroying' or key == 'AncestryChanged'
                     or (key == 'Event' and objects[obj] == 'BindableEvent')
                     or (objects[obj] == 'Humanoid' and (key == 'HealthChanged' or key == 'Died')) then
                     if not connections[obj][key] then connections[obj][key] = signal() end
@@ -276,6 +301,13 @@ function Logger.new(deps, options)
                     end
                     local old = parents[obj]
                     if old == value then return end
+                    local descendants = {}
+                    subtree(obj, descendants)
+                    local oldAncestors = ancestry(old)
+                    local newAncestors = ancestry(value)
+                    -- DescendantRemoving is raised while the old ancestry is still visible.
+                    fireDescendants(oldAncestors, descendants, 'DescendantRemoving')
+                    if parents[obj] ~= old then return end
                     if old then
                         local index = table.find(children[old], obj)
                         if index then table.remove(children[old], index) end
@@ -285,6 +317,7 @@ function Logger.new(deps, options)
                     emit(id .. '.Parent = ' .. quote(value))
                     if old and connections[old].ChildRemoved then fireSignal(connections[old].ChildRemoved, obj) end
                     if value and connections[value].ChildAdded then fireSignal(connections[value].ChildAdded, obj) end
+                    fireDescendants(newAncestors, descendants, 'DescendantAdded')
                     fireAncestry(obj)
                 else
                     if objects[obj] == 'BindableFunction' and key == 'OnInvoke'
@@ -321,7 +354,24 @@ function Logger.new(deps, options)
                     end
                     if current == value then return end
                     properties[obj][key] = value
+                    local coupledKey, coupledChanged
+                    if deps.roblox.CFrame and methods.IsA(obj, 'BasePart') then
+                        if key == 'Position' and prop.CFrame then
+                            local frame = prop.CFrame + (value - prop.CFrame.Position)
+                            coupledKey, coupledChanged = 'CFrame', frame ~= prop.CFrame
+                            prop.CFrame = frame
+                        elseif key == 'CFrame' then
+                            local position = value.Position
+                            coupledKey, coupledChanged = 'Position', position ~= prop.Position
+                            prop.Position = position
+                        end
+                    end
                     emit(id .. '[' .. quote(key) .. '] = ' .. quote(requestedValue))
+                    if coupledChanged then
+                        if connections[obj].Changed then fireSignal(connections[obj].Changed, coupledKey) end
+                        local changed = connections[obj]['property:' .. coupledKey]
+                        if changed then fireSignal(changed) end
+                    end
                     if objects[obj] == 'BindableFunction' and key == 'OnInvoke' and value ~= nil
                         and connections[obj]['internal:OnInvoke'] then
                         fireSignal(connections[obj]['internal:OnInvoke'])
@@ -443,7 +493,40 @@ function Logger.new(deps, options)
         end
         return nil
     end
-    function methods:WaitForChild(name) return methods.FindFirstChild(self, name) end
+    function methods:WaitForChild(name, timeout)
+        assert(type(name) == 'string', 'child name must be a string')
+        if timeout ~= nil then
+            assert(type(timeout) == 'number' and timeout == timeout and timeout ~= math.huge and timeout ~= -math.huge,
+                'timeout must be a finite number')
+        end
+        local child = methods.FindFirstChild(self, name)
+        if child then return child end
+        if timeout and timeout <= 0 then return nil end
+        if timeout == nil then
+            repeat
+                child = self.ChildAdded:Wait()
+            until properties[child] and properties[child].Name == name and parents[child] == self
+            return child
+        end
+        local waiting = coroutine.running()
+        local done, connection, timer = false, nil, nil
+        connection = self.ChildAdded:Connect(function(added)
+            if not done and properties[added].Name == name and parents[added] == self then
+                done = true
+                connection:Disconnect()
+                scheduler.task.cancel(timer)
+                scheduler.resumeWaiter(waiting, added)
+            end
+        end)
+        timer = scheduler.task.delay(timeout, function()
+            if not done then
+                done = true
+                connection:Disconnect()
+                scheduler.resumeWaiter(waiting, nil)
+            end
+        end)
+        return scheduler.waitSignal()
+    end
     function methods:GetPropertyChangedSignal(name)
         local key = 'property:' .. name
         if not connections[self][key] then connections[self][key] = signal() end
@@ -471,6 +554,7 @@ function Logger.new(deps, options)
         for _, child in ipairs(table.clone(children[obj])) do destroyRecursive(child) end
         local parent = parents[obj]
         if parent then
+            fireDescendants(ancestry(parent), {obj}, 'DescendantRemoving')
             local index = table.find(children[parent], obj)
             if index then table.remove(children[parent], index) end
             parents[obj] = nil
