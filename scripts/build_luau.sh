@@ -207,8 +207,8 @@ open(path, "w", encoding="utf-8").write(src)
 print("ldblib.cpp patched")
 PY2
 
-# -DLUAU_BUILD_TESTS=OFF keeps the build small and fast; the Luraph lifter
-# additionally needs Luau.Ast.CLI (luau-ast) to inspect VM syntax trees.
+# -DLUAU_BUILD_TESTS=OFF keeps the build small and fast; AST-based tools
+# also use Luau.Ast.CLI (luau-ast) to inspect syntax trees.
 cmake -B build -DCMAKE_BUILD_TYPE=Release \
       -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF ${CMAKE_ARGS:-} >/dev/null
 cmake --build build --target Luau.Repl.CLI Luau.Compile.CLI Luau.Ast.CLI -j "$jobs"

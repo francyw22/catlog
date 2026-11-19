@@ -1,7 +1,6 @@
 """
 CatLog runs Lua(u) scripts in its fake Roblox/executor runtime and writes an
-operation trace. Luraph v14/v15 inputs additionally use the bundled MIT-licensed
-VM lifter for static source recovery where the specific VM layout is supported.
+operation trace.
 """
 import argparse
 import os

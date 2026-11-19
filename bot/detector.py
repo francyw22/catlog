@@ -5,7 +5,7 @@ it and the confidence of each. Adding an obfuscator means adding JSON, not
 editing code.
 
 Why the corpus fingerprinting (tools/derive_signatures.py) is not the whole
-story: the big families (IronBrew2, Prometheus, Luraph) generate the VM
+story: the big families (IronBrew2, Prometheus) generate the VM
 themselves, so their *identifiers* are random per build and look nearly
 identical across families — a token-counting signature collapses them. What
 does separate them is the banner comment and the VM prologue, so those are
@@ -42,7 +42,7 @@ for _fam, _entry in _FP["families"].items():
     _rules = []
     for _p in _entry["patterns"]:
         flags = re.IGNORECASE | re.MULTILINE
-        if _p["id"] in {"bytecode", "luraph_vm_shape", "ironbrew2_vm"}:
+        if _p["id"] in {"bytecode", "ironbrew2_vm"}:
             flags = re.MULTILINE
         _rules.append((_p["id"], float(_p["weight"]), re.compile(_p["regex"], flags)))
     _COMPILED[_fam] = _rules

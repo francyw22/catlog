@@ -3,7 +3,7 @@
     python tidy.py file.deobf.luau [-o out.luau]
 
 Steps (each one is conservative: when unsure it leaves the text alone):
-  * strip_preamble   - drop Luraph's own environment/anti-tamper probes at the top
+  * strip_preamble   - drop the obfuscator's own environment/anti-tamper probes at the top
                        (Path2D maths, ChildRemoved/DescendantRemoving hooks, Folder
                        WaitForChild checks); they are not part of the original script
   * name_instances   - `local Frame3 = Instance.new("Frame")` + `Frame3.Name = "Panel"`
@@ -115,7 +115,7 @@ class Namer:
 
 
 # ---------------------------------------------------------------------------
-# Luraph preamble
+# the obfuscator preamble
 # ---------------------------------------------------------------------------
 PRE_SINGLE = [
     r'local ScreenGui = Instance\.new\("ScreenGui"\)',

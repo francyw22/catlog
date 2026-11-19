@@ -40,7 +40,7 @@ def header(input_path, notes=()):
 
 def render(text, args, preamble=True):
     """The readable trace: tidy (+ fold) + spacing, or only the fold markers
-    stripped with --no-tidy. preamble: strip Luraph-style environment probes
+    stripped with --no-tidy. preamble: strip VM-style environment probes
     at the top (tidy.strip_preamble)."""
     if os.environ.get("DEOB_PRETIDY"):
         # the text tidy/fold get, markers included (for timing or diffing fold.py alone)
