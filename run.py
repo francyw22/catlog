@@ -7,7 +7,7 @@ Configuration comes from the environment (see .env.example). Nothing is read
 from the command line, so a shell history never contains a secret.
 
 Startup is deliberately noisy about the two things that actually stop this bot
-from working — a missing token and missing Luau binaries — and silent about
+from working — a missing token and missing Lune runtime prerequisites — and silent about
 everything else. A prefix bot that starts "fine" and then cannot answer a single
 command is the worst possible outcome, so the checks happen here, before the
 gateway connection.
@@ -43,25 +43,12 @@ def load_dotenv() -> None:
 
 
 def check_luau() -> list[str]:
-    """The engine cannot run without its two CLI tools, built for this CPU."""
+    """Check Lune, compiler and required isolation support before startup."""
     try:
-        import binpath
-    except Exception as exc:                       # noqa: BLE001
-        return [f"could not import binpath.py: {exc}"]
-    import platform
-    problems = []
-    for name in ("luau", "luau-compile"):
-        path = binpath.tool(name)
-        label = os.path.basename(path)
-        if not os.path.isfile(path):
-            problems.append(f"{label} not found — run scripts/build_luau.sh "
-                            f"(or scripts/fetch_luau.sh on x86-64)")
-        elif not os.access(path, os.X_OK):
-            problems.append(f"{label} is not executable — chmod +x it")
-        elif binpath.arch_problem(path):
-            problems.append(f"{label} is {binpath.arch_problem(path)} — "
-                            f"run scripts/build_luau.sh on this {platform.machine()} machine")
-    return problems
+        import lune_setup
+        return lune_setup.problems()
+    except Exception:  # noqa: BLE001
+        return ["could not check the Lune runtime"]
 
 
 def explain_startup_error(error: BaseException) -> None:
@@ -103,8 +90,7 @@ def main() -> None:
         print("CatLog will start, but `.l` cannot run:", file=sys.stderr)
         for line in missing:
             print(f"  - {line}", file=sys.stderr)
-        print("  one command fixes it: scripts/build_luau.sh "
-              "(x86-64 without a toolchain: scripts/fetch_luau.sh)\n", file=sys.stderr)
+        print("  See the README for Lune and isolation requirements.\n", file=sys.stderr)
 
     try:
         asyncio.run(botmain.start(cfg))

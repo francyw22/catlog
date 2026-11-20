@@ -1,10 +1,15 @@
-name: Experimental Lune prototype
+name: Lune logger
 
 on:
   pull_request:
     paths:
       - 'lune_envlogger/**'
-      - 'tests/test_lune_prototype.py'
+      - 'tests/**'
+      - 'catlog/**'
+      - 'bot/**'
+      - 'run.py'
+      - 'requirements.txt'
+      - 'tools/run_lune_isolated.sh'
       - 'tools/ci_lune_corpus.py'
       - '.github/workflows/lune-prototype.yml'
 
@@ -49,6 +54,13 @@ jobs:
         env:
           TEST_LUNE: ${{ runner.temp }}/lune/lune
         run: python3 -m unittest discover -s tests -p 'test_lune_prototype.py' -v
+      - name: Install bot test dependencies
+        run: python3 -m pip install -r requirements.txt
+      - name: Test CatLog and bot integration
+        env:
+          TEST_LUNE: ${{ runner.temp }}/lune/lune
+          LUNE_BIN: ${{ runner.temp }}/lune/lune
+        run: python3 -m unittest discover -s tests -v
       - name: Fetch disposable runner image
         run: docker pull ubuntu:24.04
       - name: Test pinned samples in network-disabled containers

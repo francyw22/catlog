@@ -106,12 +106,18 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(workdir), env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            limit=1 << 20)
+            limit=1 << 20, start_new_session=True)
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
-        except asyncio.TimeoutError:
-            proc.kill()
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            try:
+                import signal
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             await proc.wait()
+            if isinstance(exc, asyncio.CancelledError):
+                raise
             return JobResult(False, "the engine ran out of time", None, "", [],
                              time.monotonic() - started)
         stdout_text = out.decode("utf-8", "replace")
@@ -122,6 +128,9 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
             # stderr belongs in the log, never in a Discord embed
             LOG.log(logging.WARNING if proc.returncode else logging.DEBUG,
                     "engine stderr: %s", _redact_for_log(err.decode("utf-8", "replace")))
+        if proc.returncode:
+            return JobResult(False, reason or "the engine could not complete the run",
+                             None, "", [], time.monotonic() - started)
         if not output_path.is_file():
             return JobResult(False, reason or "the engine stopped before writing a result",
                              None, "", [], time.monotonic() - started)
@@ -182,6 +191,8 @@ def _failure_reason(stderr: str) -> str:
                 if match:
                     return "script error: " + match.group(0).lower()
             return "script raised an error; its details are unavailable or unsafe to display"
+        if line == "run status: script compilation failed":
+            return "script compilation failed"
         if line.startswith("run status: stopped in an endless loop"):
             return "script stopped in an endless loop; trace is incomplete"
         if line.startswith("run status: aborted:"):
@@ -224,21 +235,13 @@ def engine_problem() -> str | None:
         return "the engine is not installed on this host"
     sys.path.insert(0, str(HERE.parent / "catlog"))
     try:
-        import binpath                                # noqa: PLC0415
-    except Exception:                                # noqa: BLE001
-        return None                                  # let the engine report the real error
-    for name in ("luau", "luau-compile"):
-        path = binpath.tool(name)
-        if not os.path.isfile(path):
-            return f"{name} is not installed on this host"
-        if not os.access(path, os.X_OK):
-            return f"{name} is not executable on this host"
-        problem = binpath.arch_problem(path)
-        if problem:
-            return f"{name} is {problem}"
-    return None
+        import lune_setup
+        issues = lune_setup.problems()
+        return issues[0] if issues else None
+    except Exception:  # The engine reports a sanitized deployment error at execution.
+        return "the Lune runtime preflight failed"
 
 
 def engine_available() -> bool:
-    """Engine present **and** runnable: the Luau binaries are part of the engine."""
+    """Engine and Lune isolation prerequisites are available."""
     return engine_problem() is None

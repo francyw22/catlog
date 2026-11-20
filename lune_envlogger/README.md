@@ -1,13 +1,12 @@
 # Experimental Lune environment logger
 
-This is a **new, independent prototype**, not the existing CatLog logger. It is
-not wired to the bot or its `.l` command. It is incomplete, has not been
-validated as an operating-system sandbox, and **must not be used to execute
-untrusted scripts on a bot host**. Use only in a disposable isolated environment
-with no credentials, network access, host mounts or sensitive files. A Luau global
-allowlist alone is not a security boundary. `@lune/roblox` datatypes and this
-small model do not implement Roblox 1:1.
-
+This independent Lune logger is used by both the CatLog CLI and bot through
+`tools/run_lune_isolated.sh`. It is incomplete, is **not a validated security
+sandbox**, and must not be exposed to untrusted scripts on a privileged or
+sensitive host. Deploy inside an additional disposable isolated environment
+with no credentials, network access, host mounts or sensitive files. A Luau
+global allowlist alone is not a security boundary. `@lune/roblox` datatypes and
+this model do not implement Roblox 1:1.
 The model implements a subset of the instance hierarchy, userdata-shaped
 instances, parenting, cloning, child destruction, descendant signals, timed child
 waits, attribute validation, partial reflection-backed property validation,

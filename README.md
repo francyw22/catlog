@@ -1,7 +1,7 @@
 # CatLog
 
 CatLog runs an obfuscated Roblox script **once** inside a fake Roblox/executor
-and writes back everything the script actually did, as readable Luau. It ships
+and writes observed supported operations as readable Luau. It ships
 with a Discord bot that does the same thing from a chat upload.
 
 ```
@@ -28,33 +28,30 @@ Every `.l` result carries **exactly one comment**, and it is this one:
 
 ```bash
 pip install -r requirements.txt          # discord.py + lupa
-scripts/build_luau.sh                    # builds luau + luau-compile + luau-ast for THIS CPU
+# Install Lune 0.11.1 for your architecture from https://github.com/lune-org/lune/releases
+# Put the executable at .lune/bin/lune, or set LUNE_BIN to its absolute path.
+scripts/build_luau.sh                    # builds the Luau tools, including luau-compile
 cp .env.example .env                     # then edit it
 python run.py
 ```
 
-### The Luau binaries are not in this repo, on purpose
+### Runtime requirements
 
-They are compiled C++ for one CPU. A binary built on x86-64 is useless on
-aarch64 (a Raspberry Pi, an ARM VPS, a Graviton instance) and dies with
-`Exec format error` — or, worse, `FileNotFoundError` from somewhere deep in
-`subprocess`. The official Luau release only ships **x86-64** (ubuntu, windows)
-and a universal macOS build, so on ARM there is nothing to download.
+The active logger requires Lune 0.11.1 and `luau-compile`, both built for the
+host CPU. Lune is looked up at `.lune/bin/lune` or via the absolute `LUNE_BIN`
+path. The Luau compiler is found in `.luau-local/`, `LUAU_BIN` or `PATH`;
+`scripts/build_luau.sh` builds it, and `scripts/fetch_luau.sh` supports x86-64.
+Binaries are not committed.
 
-| your machine | do this |
-|---|---|
-| x86-64 Linux | `scripts/fetch_luau.sh` (downloads the release, ~6 MB) |
-| any architecture | `scripts/build_luau.sh` (git + cmake + C++ compiler, ~3 min) |
-| anywhere, no network rules | `scripts/build_luau.sh` always works if the toolchain is there |
-
-The standard release download may not include `luau-ast`; build the tools
-with `scripts/build_luau.sh` if an AST-based tool needs it.
-
-Both install into `.luau-local/` (gitignored). `LUAU_BIN=/some/dir` overrides
-the lookup. The bot checks **architecture**, not just presence: if `luau` was
-built for another CPU it says so in one sentence, and `.l` refuses with
-"CatLog cannot run right now: luau is built for x86_64, this machine is
-aarch64", instead of leaking a traceback to the user.
+Execution requires Linux user, mount, network and PID namespaces, mount,
+`prlimit`, `timeout` and `/usr/sbin/chroot`. The deployment must allow
+unprivileged namespaces and mounts. The runner uses an isolated temporary
+filesystem, no network, limited CPU, memory and output, and does not inherit
+host environment variables. If isolation is unavailable it fails closed; it
+never runs the sample directly or falls back to the old logger. These measures
+are defense in depth, **not a validated security sandbox**. Run a publicly
+accessible bot only in an additional disposable, locked-down container or VM
+with no host credentials, sensitive mounts or network access for jobs.
 
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing
@@ -74,30 +71,34 @@ SOURCE_REPO=
 DOCS_URL=
 ```
 
-## Experimental Lune logger
+## Lune environment logger
 
-An independent prototype is available in [`lune_envlogger/`](lune_envlogger/README.md).
-It is not used by the bot, is not a security sandbox, and does not yet provide
-original-source recovery. Its portable corpus results and Lune testing limitations
-are documented alongside it.
+The CLI and the bot both use [`lune_envlogger/`](lune_envlogger/README.md), a
+partial mock of Roblox. It reports observed behavior, not original source.
+It captures `loadstring` arguments as raw bytes when `--recover` or `--chunks`
+is used; it does not recover general strings, untaken paths, or original source.
+`--studio`, `--http`, `--input-text`, `--executor`, `--cfg`, `--keep-harness`,
+`--allow-external`, and a separate `--budget` are unsupported and rejected
+rather than silently ignored. Script HTTP requests are not fetched by the mock;
+this is separate from the bot's guarded fetching of a user-provided link.
+See the compatibility matrix for limits and known behavioral differences.
 
 ## How it works
 
 | piece | what it does |
 |---|---|
-| `catlog/catlog.luau` | the runtime: fake Roblox + executor inside a real Luau VM, records every call, property write, remote and error |
-| `catlog/harness.py` | builds the harness, runs it, collects the trace |
-| `catlog/engine.py` | turns the trace into readable Luau and keeps the recovered payloads |
-| `catlog/redact.py` | strips every comment, keeps the banner, and refuses to deliver code that no longer compiles |
-| `bot/archive.py` | reads a `.zip` in memory (no extraction to disk) and hands its files back |
-| `bot/chunker.py` | splits an oversized result at a point that cannot be inside a string |
-| `bot/` | Discord front end: prefix commands only, no slash commands, no voice |
+| `lune_envlogger/` | Lune runtime, partial Roblox mock and observed-operation recorder |
+| `tools/run_lune_isolated.sh` | Linux namespace/chroot runner and resource limits |
+| `catlog/lune_engine.py` | converts the bounded driver protocol to a trace and captures loadstring chunks |
+| `catlog/traceout.py` | formats the trace |
+| `catlog/redact.py` | comment cleaning and compile checking for bot output |
+| `bot/` | Discord front end using the same CatLog CLI |
 
 ## Security boundaries
 
 | attack | defence |
 |---|---|
-| script reads `../../bot/main.py` / `.env` | the executor's filesystem is an **in-memory table**; there are no disk calls to abuse |
+| script reads `../../bot/main.py` / `.env` | the mock exposes no host filesystem API; the runtime runs in a separate restricted filesystem (not a security guarantee) |
 | script calls `io.popen` / `os.execute` | that library is not present; the call is recorded as text and nothing runs |
 | script reads `DISCORD_TOKEN` | the token is removed from the child process environment before it starts |
 | hostile attachment filename (`; rm -rf ~`) | argv is a **list**, the file is written to a temp dir with a fixed name, and no shell is involved |
@@ -105,7 +106,7 @@ are documented alongside it.
 | source disclosure | there is no `eval/exec/sh/cat/ls/env/debug/source` command, by design |
 | zip traversal (`../../etc/passwd`) | refused and reported, never used as a path |
 | zip bomb | capped per member and in total, refused rather than decompressed |
-| output pollution | comments stripped by a real lexer (strings and long brackets respected), result must still compile |
+| output pollution | comments are stripped with a lexer; compile checking is attempted when available, but failures can result in the original trace being sent |
 | hostile zip member | path refused and reported; nothing is ever extracted to disk |
 | attachment name as a path | collapsed to `input.<allowed ext>`; the name never reaches the filesystem |
 
@@ -176,12 +177,11 @@ The result is what the script did during one run, written back as Luau. Not
 every obfuscator can be followed to the end; when CatLog cannot finish, the file
 says so instead of pretending otherwise.
 
-## Prometheus / WeAreDevs envlog
+## Obfuscated samples
 
-Prometheus and WeAreDevs samples run through CatLog's instrumented Luau
-runtime. CatLog records only operations observed during that run; it does not
-switch to a static source deobfuscator. WeAreDevs' mixed-case, digit-interleaved
-private globals are treated as absent environment names, not executor APIs.
+All samples use the same Lune logger. Some cannot execute or yield useful traces;
+see `lune_envlogger/CORPUS.md` for measured results. No original source recovery
+is implied.
 
 ## Project links
 

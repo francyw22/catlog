@@ -14,20 +14,23 @@ shift
 for option in "$@"; do
     [[ "$option" == --*=* ]] || { echo "Invalid driver option" >&2; exit 2; }
 done
-lune="$repo/.lune/bin/lune"
-[[ -x "$lune" ]] || { echo "Missing .lune/bin/lune" >&2; exit 2; }
+lune="${LUNE_BIN:-$repo/.lune/bin/lune}"
+[[ -x "$lune" && -f "$lune" ]] || { echo "Lune is not available on this host" >&2; exit 2; }
+lune=$(realpath "$lune")
+seconds="${CATLOG_LUNE_TIMEOUT:-40}"
+[[ "$seconds" =~ ^[0-9]+$ ]] && (( seconds >= 1 && seconds <= 3600 )) || { echo "Invalid timeout" >&2; exit 2; }
 root=$(mktemp -d /tmp/catlog-lune.XXXXXXXX)
 trap 'rmdir "$root"' EXIT
 # The filesystem mounts vanish with the private mount namespace. Environment
 # variables, the original cwd and user home are not carried into the chroot.
-env -i PATH=/usr/bin:/bin ROOT="$root" REPO="$repo" SAMPLE="$sample" \
+env -i PATH=/usr/bin:/bin ROOT="$root" REPO="$repo" SAMPLE="$sample" LUNE="$lune" SECONDS_LIMIT="$seconds" \
     unshare --user --map-root-user --mount --net --pid --fork /bin/bash -c '
 set -euo pipefail
 mount --make-rprivate /
 mount -t tmpfs -o size=64m,nosuid,nodev tmpfs "$ROOT"
 mkdir -p "$ROOT"/{bin,work,lib,lib64,tmp,proc}
 touch "$ROOT/bin/lune"
-mount --bind "$REPO/.lune/bin/lune" "$ROOT/bin/lune"
+mount --bind "$LUNE" "$ROOT/bin/lune"
 mount -o remount,bind,ro "$ROOT/bin/lune"
 mount --bind "$REPO/lune_envlogger" "$ROOT/work"
 mount -o remount,bind,ro "$ROOT/work"
@@ -38,6 +41,6 @@ mount -o remount,bind,ro "$ROOT/lib64"
 mount -t proc -o nosuid,nodev,noexec proc "$ROOT/proc"
 cp "$SAMPLE" "$ROOT/input.lua"
 cd "$ROOT"
-exec /usr/bin/prlimit --as=1073741824 --cpu=30 --fsize=20971520 -- \
-    /usr/bin/timeout 40 /usr/sbin/chroot "$ROOT" /bin/lune run /work/run.luau /input.lua "$@"
+exec /usr/bin/prlimit --as=1073741824 --cpu="$SECONDS_LIMIT" --fsize=20971520 -- \
+    /usr/bin/timeout --foreground -k 2 "$SECONDS_LIMIT" /usr/sbin/chroot "$ROOT" /bin/lune run /work/run.luau /input.lua "$@"
 ' -- "$@"
