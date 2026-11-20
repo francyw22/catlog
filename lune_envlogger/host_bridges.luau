@@ -59,6 +59,75 @@ function Bridges.install(methods, restricted, api, adapters)
             prompt(self, name, player, id, equip, currency)
         end)
     end
+    register('SetHarmonyMemoryTarget', {'Stats'}, function(self, targetMB)
+        instance(self, 'Stats'); assert(api.internalTest, 'SetHarmonyMemoryTarget requires InternalTest capability')
+        integer(targetMB, 'memory target')
+        backend('harmony', 'SetHarmonyMemoryTarget')(targetMB)
+        api.record(self, 'SetHarmonyMemoryTarget', targetMB)
+    end)
+    register('ResetHarmonyMemoryTarget', {'Stats'}, function(self)
+        instance(self, 'Stats'); assert(api.internalTest, 'ResetHarmonyMemoryTarget requires InternalTest capability')
+        backend('harmony', 'ResetHarmonyMemoryTarget')()
+        api.record(self, 'ResetHarmonyMemoryTarget')
+    end)
+    register('GetHarmonyQualityLevel', {'Stats'}, function(self)
+        instance(self, 'Stats'); assert(api.internalTest, 'GetHarmonyQualityLevel requires InternalTest capability')
+        local value = backend('harmony', 'GetHarmonyQualityLevel')()
+        assert(type(value) == 'number' and value == value and value >= 0 and value <= 100 and value % 1 == 0,
+            'host returned invalid quality level')
+        return value
+    end)
+    register('PromptBulkPurchase', {'MarketplaceService'}, function(self, player, lineItems, options)
+        instance(self, 'MarketplaceService'); instance(player, 'Player')
+        assert(api.serverMode and api.serverPlayer(player), 'bulk purchase requires a player in the simulated server')
+        assert(type(lineItems) == 'table' and #lineItems >= 1 and #lineItems <= 20, 'bulk purchase requires 1 to 20 items')
+        assert(type(options) == 'table', 'bulk purchase options must be a dictionary')
+        local copied, count = {}, 0
+        for k, item in pairs(lineItems) do
+            count += 1
+            assert(type(k) == 'number' and k % 1 == 0 and k >= 1 and k <= #lineItems and type(item) == 'table',
+                'lineItems must be a dense array of dictionaries')
+            enum(item.Type, api.enum.MarketplaceProductType)
+            assert(type(item.Id) == 'string' and #item.Id > 0, 'item Id must be a nonempty string')
+            local entry = {Type=item.Type, Id=item.Id}
+            if item.PurchaseOptions ~= nil then
+                local purchase = item.PurchaseOptions
+                assert(type(purchase) == 'table' and #purchase <= 1, 'at most one purchase option is allowed')
+                local length = 0
+                for index, value in pairs(purchase) do
+                    length += 1
+                    assert(index == 1 and type(value) == 'table', 'invalid purchase option')
+                    enum(value.Type, api.enum.PurchaseOption)
+                    if value.Type == api.enum.PurchaseOption.TimedOption then
+                        assert(type(value.Value) == 'number' and value.Value > 0 and value.Value < math.huge,
+                            'timed option requires positive finite seconds')
+                    end
+                    entry.PurchaseOptions = {{Type=value.Type, Value=value.Value}}
+                end
+                assert(length == #purchase, 'purchase options must be a dense array')
+                if length == 0 then entry.PurchaseOptions = {} end
+            end
+            copied[k] = entry
+        end
+        assert(count == #lineItems, 'lineItems must be a dense array')
+        backend('commerce', 'PromptBulkPurchase')(player, copied, table.clone(options))
+        api.record(self, 'PromptBulkPurchase', player, lineItems, options)
+    end)
+    register('FireClient', {'RemoteEvent', 'UnreliableRemoteEvent'}, function(self, player, ...)
+        assert((api.objects[self] == 'RemoteEvent' or api.objects[self] == 'UnreliableRemoteEvent')
+            and not api.destroyed[self], 'expected a live remote event')
+        instance(player, 'Player')
+        assert(api.serverMode and api.serverPlayer(player), 'FireClient requires a player in the simulated server')
+        backend('network', 'FireClient')(self, player, ...)
+        api.record(self, 'FireClient', player, ...)
+    end)
+    register('FireAllClients', {'RemoteEvent', 'UnreliableRemoteEvent'}, function(self, ...)
+        assert((api.objects[self] == 'RemoteEvent' or api.objects[self] == 'UnreliableRemoteEvent')
+            and not api.destroyed[self], 'expected a live remote event')
+        assert(api.serverMode, 'FireAllClients requires the simulated server')
+        backend('network', 'FireAllClients')(self, ...)
+        api.record(self, 'FireAllClients', ...)
+    end)
     register('InspectPlayerFromUserId', {'GuiService'}, function(self, userId)
         instance(self, 'GuiService'); integer(userId, 'user ID')
         backend('avatar', 'InspectPlayerFromUserId')(userId)
@@ -69,6 +138,25 @@ function Bridges.install(methods, restricted, api, adapters)
         assert(type(name) == 'string', 'player name must be a string')
         backend('avatar', 'InspectPlayerFromHumanoidDescription')(description, name)
         api.record(self, 'InspectPlayerFromHumanoidDescription', description, name)
+    end)
+    register('ReplaceBodyPartR15', {'Humanoid'}, function(self, bodyPart, replacement)
+        instance(self, 'Humanoid'); instance(replacement, 'BasePart')
+        enum(bodyPart, api.enum.BodyPartR15)
+        local character = self.Parent
+        if self.RigType ~= api.enum.HumanoidRigType.R15 or character == nil
+            or not api.objects[character] or not api.isA(character, 'Model') or bodyPart.Name == 'Unknown' then return false end
+        local partName = bodyPart.Name == 'RootPart' and 'HumanoidRootPart' or bodyPart.Name
+        local old = methods.FindFirstChild(character, partName)
+        if not old or not api.isA(old, 'BasePart') then return false end
+        assert(replacement ~= old and replacement.Name == partName, 'replacement part name must match body part')
+        local success = backend('avatar', 'ReplaceBodyPartR15')(self, bodyPart, replacement)
+        assert(type(success) == 'boolean', 'avatar adapter must return a boolean')
+        if success then
+            assert(replacement.Parent == character and old.Parent ~= character,
+                'avatar adapter reported success without replacing the body part')
+        end
+        api.record(self, 'ReplaceBodyPartR15', bodyPart, replacement)
+        return success
     end)
     register('GetAppliedDescription', {'Humanoid'}, function(self)
         instance(self, 'Humanoid')
@@ -90,6 +178,14 @@ function Bridges.install(methods, restricted, api, adapters)
         assert((class == 'ParticleEmitter' or class == 'Trail') and not api.destroyed[self], 'Clear requires a live emitter or trail')
         backend('effects', 'Clear')(self)
         api.record(self, 'Clear')
+    end)
+    register('SetInputDevice', {'SoundService'}, function(self, nameOrInstance, guidOrPin)
+        instance(self, 'SoundService'); assert(api.internalTest, 'SetInputDevice requires InternalTest capability')
+        assert(type(nameOrInstance) == 'string' or (api.objects[nameOrInstance] and not api.destroyed[nameOrInstance]),
+            'input device must be a name or live Instance')
+        assert(type(guidOrPin) == 'string', 'input device GUID or pin must be a string')
+        backend('audio', 'SetInputDevice')(nameOrInstance, guidOrPin)
+        api.record(self, 'SetInputDevice', nameOrInstance, guidOrPin)
     end)
     register('PlayLocalSound', {'SoundService'}, function(self, sound)
         instance(self, 'SoundService'); instance(sound, 'Sound')

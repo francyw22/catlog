@@ -16,6 +16,10 @@ local Path2D = require('./path2d')
 local TextMeasure = require('./text_measure')
 local FixedSimulation = require('./fixed_simulation')
 local HostBridges = require('./host_bridges')
+local Secrets = require('./secrets')
+local PlanarJoin = require('./planar_join')
+local Receipts = require('./receipts')
+local WebStream = require('./web_stream')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -32,11 +36,29 @@ function Logger.new(deps, options)
         assert(type(options.localeId) == 'string' and #options.localeId > 0, 'localeId must be a nonempty string')
     end
     assert(options.fixedSimulation == nil or type(options.fixedSimulation) == 'boolean', 'fixedSimulation must be boolean')
+    assert(options.serverMode == nil or type(options.serverMode) == 'boolean', 'serverMode must be boolean')
+    assert(options.studioMode == nil or type(options.studioMode) == 'boolean', 'studioMode must be boolean')
+    if options.serverPlayers ~= nil then
+        assert(options.serverMode and type(options.serverPlayers) == 'table', 'serverPlayers requires serverMode and an array')
+        local ids, count = {}, 0
+        for index, player in pairs(options.serverPlayers) do
+            count += 1
+            assert(type(index) == 'number' and index >= 1 and index % 1 == 0 and index <= #options.serverPlayers,
+                'serverPlayers must be a dense array')
+            assert(type(player) == 'table' and type(player.userId) == 'number' and player.userId > 0
+                and player.userId < math.huge and player.userId % 1 == 0 and not ids[player.userId], 'invalid or duplicate userId')
+            assert(type(player.name) == 'string' and #player.name > 0, 'player name must be nonempty')
+            assert(player.localeId == nil or (type(player.localeId) == 'string' and #player.localeId > 0), 'invalid player locale')
+            ids[player.userId] = true
+        end
+        assert(count == #options.serverPlayers, 'serverPlayers must be a dense array')
+    end
     assert(options.internalTestCapabilities == nil or type(options.internalTestCapabilities) == 'boolean',
         'internalTestCapabilities must be boolean')
     assert(deps.totalMemoryUsageMb == nil or type(deps.totalMemoryUsageMb) == 'function', 'totalMemoryUsageMb must be a function')
     assert(deps.audioMixerTime == nil or type(deps.audioMixerTime) == 'function', 'audioMixerTime must be a function')
     assert(deps.physicsMetrics == nil or type(deps.physicsMetrics) == 'function', 'physicsMetrics must be a function')
+    assert(deps.getSecret == nil or type(deps.getSecret) == 'function', 'getSecret must be a function')
     if options.memoryCategoryNames ~= nil then
         assert(type(options.memoryCategoryNames) == 'table', 'memoryCategoryNames must be an array')
         for _, name in ipairs(options.memoryCategoryNames) do assert(type(name) == 'string', 'memory category must be a string') end
@@ -60,6 +82,7 @@ function Logger.new(deps, options)
     end
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
+    local secrets = Secrets.new(mockTypes)
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
     local listenerKind, listenerValue, lastMixerTime
@@ -179,7 +202,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d, fixedSimulation
+    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d, fixedSimulation, receipts, webStream
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -302,6 +325,7 @@ function Logger.new(deps, options)
         GetServerTimeNow={'Workspace'}, GetMemoryUsageMbAllCategories={'Stats'}, GetMemoryCategoryNames={'Stats'},
         GetTotalMemoryUsageMb={'Stats'}, GetMixerTime={'SoundService'}, SetTextureOffset={'Beam'},
         GetRealPhysicsFPS={'Workspace'}, GetPhysicsThrottling={'Workspace'}, GetNumAwakeParts={'Workspace'},
+        BindReceiptHandler={'MarketplaceService'},
         CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
         BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'}, BindActivate={'ContextActionService'}, UnbindActivate={'ContextActionService'},
         UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
@@ -319,7 +343,7 @@ function Logger.new(deps, options)
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid', 'Model'},
         Move={'Humanoid'}, GetMoveVelocity={'Humanoid'}, GetLimb={'Humanoid'}, GetBodyPartR15={'Humanoid'}, GetRelativeVelocityAtFloor={'Humanoid'},
-        PGSIsEnabled={'Workspace'}, UnjoinFromOutsiders={'Workspace'},
+        PGSIsEnabled={'Workspace'}, UnjoinFromOutsiders={'Workspace'}, JoinToOutsiders={'Workspace'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
         GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'}, AddAccessory={'Humanoid'}, EquipTool={'Humanoid'}, UnequipTools={'Humanoid'}, BuildRigFromAttachments={'Humanoid'},
         GetCurrentLocalToolIcon={'ContextActionService'},
@@ -349,7 +373,8 @@ function Logger.new(deps, options)
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
         RemovePersistentPlayer={'Model'}, GetPersistentPlayers={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'}, GetMoonPhase={'Lighting'}, GetSunDirection={'Lighting'}, GetMoonDirection={'Lighting'},
-        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'},
+        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'}, GetSecret={'HttpService'},
+        CreateWebStreamClient={'HttpService'},
         GenerateGUID={'HttpService'}, AddItem={'Debris'},
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'}, GetConstraints={'Attachment'},
         RegisterCollisionGroup={'PhysicsService'}, UnregisterCollisionGroup={'PhysicsService'},
@@ -621,6 +646,7 @@ function Logger.new(deps, options)
                     return camera
                 end
                 if objects[obj] == 'Players' and key == 'LocalPlayer' then
+                    if options.serverMode then return nil end
                     local player = make('Player')
                     properties[player].Name = options.localPlayerName or 'Player'
                     properties[player].UserId = options.localPlayerUserId
@@ -2141,6 +2167,13 @@ function Logger.new(deps, options)
         assert(environment.typeof(frameSize) == 'Vector2' and frameSize.Y >= 0, 'frameSize must be a nonnegative Vector2')
         return TextMeasure.measure(text, fontSize, frameSize.X, deps.roblox.Vector2)
     end
+    function methods:BindReceiptHandler(kind, callback, filter)
+        assert(objects[self] == 'MarketplaceService' and options.serverMode and receipts,
+            'BindReceiptHandler requires the simulated server mode')
+        local connection = receipts.bind(kind, callback, filter)
+        emit(names[self] .. ':BindReceiptHandler(' .. args(kind, callback, filter) .. ')')
+        return connection
+    end
     function methods:GetMemoryCategoryNames()
         assert(objects[self] == 'Stats', 'GetMemoryCategoryNames requires Stats')
         assert(options.internalTestCapabilities == true, 'GetMemoryCategoryNames requires InternalTest capability')
@@ -2412,6 +2445,22 @@ function Logger.new(deps, options)
             .. '-' .. string.sub(hex, 17, 20) .. '-' .. string.sub(hex, 21, 32)
         return wrapped and ('{' .. guid .. '}') or guid
     end
+    function methods:CreateWebStreamClient(kind, requestOptions)
+        assert(objects[self] == 'HttpService' and options.studioMode and webStream,
+            'CreateWebStreamClient requires simulated Studio mode')
+        local client = webStream.create(kind, requestOptions)
+        serial += 1
+        names[client] = 'stream' .. serial
+        emit('local ' .. names[client] .. ' = ' .. names[self] .. ':CreateWebStreamClient(' .. args(kind, requestOptions) .. ')')
+        return client
+    end
+    function methods:GetSecret(key)
+        assert(objects[self] == 'HttpService' and type(key) == 'string' and #key > 0, 'GetSecret expects a nonempty key')
+        assert(deps.getSecret, 'no host secret store is configured')
+        local value = deps.getSecret(key)
+        assert(type(value) == 'string', 'secret does not exist or the store returned an invalid value')
+        return secrets.new(value)
+    end
     function methods:JSONEncode(value)
         assert(objects[self] == 'HttpService' and deps.jsonEncode, 'JSON encoding unavailable')
         return deps.jsonEncode(value)
@@ -2428,7 +2477,7 @@ function Logger.new(deps, options)
     end
     function methods:GetPlayers()
         assert(objects[self] == 'Players', 'GetPlayers is only available on Players')
-        local localPlayer = self.LocalPlayer
+        if not options.serverMode then local _ = self.LocalPlayer end
         local result = {}
         for _, child in ipairs(children[self]) do
             if objects[child] == 'Player' then table.insert(result, child) end
@@ -2690,6 +2739,16 @@ function Logger.new(deps, options)
             table.insert(children[game], obj)
             local expression = propertyAccess and ('game.' .. name) or ('game:GetService(' .. quote(name) .. ')')
             emit('local ' .. names[obj] .. ' = ' .. expression)
+            if name == 'Players' and options.serverMode then
+                for _, entry in ipairs(options.serverPlayers or {}) do
+                    local player = make('Player')
+                    properties[player].Name, properties[player].UserId = entry.name, entry.userId
+                    properties[player].LocaleId = entry.localeId or 'en-us'
+                    parents[player] = obj
+                    table.insert(children[obj], player)
+                    emit('local ' .. names[player] .. ' = ' .. names[obj] .. ':GetPlayerByUserId(' .. quote(entry.userId) .. ')')
+                end
+            end
         end
         return services[name]
     end
@@ -2735,6 +2794,50 @@ function Logger.new(deps, options)
         assert(objects[self] == 'RunService' and type(name) == 'string', 'UnbindFromRenderStep requires a name')
         renderBindings[name] = nil
         emit(names[self] .. ':UnbindFromRenderStep(' .. quote(name) .. ')')
+    end
+    function methods:JoinToOutsiders(parts, mode)
+        assert(objects[self] == 'Workspace' and type(parts) == 'table' and deps.roblox.Enum and joints,
+            'JoinToOutsiders expects a list of parts')
+        inputEnum(mode, deps.roblox.Enum.JointCreationMode)
+        local selected, selectedSet, serialized, outsiders = {}, {}, {}, {}
+        for _, part in ipairs(parts) do
+            assert(objects[part] and methods.IsA(part, 'BasePart') and not destroyed[part], 'list must contain live BaseParts')
+            if not selectedSet[part] then
+                selectedSet[part] = true
+                table.insert(serialized, quote(part))
+                local ancestor = parents[part]
+                while ancestor and ancestor ~= self do ancestor = parents[ancestor] end
+                if ancestor == self then table.insert(selected, part) end
+            end
+        end
+        if mode ~= deps.roblox.Enum.JointCreationMode.None and #selected > 0 then
+            for _, part in ipairs(methods.GetDescendants(self)) do
+                if methods.IsA(part, 'BasePart') and not selectedSet[part] then
+                    assert(objects[part] ~= 'Terrain', 'surface joining with Terrain is unsupported')
+                    table.insert(outsiders, part)
+                end
+            end
+            local planned = PlanarJoin.plan(selected, outsiders, {
+                objects=objects, properties=properties, enum=deps.roblox.Enum,
+                connected=function(a, b)
+                    for _, joint in ipairs(joints.getJoints(a)) do
+                        local p = properties[joint]
+                        if (p.Part0 == a and p.Part1 == b) or (p.Part0 == b and p.Part1 == a) then return true end
+                    end
+                    return false
+                end,
+            })
+            emit(names[self] .. ':JoinToOutsiders({' .. table.concat(serialized, ', ') .. '}, ' .. quote(mode) .. ')')
+            for _, pair in ipairs(planned) do
+                local weld = make('Weld')
+                emit('local ' .. names[weld] .. ' = Instance.new("Weld")')
+                weld.Part0, weld.Part1 = pair[1], pair[2]
+                weld.C0, weld.C1 = pair[1].CFrame:ToObjectSpace(pair[2].CFrame), deps.roblox.CFrame.new()
+                weld.Parent = pair[1]
+            end
+        else
+            emit(names[self] .. ':JoinToOutsiders({' .. table.concat(serialized, ', ') .. '}, ' .. quote(mode) .. ')')
+        end
     end
     function methods:UnjoinFromOutsiders(parts)
         assert(objects[self] == 'Workspace' and type(parts) == 'table', 'UnjoinFromOutsiders expects a list of parts')
@@ -2806,15 +2909,15 @@ function Logger.new(deps, options)
     end
     function methods:IsClient()
         assert(objects[self] == 'RunService', 'IsClient is only available on RunService')
-        return true
+        return not options.serverMode
     end
     function methods:IsServer()
         assert(objects[self] == 'RunService', 'IsServer is only available on RunService')
-        return false
+        return options.serverMode == true
     end
     function methods:IsStudio()
         assert(objects[self] == 'RunService', 'IsStudio is only available on RunService')
-        return false
+        return options.studioMode == true
     end
     function methods:IsRunning()
         assert(objects[self] == 'RunService', 'IsRunning is only available on RunService')
@@ -2917,6 +3020,17 @@ function Logger.new(deps, options)
         if detected == 'vector' then return 'Vector3' end
         return detected
     end
+    if options.serverMode and deps.roblox.Enum then
+        receipts = Receipts.new({enum=deps.roblox.Enum, typeof=environment.typeof, mockTypes=mockTypes})
+    end
+    if options.studioMode and deps.roblox.Enum then
+        webStream = WebStream.new({enum=deps.roblox.Enum, typeof=environment.typeof, mockTypes=mockTypes,
+            signal=signal, fire=fireSignal, open=function(kind, requestOptions, notify)
+                local adapter = deps.adapters and deps.adapters.webstream
+                assert(type(adapter) == 'table' and type(adapter.Open) == 'function', 'web stream host adapter is unavailable')
+                return adapter.Open(kind, requestOptions, notify)
+            end})
+    end
     if options.fixedSimulation == true and deps.roblox.Enum then
         fixedSimulation = FixedSimulation.new({enum=deps.roblox.Enum, typeof=environment.typeof,
             clock=scheduler.clock, invoke=scheduler.invoke, limited=scheduler.limited, exhaust=scheduler.exhaust,
@@ -2984,6 +3098,8 @@ function Logger.new(deps, options)
         objects=objects, destroyed=destroyed, properties=properties, isA=methods.IsA,
         typeof=environment.typeof, enum=deps.roblox.Enum,
         localPlayer=function() return createService('Players', false).LocalPlayer end,
+        serverMode=options.serverMode == true, internalTest=options.internalTestCapabilities == true,
+        serverPlayer=function(player) return parents[player] == createService('Players', false) end,
         record=function(obj, method, ...) emit(names[obj] .. ':' .. method .. '(' .. args(...) .. ')') end,
         propertyChanged=function(obj, key)
             if connections[obj].Changed then fireSignal(connections[obj].Changed, key) end
@@ -3011,6 +3127,12 @@ function Logger.new(deps, options)
         return result
     end
     local instanceLogger, used = {}, false
+    -- Explicit host-only simulated receipt delivery; never exposed to scripts.
+    -- No payment is made, and unhandled/errors are reported to the host.
+    function instanceLogger.deliverReceipt(receipt)
+        assert(receipts and used, 'receipt delivery requires an initialized simulated server')
+        return receipts.deliver(receipt)
+    end
     function instanceLogger.run(source)
         assert(not used, 'logger instances are single-use')
         used = true

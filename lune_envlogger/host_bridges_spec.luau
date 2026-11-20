@@ -18,6 +18,15 @@ adapters.avatar.GetAppliedDescription = function(humanoid)
     log('GetAppliedDescription', humanoid)
     return humanoid:FindFirstChildOfClass('HumanoidDescription')
 end
+adapters.avatar.ReplaceBodyPartR15 = function(humanoid, bodyPart, replacement)
+    log('ReplaceBodyPartR15', humanoid, bodyPart, replacement)
+    local character = humanoid.Parent
+    local old = character:FindFirstChild(bodyPart.Name)
+    replacement.CFrame = old.CFrame
+    old.Parent = nil
+    replacement.Parent = character
+    return true
+end
 adapters.effects.Emit = function(...) log('Emit', ...) end
 adapters.effects.Clear = function(...) log('Clear', ...) end
 adapters.audio.PlayLocalSound = function(...) log('PlayLocalSound', ...) end
@@ -74,9 +83,19 @@ target:GetPropertyChangedSignal('TextureID'):Connect(function() changes += 1 end
 target:ApplyMesh(source)
 assert(target.TextureID == source.TextureID and changes == 1)
 assert(not pcall(function() target:ApplyMesh(Instance.new('Part')) end))
+local rig = Instance.new('Model')
+local h = Instance.new('Humanoid', rig); h.RigType = Enum.HumanoidRigType.R15
+local missingPart = Instance.new('Part'); missingPart.Name = 'LeftHand'
+assert(not h:ReplaceBodyPartR15(Enum.BodyPartR15.LeftHand, missingPart))
+local old = Instance.new('Part', rig); old.Name = 'Head'; old.Position = Vector3.new(3,4,5)
+local replacement = Instance.new('Part'); replacement.Name = 'Head'
+assert(h:ReplaceBodyPartR15(Enum.BodyPartR15.Head, replacement))
+assert(old.Parent == nil and replacement.Parent == rig and replacement.Position == Vector3.new(3,4,5))
+assert(not pcall(function() h:ReplaceBodyPartR15(Enum.BodyPartR15.Head, Instance.new('Part')) end))
 ]])
 assert(result.status == 'finished', result.error)
-assert(#calls == 17, 'unexpected number of adapter calls: ' .. #calls)
+assert(#calls == 18, 'unexpected number of adapter calls: ' .. #calls)
+assert(calls[18].name == 'ReplaceBodyPartR15')
 assert(calls[1].name == 'PromptRobloxSubscriptionPurchase' and calls[1].values.n == 1)
 assert(calls[2].name == 'PromptSubscriptionPurchase' and calls[2].values[2] == 'sub_123')
 assert(calls[4].name == 'PromptPurchase' and calls[4].values[2] == 11 and calls[4].values[3] == false)

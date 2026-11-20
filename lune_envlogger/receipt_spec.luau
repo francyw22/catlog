@@ -1,0 +1,40 @@
+-- Host-driven simulated receipt routing: this does not connect to Roblox.
+local Logger = require('./logger')
+local roblox = require('@lune/roblox')
+local luau = require('@lune/luau')
+local function new(options)
+    return Logger.new({roblox=roblox, reflection=roblox.getReflectionDatabase(), typeof=typeof,
+        load=function(source, env)
+            local fn = luau.load(source, {environment=env, injectGlobals=false})
+            setfenv(fn, env)
+            return fn
+        end}, options)
+end
+local logger = new({serverMode=true})
+local result = logger.run([[
+local run = game:GetService('RunService')
+assert(run:IsServer() and not run:IsClient())
+local players = game:GetService('Players')
+assert(players.LocalPlayer == nil and #players:GetPlayers() == 0)
+local market = game:GetService('MarketplaceService')
+local connection = market:BindReceiptHandler(Enum.ReceiptType.DeveloperProduct, function(receipt)
+    print('receipt', receipt.ProductId)
+    return Enum.ReceiptDecision.Processed
+end, {37})
+assert(typeof(connection) == 'RBXScriptConnection' and connection.Connected)
+assert(not pcall(function() market:BindReceiptHandler(Enum.ReceiptType.DeveloperProduct, function() end, {37}) end))
+]])
+assert(result.status == 'finished', result.error)
+local decision, reason = logger.deliverReceipt({ReceiptType=roblox.Enum.ReceiptType.DeveloperProduct, ProductId=37})
+assert(decision == roblox.Enum.ReceiptDecision.Processed and reason == nil)
+assert(table.find(result.events, 'print("receipt", 37)'))
+decision, reason = logger.deliverReceipt({ReceiptType=roblox.Enum.ReceiptType.DeveloperProduct, ProductId=38})
+assert(decision == nil and reason == 'unhandled')
+local client = new()
+local unavailable = client.run([[
+assert(not pcall(function()
+    game:GetService('MarketplaceService'):BindReceiptHandler(Enum.ReceiptType.DeveloperProduct, function() end)
+end))
+]])
+assert(unavailable.status == 'finished', unavailable.error)
+assert(not pcall(function() client.deliverReceipt({}) end))

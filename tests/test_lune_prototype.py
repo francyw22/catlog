@@ -1119,6 +1119,50 @@ assert(workspace:GetServerTimeNow() == 1700000000.5)
             bad = subprocess.run(command + ['--player-user-id=0'], cwd=ROOT, capture_output=True, timeout=20)
             self.assertNotEqual(bad.returncode, 0)
 
+    def test_isolated_driver_options_when_supported(self):
+        binary = ROOT / '.lune/bin/lune'
+        if not binary.exists() or not shutil.which('unshare') or not Path('/usr/sbin/chroot').exists():
+            self.skipTest('isolated Linux runner not installed')
+        source = '''assert(game:GetService('Players').LocalPlayer.Name == '$(echo literal)')
+assert(game:GetService('Players').LocalPlayer.UserId == 12345)
+print('isolated options')'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'options.luau'
+            path.write_text(source, encoding='utf-8')
+            proc = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(path),
+                                   '--player-name=$(echo literal)', '--player-user-id=12345'],
+                                  cwd=ROOT, capture_output=True, timeout=30)
+        if proc.returncode and b'Operation not permitted' in proc.stderr:
+            self.skipTest('unprivileged namespaces disabled')
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+        result = json.loads(proc.stdout)
+        self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
+        self.assertIn('print("isolated options")', [bytes.fromhex(v).decode() for v in result['events_hex']])
+
+    def test_host_web_stream_lifecycle_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/web_stream_spec.luau')],
+                              cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+
+    def test_server_transport_bridges_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/server_bridge_spec.luau')],
+                              cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+
+    def test_simulated_server_receipts_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/receipt_spec.luau')],
+                              cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+
     def test_explicit_host_bridges_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
         if not binary:
@@ -1142,6 +1186,45 @@ assert(workspace:GetServerTimeNow() == 1700000000.5)
         proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/sensor_spec.luau')],
                               cwd=ROOT, capture_output=True, timeout=20)
         self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+
+    def test_planar_surface_joins_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        source = '''local folder = Instance.new('Folder', workspace)
+local a = Instance.new('Part', folder); a.Size = Vector3.new(2,2,2); a.Position = Vector3.new(0,0,0)
+local b = Instance.new('Part', folder); b.Size = Vector3.new(2,2,2); b.Position = Vector3.new(2,0,0)
+local c = Instance.new('Part', folder); c.Size = Vector3.new(2,2,2); c.Position = Vector3.new(4,0,0)
+a.RightSurface = Enum.SurfaceType.Weld
+b.LeftSurface = Enum.SurfaceType.Weld; b.RightSurface = Enum.SurfaceType.Weld
+c.LeftSurface = Enum.SurfaceType.Weld
+workspace:JoinToOutsiders({a, b}, Enum.JointCreationMode.None)
+assert(#a:GetJoints() == 0 and #b:GetJoints() == 0)
+workspace:JoinToOutsiders({a, b}, Enum.JointCreationMode.All)
+assert(#a:GetJoints() == 0 and #b:GetJoints() == 1 and #c:GetJoints() == 1)
+local weld = b:GetJoints()[1]
+assert(weld:IsA('Weld') and weld.Part0 == b and weld.Part1 == c)
+assert(weld.C0 == b.CFrame:ToObjectSpace(c.CFrame) and weld.C1 == CFrame.new())
+workspace:JoinToOutsiders({a, b, b}, Enum.JointCreationMode.Surface)
+assert(#b:GetJoints() == 1)
+workspace:UnjoinFromOutsiders({b})
+assert(#b:GetJoints() == 0 and #c:GetJoints() == 0)
+b.LeftSurface = Enum.SurfaceType.Hinge
+assert(not pcall(function() workspace:JoinToOutsiders({a}, Enum.JointCreationMode.All) end))
+assert(#a:GetJoints() == 0)
+b.LeftSurface = Enum.SurfaceType.Weld
+b.CFrame = CFrame.new(2,0,0) * CFrame.Angles(0,0.5,0)
+assert(not pcall(function() workspace:JoinToOutsiders({a}, Enum.JointCreationMode.All) end))
+assert(#a:GetJoints() == 0)
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'joins.luau'
+            path.write_text(source, encoding='utf-8')
+            proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path)],
+                                  cwd=ROOT, capture_output=True, timeout=20)
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+            result = json.loads(proc.stdout)
+            self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
 
     def test_fixed_simulation_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')

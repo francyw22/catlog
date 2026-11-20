@@ -46,7 +46,9 @@ providers explicitly error; no Roblox engine, audio mixer, or physics telemetry
 is implied. The `memoryCategoryNames` option supplies a list for the
 InternalTest-only category query; see `host_services_spec.luau` for examples.
 Virtual input reports unavailable (`nil`) and an untextured beam offset is a
-no-op; textured beam animation is not implemented.
+no-op; textured beam animation is not implemented. A bounded planar join planner
+supports explicit weldable surfaces on aligned blocks; unsupported geometry
+errors instead of silently inventing joints.
 
 Optional `deps.adapters` callbacks bridge selected commerce prompts, avatar
 inspection and descriptions, particle/trail commands, local audio, controller
@@ -57,6 +59,23 @@ render or play audio. A host adapter is trusted code and may cause real side
 effects, including purchases. Never connect such callbacks to untrusted scripts;
 the host is responsible for authorization, consent, isolation and the backend
 semantics. Mesh metadata copying alone does not supply collision geometry.
+
+For embedded hosts, `serverMode=true` selects a **simulated** server;
+`serverPlayers` can provide explicit `{userId, name, localeId?}` fixtures.
+The host can deliver a simulated receipt through `logger.deliverReceipt(...)`;
+handlers are filtered and disconnectable, but there is no real purchase,
+retry, transaction persistence or yielding-handler support. Server remote sends
+and bulk purchase require explicit trusted transport callbacks. `studioMode=true`
+permits host-backed stream clients: their lifecycle is simulated and the
+backend must provide the actual connection. By default no connection is opened.
+Internal Harmony controls and microphone selection require both
+`internalTestCapabilities=true` and trusted backend callbacks.
+
+An optional `deps.getSecret` callback supports opaque Secret values with prefix
+and suffix transformations. No secret store or HTTP integration is built in.
+This prototype is **not a vault**; do not inject actual credentials into a
+logger running untrusted code. See `receipt_spec.luau`, `server_bridge_spec.luau`
+and `web_stream_spec.luau` for fixture contracts and tests.
 
 It serializes **observed operations**, not original source. Unknown values are
 marked as unsupported; callbacks are approximated in separate coroutines and
@@ -103,8 +122,9 @@ lune run lune_envlogger/run.luau /path/to/input.lua --fixed-simulation=true
 # Simulated server clock, not a connection or synchronization:
 lune run lune_envlogger/run.luau /path/to/input.lua --server-epoch=1700000000
 # Linux only: adds namespaces, an isolated temporary root and resource limits.
+# Options are forwarded as separate arguments, not shell-interpolated.
 # This is defense in depth, not a security guarantee.
-tools/run_lune_isolated.sh /path/to/input.lua
+tools/run_lune_isolated.sh /path/to/input.lua --player-user-id=12345 --player-name=Fixture
 ```
 
 The driver prints one JSON object: protocol `version`, status, hex-encoded

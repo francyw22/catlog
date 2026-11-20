@@ -25,6 +25,126 @@ do
     fixed.advance()
     assert(count == 3 and exhausted)
 end
+-- Portable stream lifecycle; the test host only records data, it opens no socket.
+do
+    local StreamType, State = {}, {}
+    local socket = {EnumType=StreamType}; StreamType.WebSocket = socket
+    local sse = {EnumType=StreamType}; StreamType.SSE = sse
+    for _, name in ipairs({'Connecting', 'Open', 'Closed', 'Error'}) do State[name] = {Name=name} end
+    local notify, sent, closed, types = nil, {}, 0, {}
+    local stream = require('./web_stream').new({enum={WebStreamClientType=StreamType, WebStreamClientState=State},
+        typeof=function(v) return type(v) == 'table' and v.EnumType and 'EnumItem' or typeof(v) end,
+        mockTypes=types, signal=function() return {listeners={}} end,
+        fire=function(sig, ...) for _, fn in ipairs(sig.listeners) do fn(...) end end,
+        open=function(_, _, callback)
+            notify = callback
+            return {send=function(text) table.insert(sent,text) end, close=function() closed += 1 end}
+        end})
+    local c = stream.create(socket, {})
+    local seen = 0
+    table.insert(c.Opened.listeners, function() seen += 1 end)
+    table.insert(c.Closed.listeners, function() seen += 10 end)
+    assert(c.ConnectionState == State.Connecting and types[c] == 'WebStreamClient')
+    assert(not pcall(function() c:Send('early') end))
+    assert(notify('Opened', 200, 'headers'))
+    c:Send('message'); assert(sent[1] == 'message' and seen == 1)
+    c:Close(); c:Close()
+    assert(c.ConnectionState == State.Closed and closed == 1 and seen == 11)
+    assert(not notify('MessageReceived', 'late'))
+end
+-- Host-driven receipt routing has a portable Luau core; no transaction is
+-- generated, persisted or acknowledged unless a supplied handler returns it.
+do
+    local ReceiptType, Decision = {}, {}
+    local function item(family, name) local v={EnumType=family, Name=name}; family[name]=v; return v end
+    local product = item(ReceiptType, 'DeveloperProduct')
+    local transfer = item(ReceiptType, 'RobuxTransferSender')
+    local processed = item(Decision, 'Processed')
+    local pending = item(Decision, 'NotProcessedYet')
+    local types = {}
+    local router = require('./receipts').new({enum={ReceiptType=ReceiptType, ReceiptDecision=Decision},
+        mockTypes=types, typeof=function(v) return type(v) == 'table' and v.EnumType and 'EnumItem' or typeof(v) end})
+    local fallback = router.bind(product, function() return pending end)
+    local filtered = router.bind(product, function(r) r.ProductId = 99; return processed end, {1, 2})
+    assert(types[filtered] == 'RBXScriptConnection' and filtered.Connected)
+    assert(not pcall(function() router.bind(product, function() end, {2}) end))
+    assert(not pcall(function() router.bind(product, function() end) end))
+    assert(not pcall(function() router.bind(transfer, function() end, {1}) end))
+    local input = {ReceiptType=product, ProductId=1}
+    assert(router.deliver(input) == processed and input.ProductId == 1)
+    assert(router.deliver({ReceiptType=product, ProductId=3}) == pending)
+    filtered:Disconnect()
+    assert(not filtered.Connected and router.deliver(input) == pending)
+    fallback:Disconnect()
+    local value, reason = router.deliver(input)
+    assert(value == nil and reason == 'unhandled')
+    local bad = router.bind(product, function() error('failure') end)
+    value, reason = router.deliver(input)
+    assert(value == nil and reason == 'handler_error')
+    bad:Disconnect()
+    local yielding = router.bind(product, function() coroutine.yield(); return processed end)
+    value, reason = router.deliver(input)
+    assert(value == nil and reason == 'handler_yielded')
+    yielding:Disconnect()
+    router.bind(product, function() return 'Processed' end)
+    value, reason = router.deliver(input)
+    assert(value == nil and reason == 'invalid_decision')
+end
+-- Test the join planner itself on both Luau CLI and Lune without depending on
+-- Roblox datatypes; the integration tests use real Lune Vector3/CFrame values.
+do
+    local vectorMeta = {}
+    vectorMeta.__index = function(v, key)
+        if key == 'Magnitude' then return math.sqrt(v.X*v.X + v.Y*v.Y + v.Z*v.Z) end
+        if key == 'Dot' then return function(a, b) return a.X*b.X + a.Y*b.Y + a.Z*b.Z end end
+    end
+    vectorMeta.__sub = function(a, b) return setmetatable({X=a.X-b.X,Y=a.Y-b.Y,Z=a.Z-b.Z}, vectorMeta) end
+    local function vector(x,y,z) return setmetatable({X=x,Y=y,Z=z}, vectorMeta) end
+    local function frame(x)
+        return {Position=vector(x,0,0), XVector=vector(1,0,0), YVector=vector(0,1,0), ZVector=vector(0,0,1),
+            VectorToObjectSpace=function(_, v) return v end}
+    end
+    local shape, surface = {}, {Name='Weld'}
+    local a, b = {}, {}
+    local properties = {[a]={CFrame=frame(0), Size=vector(2,2,2), Shape=shape, RightSurface=surface},
+        [b]={CFrame=frame(2), Size=vector(2,2,2), Shape=shape, LeftSurface=surface}}
+    local api = {objects={[a]='Part', [b]='Part'}, properties=properties, enum={PartType={Block=shape}},
+        connected=function() return false end}
+    local planner = require('./planar_join')
+    local plan = planner.plan({a}, {b}, api)
+    assert(#plan == 1 and plan[1][1] == a and plan[1][2] == b)
+    properties[b].LeftSurface = {Name='Hinge'}
+    assert(not pcall(function() planner.plan({a}, {b}, api) end))
+    properties[b].CFrame = frame(10)
+    assert(#planner.plan({a}, {b}, api) == 0)
+end
+-- Opaque secrets are portable Luau values. Only the trusted host owns an
+-- unwrap capability; this does not make the logger an isolated secret vault.
+do
+    local types = {}
+    local secrets = require('./secrets').new(types, 64)
+    local secret = secrets.new('fixture-value')
+    local derived = secret:AddPrefix('Bearer '):AddSuffix('!')
+    assert(types[secret] == 'Secret' and secrets.unwrap(secret) == 'fixture-value')
+    assert(secrets.unwrap(derived) == 'Bearer fixture-value!')
+    assert(tostring(derived) == '<Secret>' and getmetatable(derived) == 'locked')
+    assert(not pcall(function() derived.Value = 'bad' end))
+    assert(not pcall(function() return derived.Value end))
+    assert(not pcall(function() return secret:AddSuffix(string.rep('x', 65)) end))
+    assert(not pcall(function() return secrets.unwrap({}) end))
+    local injected = Logger.new({load=loader, roblox={}, typeof=typeof,
+        getSecret=function(key) if key == 'TEST' then return 'fixture-value' end end}).run([[
+local secret = game:GetService('HttpService'):GetSecret('TEST')
+assert(typeof(secret) == 'Secret' and tostring(secret) == '<Secret>')
+assert(typeof(secret:AddPrefix('p'):AddSuffix('s')) == 'Secret')
+assert(not pcall(function() return secret.Value end))
+print(secret)
+]])
+    assert(injected.status == 'finished', injected.error)
+    for _, event in ipairs(injected.events) do assert(not string.find(event, 'fixture%-value')) end
+    local missing = new().run([[assert(not pcall(function() game:GetService('HttpService'):GetSecret('TEST') end))]])
+    assert(missing.status == 'finished', missing.error)
+end
 local r = new().run([[
 local folder = Instance.new('Folder')
 folder.Name = 'test'
