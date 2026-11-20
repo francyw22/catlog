@@ -53,7 +53,8 @@ class IsolationDiagnostics(unittest.TestCase):
             fake_stat.chmod(0o755)
             sample = root / 'sample.lua'
             sample.write_text('print("must not run")')
-            env = dict(os.environ, LUNE_BIN='/bin/true', PATH=str(root) + os.pathsep + os.environ.get('PATH', ''))
+            env = dict(os.environ, LUNE_BIN='/bin/true', PATH=str(root) + os.pathsep + os.environ.get('PATH', ''),
+                       CATLOG_STRICT_ISOLATION='1')
             result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
                                     env=env, capture_output=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
@@ -133,47 +134,13 @@ int main(void) {
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
             self.assertEqual(result.stdout, b'synthetic proc fallback ok\n')
 
-    def test_force_unisolated_mode_runs_without_namespaces(self):
-        """CATLOG_FORCE_UNISOLATED=1 runs a working engine without namespaces.
+    def test_default_uses_isolation_when_kernel_allows(self):
+        """Without any configuration the runner must use full isolation when the kernel allows it.
 
-        Hosts like UserLAnd cannot run the isolated runner at all; the opt-in
-        reduced-safety mode must still execute the sample under limits and a
-        clean environment, and announce the reduced safety on stderr.
+        A fake engine that only succeeds inside the chroot (it refuses to run
+        when host files are reachable) proves the default path is the isolated
+        one; no fallback marker may appear.
         """
-        if sys.platform != 'linux' or not shutil.which('gcc'):
-            self.skipTest('Linux and gcc are needed for the fixture')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
-            source.write_text('''#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-int main(int argc, char **argv) {
-  if (getenv("DISCORD_TOKEN")) return 9;
-  /* the runner invokes: <lune> run <run.luau> <input.lua> */
-  const char *input = (argc >= 4) ? argv[3] : NULL;
-  if (!input) return 8;
-  FILE *f = fopen(input, "r");
-  if (!f) return 7;
-  fclose(f);
-  puts("unisolated fixture ran the sample");
-  return 0;
-}
-''')
-            built = subprocess.run(['gcc', str(source), '-o', str(binary)], capture_output=True)
-            if built.returncode:
-                self.skipTest('C compiler not available')
-            sample.write_text('print("hi")')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak',
-                                             CATLOG_FORCE_UNISOLATED='1'),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout, b'unisolated fixture ran the sample\n')
-            self.assertIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
-
-    def test_allow_mode_prefers_isolated_when_it_works(self):
-        """CATLOG_ALLOW_UNISOLATED=1 must not weaken a working isolated setup."""
         if sys.platform != 'linux' or not shutil.which('gcc'):
             self.skipTest('Linux and gcc are needed for the fixture')
         with tempfile.TemporaryDirectory() as tmp:
@@ -193,7 +160,7 @@ int main(void) {
                 self.skipTest('static C compiler not available')
             sample.write_text('print("hi")')
             result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary), CATLOG_ALLOW_UNISOLATED='1'),
+                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
             if result.returncode and b'Operation not permitted' in result.stderr:
                 self.skipTest('kernel namespaces or mounts unavailable')
@@ -201,15 +168,107 @@ int main(void) {
             self.assertEqual(result.stdout, b'fixture reached isolated runtime\n')
             self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
 
+    def test_kernel_refusal_falls_back_automatically_by_default(self):
+        """A kernel that refuses the isolated setup gets the limits-only mode with no configuration.
+
+        The fixture engine works only when the host filesystem is reachable
+        (no chroot): if the runner retried isolation, or failed closed, the
+        run would fail. The fallback must be announced on stderr.
+        """
+        if sys.platform != 'linux' or not shutil.which('gcc'):
+            self.skipTest('Linux and gcc are needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
+            source.write_text('''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  if (getenv("DISCORD_TOKEN")) return 9;
+  /* chroot mode: /input.lua exists only in the isolated root; a run there
+     must fail so the parent falls back; host mode must succeed */
+  if (access("/input.lua", F_OK) == 0) return 5;
+  const char *input = (argc >= 4) ? argv[3] : NULL;
+  if (!input) return 8;
+  FILE *f = fopen(input, "r");
+  if (!f) return 7;
+  fclose(f);
+  puts("unisolated fixture ran the sample");
+  return 0;
+}
+''')
+            built = subprocess.run(['gcc', str(source), '-o', str(binary)], capture_output=True)
+            if built.returncode:
+                self.skipTest('C compiler not available')
+            sample.write_text('print("hi")')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout, b'unisolated fixture ran the sample\n')
+            self.assertIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
+
+    def test_strict_mode_fails_closed_without_running_sample(self):
+        """CATLOG_STRICT_ISOLATION=1 must refuse to run when isolation is impossible."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_stat = root / 'stat'
+            fake_stat.write_text('#!/bin/sh\nexit 1\n')
+            fake_stat.chmod(0o755)
+            sample = root / 'sample.lua'
+            sample.write_text('print("must not run")')
+            env = dict(os.environ, LUNE_BIN='/bin/true',
+                       PATH=str(root) + os.pathsep + os.environ.get('PATH', ''),
+                       CATLOG_STRICT_ISOLATION='1')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=env, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertIn(b'cannot inspect user namespace; execution refused', result.stderr)
+            self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
+
+    def test_sample_failure_after_isolation_is_not_retried(self):
+        """Once isolation is up, the sample's own failure must not trigger a second run.
+
+        The fixture passes the in-chroot `--version` probe, then fails with a
+        distinctive code on the actual run. A retry would print a second JSON
+        line via the fallback; one line and no fallback marker prove a single
+        execution.
+        """
+        if sys.platform != 'linux' or not shutil.which('gcc'):
+            self.skipTest('Linux and gcc are needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
+            source.write_text('''#include <stdio.h>
+#include <string.h>
+int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "--version") == 0) { puts("fake-lune 1.0"); return 0; }
+  fputs("{\\"status\\":\\"finished\\",\\"version\\":1}\\n", stdout);
+  return 7;
+}
+''')
+            built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
+            if built.returncode:
+                self.skipTest('static C compiler not available')
+            sample.write_text('print("hi")')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=dict(os.environ, LUNE_BIN=str(binary)),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+            if result.returncode and b'Operation not permitted' in result.stderr:
+                self.skipTest('kernel namespaces or mounts unavailable')
+            self.assertEqual(result.returncode, 7, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout.count(b'"status":"finished"'), 1)
+            self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
+
     def test_preflight_failure_names_the_missing_kernel_capability(self):
         """The preflight turns runner diagnostics into an actionable sentence."""
         cases = {
             b'CATLOG_ISOLATION_SETUP_FAILED: user namespace was not isolated\n':
-                'CATLOG_ALLOW_UNISOLATED=1',
-            b'unshare: mount /proc/self/ns: Operation not permitted\n':
-                'CATLOG_ALLOW_UNISOLATED=1',
-            b'mount: /tmp/x: permission denied\nCATLOG_ISOLATION_SETUP_FAILED: isolated runner setup failed\n':
-                'CATLOG_ALLOW_UNISOLATED=1',
+                'CATLOG_STRICT_ISOLATION=1',
+            b'CATLOG_ISOLATION_SETUP_FAILED: isolated runtime failed its startup probe\n':
+                'startup check',
             b'something else entirely\n':
                 'isolated Lune preflight failed',
         }

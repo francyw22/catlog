@@ -33,7 +33,10 @@ def problems():
         issues.append('chroot is required by the isolated Lune runner')
     if not issues:
         # Probe the actual runner, including mounts, chroot, dynamic loader and
-        # Lune, rather than accepting a successful unshare /bin/true as proof.
+        # Lune — not a successful unshare /bin/true. The runner tries full
+        # isolation first and automatically falls back to resource limits when
+        # the kernel refuses namespaces (UserLAnd/PRoot), so the preflight only
+        # fails when neither mode can run the sample.
         try:
             with tempfile.TemporaryDirectory(prefix='catlog-check-') as tmp:
                 sample = Path(tmp) / 'check.luau'
@@ -53,21 +56,36 @@ def problems():
     return issues
 
 
-def _runner_failure(stderr: bytes) -> str:
-    """One actionable sentence for a failed preflight, without host details.
+def isolation_warning():
+    """Safety warning to show at startup when the reduced-safety mode is live.
 
-    The runner's diagnostics identify which kernel capability was refused so
-    the operator knows whether the reduced-safety fallback would help.
+    The runner always uses the most protective mode this kernel allows and
+    falls back automatically when the kernel refuses namespaces (UserLAnd,
+    PRoot). That fallback is one accident away from the host, so an operator
+    should know at startup when it is the only mode available.
     """
+    try:
+        with tempfile.TemporaryDirectory(prefix='catlog-check-') as tmp:
+            sample = Path(tmp) / 'check.luau'
+            sample.write_text('print("catlog preflight")\n', encoding='utf-8')
+            env = dict(os.environ, CATLOG_LUNE_TIMEOUT='10')
+            env.pop('DISCORD_TOKEN', None)
+            check = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   env=env, timeout=30)
+        return b'CATLOG_UNISOLATED_FALLBACK' in check.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _runner_failure(stderr: bytes) -> str:
+    """One actionable sentence for a failed preflight, without host details."""
     text = stderr.decode('utf-8', 'replace')
-    blocked = ('Operation not permitted' in text or 'Permission denied' in text
-               or 'permission denied' in text or 'not enough privilege' in text)
+    if 'startup probe' in text:
+        return ('the isolated runtime started but its engine failed a startup check; '
+                'verify the Lune binary and its runtime libraries for this CPU')
     if 'namespace was not isolated' in text or 'cannot inspect' in text:
-        return ('this kernel does not provide usable user/mount/network/PID namespaces '
-                '(common under UserLAnd/PRoot); set CATLOG_ALLOW_UNISOLATED=1 to run with '
-                'resource limits only, or use a host with real namespaces')
-    if 'tmpfs mount was not established' in text or blocked:
-        return ('this kernel refuses the namespace or mount setup the isolated runner needs '
-                '(common under UserLAnd/PRoot); set CATLOG_ALLOW_UNISOLATED=1 to run with '
-                'resource limits only, or use a host with real namespaces')
+        return ('this kernel does not provide usable namespaces and the reduced-safety '
+                'fallback was disabled with CATLOG_STRICT_ISOLATION=1; remove it to run '
+                'with resource limits only, or use a host with real namespaces')
     return 'isolated Lune preflight failed; check namespaces, mounts and runtime libraries'

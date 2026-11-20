@@ -73,27 +73,34 @@ There the runner falls back to a synthetic proc filesystem: Lune only reads
 `/proc/self/exe` to locate its own binary, so the chroot gets exactly that
 symlink and nothing else — no host PIDs and no host proc files.
 
-Hosts whose kernel blocks unprivileged namespaces or mounts entirely (common
-under UserLAnd/PRoot on Android) cannot run the isolated runner at all, and
-`.l` fails closed by design. Startup then says so and names the missing
-capability. If you accept the trade-off you can opt into a reduced-safety
-fallback:
+**Isolation policy: always the most protective mode this kernel allows.** The
+runner tries full isolation first (namespaces, tmpfs chroot, read-only binds,
+rlimits, hard timeout). If the kernel itself refuses the namespaces or mounts —
+common under UserLAnd/PRoot on Android — it automatically retries once with the
+reduced-safety mode: resource limits (`prlimit`), a hard timeout, a clean
+environment and a private work directory, but **no namespaces, chroot or private
+filesystem**. No configuration is needed; on a host with real namespaces nothing
+changes. The fallback only triggers when the kernel refused the setup itself,
+never after the sample already started running: the setup writes a marker
+outside the chroot that the sample cannot reach, and the parent only retries
+when that marker is absent. Every fallback run prints
+`CATLOG_UNISOLATED_FALLBACK` to the log, and startup prints a warning when the
+host can only offer the reduced mode.
+
+To refuse the reduced-safety mode instead — for a multi-user host where a
+fail-closed bot is better than a less isolated one — set:
 
 ```dotenv
-CATLOG_ALLOW_UNISOLATED=1
+CATLOG_STRICT_ISOLATION=1
 ```
 
-The isolated runner is still tried first; only when the kernel refuses it does
-the sample run with resource limits (`prlimit`), a hard timeout, a clean
-environment and a private work directory — but **without namespaces, chroot or
-a private filesystem**. `CATLOG_FORCE_UNISOLATED=1` skips the isolated attempt
-entirely. Every unisolated run prints `CATLOG_UNISOLATED_FALLBACK` to the log.
-The environment logger still mocks the Roblox API and exposes no host
-filesystem API to the script, but this mode is one accident away from the host:
-use it only on a disposable, locked-down machine with no credentials, and
-prefer a real Linux VM or ARM64 host with namespaces for anything exposed to
-strangers. There is no other unsafe fallback. The namespace checks and chroot
-are defense in depth, not a validated sandbox.
+Then `.l` fails closed when the kernel does not provide real namespaces.
+`CATLOG_FORCE_UNISOLATED=1` does the opposite: it skips the isolated attempt
+entirely (useful when the failed attempt is slow). The environment logger still
+mocks the Roblox API and exposes no host filesystem API to the script, but the
+reduced mode is one accident away from the host: prefer a real Linux VM or
+ARM64 host with namespaces for anything exposed to strangers. The namespace
+checks and chroot are defense in depth, not a validated sandbox.
 
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing

@@ -90,11 +90,17 @@ def main() -> None:
         print("CatLog will start, but `.l` cannot run:", file=sys.stderr)
         for line in missing:
             print(f"  - {line}", file=sys.stderr)
-        if any("CATLOG_ALLOW_UNISOLATED" in line for line in missing):
-            print("  To run with reduced safety (no namespaces/chroot, limits only):\n"
-                  "    echo 'CATLOG_ALLOW_UNISOLATED=1' >> .env\n"
-                  "  Only do this on a locked-down host you control; see README.", file=sys.stderr)
         print("  See the README for Lune and isolation requirements.\n", file=sys.stderr)
+    else:
+        try:
+            import lune_setup
+            if lune_setup.isolation_warning():
+                print("WARNING: this kernel refuses namespaces (UserLAnd/PRoot?), so `.l` runs "
+                      "in reduced-safety mode: resource limits and a clean environment, but no "
+                      "namespaces/chroot. Fine for a personal, locked-down host; use a host with "
+                      "real namespaces for anything public.\n", file=sys.stderr)
+        except Exception:  # noqa: BLE001
+            pass
 
     try:
         asyncio.run(botmain.start(cfg))

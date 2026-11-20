@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Defense in depth for experiments, NOT a security guarantee. Requires Linux
-# unprivileged user, PID, network and mount namespaces. Never mount credentials.
+# Defense in depth for experiments, NOT a security guarantee. Never mount credentials.
 #
-# On hosts whose kernel refuses unprivileged namespaces or mounts (UserLAnd,
-# some containers) the isolated runner fails closed. An operator can opt into
-# a reduced-safety fallback with CATLOG_ALLOW_UNISOLATED=1: the isolated
-# runner is still tried first, and only when the kernel refuses it does the
-# sample run with resource limits, a hard timeout, a clean environment and a
-# private work directory — but WITHOUT namespaces, chroot or a private
-# filesystem. CATLOG_FORCE_UNISOLATED=1 skips the isolated attempt outright.
+# Isolation policy — always use the most protective mode this kernel allows:
+#   1. Full isolation (tried first): unprivileged user/mount/network/PID
+#      namespaces, a tmpfs chroot with read-only binds, rlimits, hard timeout.
+#   2. Reduced safety (automatic fallback): when the kernel itself refuses the
+#      namespaces or mounts (UserLAnd/PRoot, some containers), retry once with
+#      rlimits, a hard timeout, a clean environment and a private work
+#      directory — but no namespaces, chroot or private filesystem. Every such
+#      run prints CATLOG_UNISOLATED_FALLBACK on stderr.
+# The fallback only triggers when the kernel refused the setup itself, never
+# after the sample already started: the setup writes an ISOLATION_READY marker
+# (a file outside the chroot, unreachable from inside it) right before the
+# sample runs, and the parent only falls back when that marker is absent.
+# CATLOG_STRICT_ISOLATION=1 fails closed instead of falling back.
+# CATLOG_FORCE_UNISOLATED=1 skips the isolated attempt outright.
 set -euo pipefail
 if [[ $# -lt 1 || ! -f "$1" ]]; then
     echo "usage: $0 path/to/sample.lua [driver options]" >&2
@@ -27,9 +33,15 @@ lune="${LUNE_BIN:-$repo/.lune/bin/lune}"
 lune=$(realpath "$lune")
 seconds="${CATLOG_LUNE_TIMEOUT:-40}"
 [[ "$seconds" =~ ^[0-9]+$ ]] && (( seconds >= 1 && seconds <= 3600 )) || { echo "Invalid timeout" >&2; exit 2; }
+# The marker lives outside the chroot, so only the pre-chroot setup (this
+# script, not the sample) can write it. Empty means isolation never came up.
+marker=$(mktemp /tmp/catlog-lune-ready.XXXXXXXX)
+trap 'rm -f "$marker" 2>/dev/null' EXIT
 
 run_isolated() {
-    local root ns identity
+    # Returns 125 only when the kernel refused the isolated setup before the
+    # sample started; any other code is the sample's own outcome.
+    local root ns identity rc
     root=$(mktemp -d /tmp/catlog-lune.XXXXXXXX)
     # Require actual new namespaces: some user-space environments emulate
     # unshare without creating kernel isolation. A successful exit status
@@ -37,13 +49,16 @@ run_isolated() {
     for ns in user mnt net pid; do
         if ! identity=$(stat -Lc '%d:%i' "/proc/self/ns/$ns" 2>/dev/null); then
             echo "CATLOG_ISOLATION_SETUP_FAILED: cannot inspect $ns namespace; execution refused" >&2
-            return 1
+            rmdir "$root" 2>/dev/null || true
+            return 125
         fi
         printf -v "parent_$ns" '%s' "$identity"
     done
     # The filesystem mounts vanish with the private mount namespace. Environment
     # variables, the original cwd and user home are not carried into the chroot.
+    rc=0
     env -i PATH=/usr/bin:/bin ROOT="$root" REPO="$repo" SAMPLE="$sample" LUNE="$lune" SECONDS_LIMIT="$seconds" \
+        MARKER="$marker" \
         PARENT_USER="$parent_user" PARENT_MNT="$parent_mnt" PARENT_NET="$parent_net" PARENT_PID="$parent_pid" \
         unshare --user --map-root-user --mount --net --pid --fork /bin/bash -c '
 set -euo pipefail
@@ -100,19 +115,34 @@ if ! mount -t proc -o nosuid,nodev,noexec proc "$ROOT/proc" 2>/dev/null; then
     ln -s /bin/lune "$ROOT/proc/self/exe"
 fi
 cp "$SAMPLE" "$ROOT/input.lua"
+# Prove the isolated runtime actually starts (loader, libraries, proc) before
+# handing it the sample. Only then record that isolation came up: the marker
+# is outside the chroot, so the sample itself can never write it.
+if ! /usr/bin/timeout --foreground -k 2 "$SECONDS_LIMIT" \
+        /usr/sbin/chroot "$ROOT" /bin/lune --version >/dev/null 2>&1; then
+    echo "CATLOG_ISOLATION_SETUP_FAILED: isolated runtime failed its startup probe" >&2
+    exit 1
+fi
+echo ok > "$MARKER"
 cd "$ROOT"
 exec /usr/bin/prlimit --as=1073741824 --cpu="$SECONDS_LIMIT" --fsize=20971520 -- \
     /usr/bin/timeout --foreground -k 2 "$SECONDS_LIMIT" /usr/sbin/chroot "$ROOT" /bin/lune run /work/run.luau /input.lua "$@"
-' -- "$@"
-    local rc=$?
+' -- "$@" || rc=$?
+    if [[ ! -s "$marker" ]]; then
+        rmdir "$root" 2>/dev/null || true
+        return 125
+    fi
     rmdir "$root" 2>/dev/null || true
+    # Isolation came up, so any exit code is the sample's own outcome. Remap a
+    # coincidental 125 so the parent never re-runs an already-executed sample.
+    [[ "$rc" == "125" ]] && rc=126
     return "$rc"
 }
 
 run_unisolated() {
-    # Opt-in reduced-safety mode for kernels without usable namespaces: the
-    # sample runs under Lune with rlimits, a hard timeout, a clean environment
-    # and a private working directory, but no namespace, chroot or private
+    # Reduced-safety mode for kernels without usable namespaces: the sample
+    # runs under Lune with rlimits, a hard timeout, a clean environment and a
+    # private working directory, but no namespace, chroot or private
     # filesystem separation from the host. The environment logger still mocks
     # the Roblox API and exposes no host filesystem API to the script.
     local work rc=0
@@ -131,10 +161,12 @@ run_unisolated() {
 
 if [[ "${CATLOG_FORCE_UNISOLATED:-}" == "1" ]]; then
     run_unisolated "$@"
-elif [[ "${CATLOG_ALLOW_UNISOLATED:-}" == "1" ]]; then
-    if ! run_isolated "$@"; then
-        run_unisolated "$@"
-    fi
-else
-    run_isolated "$@"
+    exit $?
 fi
+rc=0
+run_isolated "$@" || rc=$?
+if [[ "$rc" == "125" && "${CATLOG_STRICT_ISOLATION:-}" != "1" ]]; then
+    run_unisolated "$@"
+    exit $?
+fi
+exit "$rc"
