@@ -23,7 +23,7 @@ player tool parenting, accessory and rig attachment joints, Path2D cubic
 sampling, local chat callbacks, localization table storage and simple key
 translation, approximate DejaVu fallback text measurement, constant and linear rotation curves,
 selected Humanoid state and health, client-player and scalar-property defaults,
-a virtual clock, `print`/`warn`,
+a virtual clock, optional host-supplied static sensor snapshots and simulated server epoch, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
 reflection database for class ancestry and defaults; the basic integration has
 been exercised with Lune 0.11.1 in CI, not comprehensively verified. Network access is not simulated: an
@@ -31,6 +31,13 @@ been exercised with Lune 0.11.1 in CI, not comprehensively verified. Network acc
 bounded virtual-time scheduler models a subset of `task.spawn`, `defer`,
 `delay`, `cancel`, and `wait`; it is not frame-accurate and future tasks may
 remain pending when the main script ends.
+
+Embedded hosts can pass `Logger.new` the options `serverEpoch` (Unix seconds),
+`internalTestCapabilities` (boolean), and `sensorSamples`. The latter accepts
+`acceleration` and `gravity` as Vector3 values; rotation requires all three of
+`rotation` (CFrame), `rotationPosition` (Vector3) and `rotationDelta` (Vector3).
+See `sensor_spec.luau` for an executable example. These are fixtures, not device
+measurements, and do not generate sensor-change events.
 
 It serializes **observed operations**, not original source. Unknown values are
 marked as unsupported; callbacks are approximated in separate coroutines and
@@ -41,7 +48,11 @@ model terrain or Roblox collision geometry. Free-flight physics excludes collisi
 constraints and rotational dynamics. Sounds are not loaded or rendered. Humanoid
 Move and MoveTo do not simulate locomotion; camera-relative Move and path
 computation explicitly error. No connected gamepads or scrolling inertia are
-simulated. Tool equipment does not create grips or fire equip/activation events,
+simulated. Sensor readings are static host-injected fixtures, not hardware data;
+without them sensor queries error. The optional server epoch is a mock clock,
+not a synchronized server. InternalTest memory-category access is disabled
+unless explicitly enabled by the host, and returns an empty array with a warning
+because memory tracking is disabled. Tool equipment does not create grips or fire equip/activation events,
 and material variants do not render. Path2D has no rendering or arc-length
 sampling. Text measurement is not Roblox SourceSans: it uses DejaVu Sans
 advance widths without shaping or kerning and rejects other fonts. See
@@ -70,6 +81,8 @@ python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/lune
 lune run lune_envlogger/run.luau /path/to/input.lua --player-user-id=12345 --player-name=Fixture --locale-id=es-es
 # Optional simulated fixed-step callbacks (off by default):
 lune run lune_envlogger/run.luau /path/to/input.lua --fixed-simulation=true
+# Simulated server clock, not a connection or synchronization:
+lune run lune_envlogger/run.luau /path/to/input.lua --server-epoch=1700000000
 # Linux only: adds namespaces, an isolated temporary root and resource limits.
 # This is defense in depth, not a security guarantee.
 tools/run_lune_isolated.sh /path/to/input.lua

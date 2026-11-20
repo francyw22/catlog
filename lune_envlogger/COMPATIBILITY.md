@@ -34,12 +34,13 @@ not to the entire API or every edge case:
 | `RotationCurve` | INCORRECT MOCK BEHAVIOR | Mutable key values, sorted storage, snapshots, replacement, removal and constant/linear rotation sampling have focused tests on real Lune; storage also has a dependency-injected portable Luau test. | Cubic interpolation explicitly errors; key-array trace serialization and exact edge cases need more work. Standalone Luau does not provide the required Roblox datatypes without injected dependencies. |
 | Pathfinding | UNSUPPORTED | PathfindingService creates a Path with initial NoPath status and empty waypoints; ComputeAsync explicitly errors. | No navigation mesh or path computation. |
 | `TextService:GetTextSize` | INCORRECT MOCK BEHAVIOR | SourceSans requests use proportional DejaVu Sans fallback advance metrics and basic line wrapping, with focused tests. | This is not Roblox font measurement: no shaping, kerning, bidi, grapheme clustering or exact SourceSans; other fonts error explicitly. See `DEJAVU-LICENSE.txt`. |
-| Stats memory tracking | INCORRECT MOCK BEHAVIOR | The headless mock reports tracking disabled; GetMemoryUsageMbForTag returns zero and adds a warning to mock LogService. | No actual Roblox memory tracker, host memory measurements or InternalTest-only APIs. |
+| Stats memory tracking | INCORRECT MOCK BEHAVIOR | The headless mock reports tracking disabled; GetMemoryUsageMbForTag returns zero and warns. Host-authorized InternalTest mode returns a warned empty array from GetMemoryUsageMbAllCategories. | No actual Roblox memory tracker or host memory measurements; other InternalTest APIs are unsupported. |
 | `Path2D` | INCORRECT MOCK BEHAVIOR | Control-point value objects, snapshots, edits, clone, signals, cubic parameter-space position and tangent are tested. | Bézier tangent interpretation, integer rounding and exact engine interpolation require validation; arc-length, bounds and rendering are not implemented. |
 | Localization and Chat | INCORRECT MOCK BEHAVIOR | Localization entries, hierarchy snapshots and simple key translation with simulated locale; local chat callback dispatch, bubble settings and Chatted signal are tested. | No cloud tables, source/context translation, plural or complete formatting rules, text filtering, real chat delivery or bubble rendering; table/callback contents are not reconstructed in traces. |
 | Sound | INCORRECT MOCK BEHAVIOR | Logical play, pause, resume, stop and positions/signals and listener selection are tested without audio. | No asset loading, duration discovery, rendering, spatialization or time-driven audio playback. |
 | MaterialService | INCORRECT MOCK BEHAVIOR | Override names are stored in reflected properties, and variant lookups search service descendants by name and base material. | No material rendering; duplicate variant precedence and full material coverage need validation. |
 | Humanoid tool equipment | INCORRECT MOCK BEHAVIOR | Equip/unequip reparents tools between a character and its player Backpack; local tool icon lookup is tested. | No grip joints, Tool activation, equip signals or physical tool simulation; NPC unequip has no Backpack. |
+| Device sensor snapshots and server clock | INCORRECT MOCK BEHAVIOR | A host can supply static acceleration/gravity/rotation samples and a simulated server Unix epoch; queries return InputObject snapshots and virtual elapsed time. Without a configured sample or clock they error explicitly. | No hardware observation, changing samples or sensor events; the simulated clock is not synchronized with any server. |
 | Network, marketplace and platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server, platform, input, asset and commerce behavior cannot be inferred from this standalone runtime. |
 | `require`, `script`, unrestricted `debug`, executor globals | UNSUPPORTED | Host `require`, host filesystem and unrestricted debug/environment access are deliberately excluded. | Providing host access would undermine the isolation boundary; no sandbox claim is made. |
 
@@ -47,10 +48,10 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**1033 passed / 43 failed out of 1,076** on real Lune 0.11.1 after the changes
+**1038 passed / 38 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 1032/1,076. The completed run recorded 1,834 events, seven unsupported values, no callback errors and no pending tasks. The file and its expected results were
-not modified. The local Python suite contains 21 tests; the exact number skipped
+Before this phase it reported 1033/1,076. The completed run recorded 1,824 events, seven unsupported values, no callback errors and no pending tasks. The file and its expected results were
+not modified. Five newly passing checks test method presence only; they do not establish that hardware, a server or engine memory statistics are available. The local Python suite contains 22 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.
 

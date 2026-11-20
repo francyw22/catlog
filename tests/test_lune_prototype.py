@@ -1103,18 +1103,29 @@ print('lune smoke')
 local player = players.LocalPlayer
 assert(player.UserId == 12345 and player.Name == 'Fixture' and player.LocaleId == 'es-es')
 assert(players:GetPlayerByUserId(12345) == player and players:GetPlayerByUserId(0) == nil)
+assert(workspace:GetServerTimeNow() == 1700000000)
+task.wait(0.5)
+assert(workspace:GetServerTimeNow() == 1700000000.5)
 '''
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'player.luau'
             path.write_text(source, encoding='utf-8')
             command = [binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path)]
-            proc = subprocess.run(command + ['--player-user-id=12345', '--player-name=Fixture', '--locale-id=es-es'],
+            proc = subprocess.run(command + ['--player-user-id=12345', '--player-name=Fixture', '--locale-id=es-es', '--server-epoch=1700000000'],
                                   cwd=ROOT, capture_output=True, timeout=20)
             self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
             result = json.loads(proc.stdout)
             self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
             bad = subprocess.run(command + ['--player-user-id=0'], cwd=ROOT, capture_output=True, timeout=20)
             self.assertNotEqual(bad.returncode, 0)
+
+    def test_host_sensor_and_clock_samples_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/sensor_spec.luau')],
+                              cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
 
     def test_fixed_simulation_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')

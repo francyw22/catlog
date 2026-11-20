@@ -31,6 +31,25 @@ function Logger.new(deps, options)
         assert(type(options.localeId) == 'string' and #options.localeId > 0, 'localeId must be a nonempty string')
     end
     assert(options.fixedSimulation == nil or type(options.fixedSimulation) == 'boolean', 'fixedSimulation must be boolean')
+    assert(options.internalTestCapabilities == nil or type(options.internalTestCapabilities) == 'boolean',
+        'internalTestCapabilities must be boolean')
+    if options.serverEpoch ~= nil then
+        assert(type(options.serverEpoch) == 'number' and options.serverEpoch == options.serverEpoch
+            and math.abs(options.serverEpoch) < math.huge, 'serverEpoch must be finite Unix seconds')
+    end
+    if options.sensorSamples ~= nil then
+        assert(type(options.sensorSamples) == 'table' and deps.roblox.Vector3 and deps.roblox.CFrame,
+            'sensorSamples requires Roblox datatypes')
+        for _, key in ipairs({'gravity', 'acceleration', 'rotationPosition', 'rotationDelta'}) do
+            local sample = options.sensorSamples[key]
+            assert(sample == nil or deps.typeof(sample) == 'Vector3', key .. ' must be a Vector3')
+        end
+        assert(options.sensorSamples.rotation == nil or deps.typeof(options.sensorSamples.rotation) == 'CFrame',
+            'rotation must be a CFrame')
+        assert((options.sensorSamples.rotation == nil) == (options.sensorSamples.rotationDelta == nil)
+            and (options.sensorSamples.rotation == nil) == (options.sensorSamples.rotationPosition == nil),
+            'rotation, rotationPosition and rotationDelta must be configured together')
+    end
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
@@ -270,7 +289,9 @@ function Logger.new(deps, options)
         IsGamepadButtonDown={'UserInputService'}, GetNavigationGamepads={'UserInputService'},
         SetNavigationGamepad={'UserInputService'}, IsNavigationGamepad={'UserInputService'}, GetMouseLocation={'UserInputService'},
         GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'}, GetStringForKeyCode={'UserInputService'},
-        RecenterUserHeadCFrame={'UserInputService'},
+        RecenterUserHeadCFrame={'UserInputService'}, GetDeviceGravity={'UserInputService'},
+        GetDeviceAcceleration={'UserInputService'}, GetDeviceRotation={'UserInputService'},
+        GetServerTimeNow={'Workspace'}, GetMemoryUsageMbAllCategories={'Stats'},
         CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
         BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'}, BindActivate={'ContextActionService'}, UnbindActivate={'ContextActionService'},
         UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
@@ -430,6 +451,11 @@ function Logger.new(deps, options)
         end
         if class == 'Path' and deps.roblox.Enum then prop.Status = deps.roblox.Enum.PathStatus.NoPath end
         if class == 'Stats' then prop.MemoryTrackingEnabled = false end
+        if class == 'UserInputService' then
+            local samples = options.sensorSamples or {}
+            prop.AccelerometerEnabled = samples.acceleration ~= nil
+            prop.GyroscopeEnabled = samples.gravity ~= nil or samples.rotation ~= nil
+        end
         if class == 'Sound' then
             if prop.Playing == nil then prop.Playing = false end
             if prop.TimePosition == nil then prop.TimePosition = 0 end
@@ -1890,6 +1916,39 @@ function Logger.new(deps, options)
     function methods:IsGamepadButtonDown(input, key)
         inputService(self); gamepad(input); inputEnum(key, deps.roblox.Enum.KeyCode); return false
     end
+    function methods:GetDeviceGravity()
+        inputService(self)
+        local sample = options.sensorSamples and options.sensorSamples.gravity
+        assert(sample, 'no gravity sensor sample configured')
+        local result = make('InputObject')
+        properties[result].UserInputType = deps.roblox.Enum.UserInputType.Gyro
+        properties[result].UserInputState = deps.roblox.Enum.UserInputState.Change
+        properties[result].Position, properties[result].Delta = sample, deps.roblox.Vector3.new(0, 0, 0)
+        emit('local ' .. names[result] .. ' = ' .. names[self] .. ':GetDeviceGravity()')
+        return result
+    end
+    function methods:GetDeviceAcceleration()
+        inputService(self)
+        local sample = options.sensorSamples and options.sensorSamples.acceleration
+        assert(sample, 'no accelerometer sample configured')
+        local result = make('InputObject')
+        properties[result].UserInputType = deps.roblox.Enum.UserInputType.Accelerometer
+        properties[result].UserInputState = deps.roblox.Enum.UserInputState.Change
+        properties[result].Position, properties[result].Delta = sample, deps.roblox.Vector3.new(0, 0, 0)
+        emit('local ' .. names[result] .. ' = ' .. names[self] .. ':GetDeviceAcceleration()')
+        return result
+    end
+    function methods:GetDeviceRotation()
+        inputService(self)
+        local samples = options.sensorSamples
+        assert(samples and samples.rotation, 'no rotation sensor sample configured')
+        local result = make('InputObject')
+        properties[result].UserInputType = deps.roblox.Enum.UserInputType.Gyro
+        properties[result].UserInputState = deps.roblox.Enum.UserInputState.Change
+        properties[result].Position, properties[result].Delta = samples.rotationPosition, samples.rotationDelta
+        emit('local ' .. names[result] .. ' = ' .. names[self] .. ':GetDeviceRotation()')
+        return result, samples.rotation
+    end
     function methods:RecenterUserHeadCFrame()
         inputService(self)
         -- Headless environment has no VR headset or tracked head pose to recenter.
@@ -2061,6 +2120,12 @@ function Logger.new(deps, options)
         assert(font == deps.roblox.Enum.Font.SourceSans, 'font metrics unavailable for this font')
         assert(environment.typeof(frameSize) == 'Vector2' and frameSize.Y >= 0, 'frameSize must be a nonnegative Vector2')
         return TextMeasure.measure(text, fontSize, frameSize.X, deps.roblox.Vector2)
+    end
+    function methods:GetMemoryUsageMbAllCategories()
+        assert(objects[self] == 'Stats', 'GetMemoryUsageMbAllCategories requires Stats')
+        assert(options.internalTestCapabilities == true, 'GetMemoryUsageMbAllCategories requires InternalTest capability')
+        logging.ordinary('warn', 'Memory tracking is disabled in the mock')
+        return {}
     end
     function methods:GetMemoryUsageMbForTag(tag)
         assert(objects[self] == 'Stats' and deps.roblox.Enum, 'GetMemoryUsageMbForTag requires Stats')
@@ -2654,6 +2719,11 @@ function Logger.new(deps, options)
         end
         emit(names[self] .. ':UnjoinFromOutsiders({' .. table.concat(serialized, ', ') .. '})')
         for _, item in ipairs(toDestroy) do destroyRecursive(item) end
+    end
+    function methods:GetServerTimeNow()
+        assert(objects[self] == 'Workspace', 'GetServerTimeNow requires Workspace')
+        assert(options.serverEpoch ~= nil, 'mock client is not connected to a configured server clock')
+        return options.serverEpoch + scheduler.clock()
     end
     function methods:PGSIsEnabled()
         assert(objects[self] == 'Workspace', 'PGSIsEnabled requires Workspace')
