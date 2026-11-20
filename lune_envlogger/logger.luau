@@ -9,6 +9,7 @@ local Tween = require('./tween')
 local Joints = require('./joints')
 local Attachment = require('./attachment')
 local CollisionGroups = require('./collision_groups')
+local LogService = require('./log_service')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -113,7 +114,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints
+    local scheduler, spatial, tween, joints, logging
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -236,6 +237,7 @@ function Logger.new(deps, options)
         SetDescription={'ContextActionService'}, SetTitle={'ContextActionService'},
         SetImage={'ContextActionService'}, SetPosition={'ContextActionService'}, GetButton={'ContextActionService'},
         IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
+        IsRunning={'RunService'}, IsRunMode={'RunService'}, IsResimulating={'RunService'}, GetTeams={'Teams'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
         Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
@@ -249,6 +251,8 @@ function Logger.new(deps, options)
         IsTenFootInterface={'GuiService'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
+        GetLogHistory={'LogService'}, ClearOutput={'LogService'}, Log={'LogService'},
+        Output={'LogService'}, Info={'LogService'}, Warn={'LogService'}, Error={'LogService'},
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
         RemovePersistentPlayer={'Model'}, GetPersistentPlayers={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
@@ -272,7 +276,7 @@ function Logger.new(deps, options)
         MouseButton2Up={'GuiButton'}, MouseEnter={'GuiObject'}, MouseLeave={'GuiObject'},
         InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
         OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
-        Focused={'TextBox'}, FocusLost={'TextBox'},
+        Focused={'TextBox'}, FocusLost={'TextBox'}, MessageOut={'LogService'},
     }
     local attachment = deps.roblox.CFrame and deps.roblox.Vector3 and Attachment.new(deps.roblox, {
         properties=properties, parents=parents, objects=objects,
@@ -295,8 +299,8 @@ function Logger.new(deps, options)
         Workspace=true, Players=true, ReplicatedStorage=true, ReplicatedFirst=true,
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
-        UserInputService=true, GuiService=true, ContextActionService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true,
+        UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -1471,6 +1475,36 @@ function Logger.new(deps, options)
         physicsService(self); groups.setCollidable(a, b, enabled)
         emit(names[self] .. ':CollisionGroupSetCollidable(' .. args(a, b, enabled) .. ')')
     end
+    local function validateLogService(self)
+        assert(objects[self] == 'LogService' and logging, 'LogService is unavailable')
+    end
+    function methods:GetLogHistory()
+        validateLogService(self)
+        return logging.snapshot()
+    end
+    function methods:ClearOutput()
+        validateLogService(self)
+        emit(names[self] .. ':ClearOutput()')
+        logging.clear()
+    end
+    local function structuredLog(self, method, kind, message, context)
+        validateLogService(self)
+        assert(type(message) == 'string' and (context == nil or type(context) == 'table'), 'invalid log arguments')
+        emit(names[self] .. ':' .. method .. '(' .. args(message, context) .. ')')
+        logging.structured(kind, message, context)
+    end
+    function methods:Output(message, context) structuredLog(self, 'Output', logging.kind('MessageOutput'), message, context) end
+    function methods:Info(message, context) structuredLog(self, 'Info', logging.kind('MessageInfo'), message, context) end
+    function methods:Warn(message, context) structuredLog(self, 'Warn', logging.kind('MessageWarning'), message, context) end
+    function methods:Error(message, context) structuredLog(self, 'Error', logging.kind('MessageError'), message, context) end
+    function methods:Log(kind, message, context)
+        validateLogService(self)
+        assert(deps.roblox.Enum and environment.typeof(kind) == 'EnumItem' and kind.EnumType == deps.roblox.Enum.MessageType,
+            'expected a MessageType')
+        assert(type(message) == 'string' and (context == nil or type(context) == 'table'), 'invalid log arguments')
+        emit(names[self] .. ':Log(' .. args(kind, message, context) .. ')')
+        logging.structured(kind, message, context)
+    end
     function methods:JSONEncode(value)
         assert(objects[self] == 'HttpService' and deps.jsonEncode, 'JSON encoding unavailable')
         return deps.jsonEncode(value)
@@ -1671,6 +1705,26 @@ function Logger.new(deps, options)
         assert(objects[self] == 'RunService', 'IsStudio is only available on RunService')
         return false
     end
+    function methods:IsRunning()
+        assert(objects[self] == 'RunService', 'IsRunning is only available on RunService')
+        return true -- This headless client is executing a running script.
+    end
+    function methods:IsRunMode()
+        assert(objects[self] == 'RunService', 'IsRunMode is only available on RunService')
+        return false -- No Studio Run mode is simulated.
+    end
+    function methods:IsResimulating()
+        assert(objects[self] == 'RunService', 'IsResimulating is only available on RunService')
+        return false -- No rollback/resimulation is performed.
+    end
+    function methods:GetTeams()
+        assert(objects[self] == 'Teams', 'GetTeams is only available on Teams')
+        local result = {}
+        for _, child in ipairs(children[self]) do
+            if methods.IsA(child, 'Team') then table.insert(result, child) end
+        end
+        return result
+    end
     function methods:HttpGet(url)
         assert(self == game and type(url) == 'string', 'invalid HttpGet call')
         emit('game:HttpGet(' .. quote(url) .. ')')
@@ -1702,6 +1756,11 @@ function Logger.new(deps, options)
         maxSteps = options.maxSchedulerSteps,
         onWait = function(duration) recordCall('task.wait', duration) end,
     })
+    logging = LogService.new({enum=deps.roblox.Enum, clock=scheduler.clock,
+        onMessage=function(message, kind)
+            local service = services.LogService
+            if service and connections[service].MessageOut then fireSignal(connections[service].MessageOut, message, kind) end
+        end})
     local fakeTask = scheduler.task
     local scriptCoroutine = table.clone(coroutine)
     scriptCoroutine.resume = scheduler.resumeManual
@@ -1722,8 +1781,8 @@ function Logger.new(deps, options)
         math=math, string=string, table=table, coroutine=scriptCoroutine, bit32=bit32,
         utf8=utf8, buffer=buffer, task=fakeTask,
         os={clock=scheduler.clock}, game=game, Instance=instance,
-        print=function(...) recordCall('print', ...) end,
-        warn=function(...) recordCall('warn', ...) end,
+        print=function(...) recordCall('print', ...); logging.ordinary('print', ...) end,
+        warn=function(...) recordCall('warn', ...); logging.ordinary('warn', ...) end,
     }
     environment.typeof = function(value)
         if objects[value] then return 'Instance' end

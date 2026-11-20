@@ -23,6 +23,8 @@ not to the entire API or every edge case:
 | Camera and GUI absolute layout | INCORRECT MOCK BEHAVIOR | Camera projection, FOV conversion, Scriptable camera roll, non-VR render CFrame and nested rectangular GUI layout are tested against a fixed viewport. | Viewport is simulated (default 800×600); FOV clamps and signal behavior need further validation. No VR head transform, screen cutouts, rendering or full layout engine. |
 | Attachment transforms and constraints | INCORRECT MOCK BEHAVIOR | Local and world CFrame, position, orientation and axis reads, nested attachments, moving parents and constraint reference snapshots have Lune tests. | Axis setters explicitly fail; animated Bone transforms and derived-property change notifications are not implemented. Constraints do not drive physics. |
 | `HttpService` JSON and URL encoding, Lighting clock, Debris | PASS | JSON round trip, URL encoding, clock conversion and timed destruction tested. | Network requests remain disabled; other service features are incomplete. |
+| `LogService`, print and warn | INCORRECT MOCK BEHAVIOR | Bounded 512-entry history, message signal, clear, severity and structured messages/errors are tested with both Lune and standalone Luau. | Uses virtual timestamps, not wall time; no Studio output window, host log history or full structured-error stack. Context tables and callbacks are not reconstructed in traces. |
+| `Teams` and `RunService` mode | INCORRECT MOCK BEHAVIOR | Team list tracks child Team instances; mode reports an executing non-Studio client without rollback. Both runtimes exercise the portable cases. | No team replication, frame engine, Studio simulation or server session. |
 | Player lookup | INCORRECT MOCK BEHAVIOR | Lookup by user ID and character searches the mock player list; tested with explicitly configured IDs. | The mock does not know the real local player identity or replicate players. |
 | Humanoid health and state | INCORRECT MOCK BEHAVIOR | Health, damage, ForceField, explicit state transitions, enabled-state storage, accessory removal and signals have tests. | Movement, physics, animation and the real engine state machine are absent; enabled flags do not drive simulated physics. With no animation playback support, the playing-track list is always empty. |
 | Headless input, context actions and GUI focus | INCORRECT MOCK BEHAVIOR | No devices are connected; input queries return empty snapshots. Context action bindings/metadata, navigation flags and TextBox focus transitions are tested. GUI menu settings are stored. | No host input injection, event dispatch, touch buttons, visual menus or real text editing; focus visibility rules and device defaults differ from a real client. Action callbacks are not reconstructed in traces. |
@@ -37,10 +39,10 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**949 passed / 127 failed out of 1,076** on real Lune 0.11.1 after the changes
+**960 passed / 116 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 873/1,076. The file and its expected results were
-not modified. The local Python suite contains 18 tests; the exact number skipped
+Before this phase it reported 949/1,076. The file and its expected results were
+not modified. The local Python suite contains 19 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.
 

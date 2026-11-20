@@ -32,7 +32,20 @@ jobs:
           unzip -q "$RUNNER_TEMP/lune.zip" -d "$RUNNER_TEMP/lune"
           chmod +x "$RUNNER_TEMP/lune/lune"
           "$RUNNER_TEMP/lune/lune" --version
-      - name: Exercise the actual Lune driver
+      - name: Check out pinned Luau source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: luau-lang/luau
+          ref: c87565b8b0db5d5d5bfd2b8b00ad6573e5d06d9f
+          path: .luau-source
+          persist-credentials: false
+      - name: Build standalone Luau tools
+        run: |
+          cmake -S .luau-source -B "$RUNNER_TEMP/luau-build" -DCMAKE_BUILD_TYPE=Release -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF
+          cmake --build "$RUNNER_TEMP/luau-build" --target Luau.Repl.CLI Luau.Compile.CLI -j 2
+          mkdir -p .luau-local
+          cp "$RUNNER_TEMP/luau-build/luau" "$RUNNER_TEMP/luau-build/luau-compile" .luau-local/
+      - name: Exercise the Lune driver and shared Luau core on both runtimes
         env:
           TEST_LUNE: ${{ runner.temp }}/lune/lune
         run: python3 -m unittest discover -s tests -p 'test_lune_prototype.py' -v

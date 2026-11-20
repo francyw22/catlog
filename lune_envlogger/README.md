@@ -16,8 +16,9 @@ model bounding boxes, pivots and limited part-only scaling, a joint-reference
 graph, mass for selected primitive shapes, oriented-box raycasts and overlap
 queries with collision-group filtering, camera projection with a configurable
 simulated viewport, simplified GUI layout and focus, headless input and action
-registry, lighting clock, JSON, delayed debris, virtual-time property tweens,
-selected Humanoid state and health, client-player and scalar-property defaults,
+registry, a bounded LogService history, lighting clock, JSON, delayed debris,
+virtual-time property tweens, selected Humanoid state and health,
+client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
 reflection database for class ancestry and defaults; the basic integration has
@@ -68,10 +69,14 @@ luau lune_envlogger/spec.luau
 python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/luau --portable
 ```
 
-`--portable` uses a Luau native-vector adapter for basic Vector3 support, but
-does **not** exercise Lune, reflection, or the Roblox datatype library. Lune
-is installed locally at `.lune/bin/lune` in this workspace; the ignored binary
-is not committed. CI separately runs Lune smoke tests and the pinned corpus in
-restricted containers. Those tests do not verify the security of this design
-or full Roblox compatibility. See `COMPATIBILITY.md` for the current behavior
+Lune already executes Luau; this prototype runs the same portable core contract
+with both Lune and the standalone Luau CLI. The `--portable` adapter uses a
+Luau native vector for basic Vector3 support, but does **not** provide Lune's
+reflection or Roblox datatype library. It is not a bridge that gives standalone
+Luau access to Lune modules. The runtimes' compatibility scores cannot be
+compared as if they exposed the same APIs. Lune is installed locally at
+`.lune/bin/lune` in this workspace; the ignored binary is not committed. CI
+builds a pinned Luau CLI, runs the shared contract on both runtimes, and runs
+the real Lune driver and pinned corpus in restricted containers. Those tests do
+not verify the security of this design or full Roblox compatibility. See `COMPATIBILITY.md` for the current behavior
 matrix and `CORPUS.md` for corpus results and limitations.

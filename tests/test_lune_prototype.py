@@ -74,7 +74,15 @@ assert(frameChanged == 2 and positionChanged == 2)
 local rotation = part.CFrame.Rotation
 part.Position = Vector3.new(3, 2, 1)
 assert(part.CFrame.Rotation == rotation)
-assert(game:GetService('RunService'):IsClient())
+local runService = game:GetService('RunService')
+assert(runService:IsClient() and runService:IsRunning() and not runService:IsStudio())
+assert(not runService:IsRunMode() and not runService:IsResimulating())
+local teams = game:GetService('Teams')
+local team = Instance.new('Team', teams)
+local otherChild = Instance.new('Folder', teams)
+assert(#teams:GetTeams() == 1 and teams:GetTeams()[1] == team)
+team.Parent = nil
+assert(#teams:GetTeams() == 0)
 assert(typeof(Rect.new(0, 0, 2, 3)) == 'Rect')
 assert(typeof(NumberSequence.new(0.5)) == 'NumberSequence')
 local model = Instance.new('Model')
@@ -458,6 +466,28 @@ lighting:SetMinutesAfterMidnight(720)
 assert(lighting.ClockTime == 12 and lighting:GetMinutesAfterMidnight() == 720)
 lighting.ClockTime = 25
 assert(lighting.ClockTime == 1)
+local log = game:GetService('LogService')
+log:ClearOutput()
+local logMessages = {}
+log.MessageOut:Connect(function(message, level) table.insert(logMessages, {message, level}) end)
+print('Hello', 7)
+warn('Warning')
+log:Info('player {name}', {name='Ada'})
+log:Log(Enum.MessageType.MessageOutput, 'event')
+local history = log:GetLogHistory()
+assert(#history == 4 and history[1].message == 'Hello\\t7')
+assert(history[1].messageType == Enum.MessageType.MessageOutput)
+assert(history[2].messageType == Enum.MessageType.MessageWarning)
+assert(history[3].message == 'player Ada' and history[3].context.name == 'Ada')
+assert(history[4].message == 'event' and #logMessages == 4)
+history[3].context.name = 'changed'
+assert(log:GetLogHistory()[3].context.name == 'Ada')
+local ok, err = pcall(function() log:Error('bad {count}', {count=3}) end)
+assert(not ok and tostring(err) == 'bad 3' and err.context.count == 3)
+assert(log:GetLogHistory()[5].messageType == Enum.MessageType.MessageError)
+log:ClearOutput()
+assert(#log:GetLogHistory() == 0)
+assert(not pcall(function() log:Log(Enum.Material.Plastic, 'bad') end))
 local http = game:GetService('HttpService')
 local decoded = http:JSONDecode(http:JSONEncode({text='hello', value=17, flag=true}))
 assert(decoded.text == 'hello' and decoded.value == 17 and decoded.flag)
@@ -683,11 +713,20 @@ print('tween regression passed')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('core tests passed', result.stdout)
 
+    def test_portable_core_contract_on_lune_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        result = subprocess.run([str(binary), 'run', str(ROOT / 'lune_envlogger/spec.luau')],
+                                capture_output=True, text=True, timeout=15, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('core tests passed', result.stdout)
+
     def test_driver_compiles_when_luau_available(self):
         compiler = ROOT / '.luau-local' / 'luau-compile'
         if not compiler.is_file():
             self.skipTest('Luau compiler not installed')
-        for file in ('logger.luau', 'spatial.luau', 'tween.luau', 'joints.luau', 'run.luau'):
-            result = subprocess.run([str(compiler), str(ROOT / 'lune_envlogger' / file)],
+        for file in sorted((ROOT / 'lune_envlogger').glob('*.luau')):
+            result = subprocess.run([str(compiler), str(file)],
                                     capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
