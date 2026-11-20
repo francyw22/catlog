@@ -10,6 +10,7 @@ local Joints = require('./joints')
 local Attachment = require('./attachment')
 local CollisionGroups = require('./collision_groups')
 local LogService = require('./log_service')
+local RotationCurve = require('./rotation_curve')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -19,7 +20,7 @@ function Logger.new(deps, options)
     local focusedTextBox
     local boundActions, actionOrder = {}, 0
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
-    local cameraRolls, navigationGamepads, persistentPlayers = {}, {}, {}
+    local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled = {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
@@ -78,6 +79,17 @@ function Logger.new(deps, options)
         end
         if kind == 'boolean' then return tostring(value) end
         if names[value] then return names[value] end
+        if mockTypes[value] == 'RotationCurveKey' then
+            local constructor = 'RotationCurveKey.new(' .. quote(value.Time) .. ', ' .. quote(value.Value) .. ', '
+                .. quote(value.Interpolation) .. ')'
+            if value.LeftTangent ~= nil or value.RightTangent ~= nil then
+                local setters = ''
+                if value.LeftTangent ~= nil then setters ..= ' k.LeftTangent = ' .. quote(value.LeftTangent) .. ';' end
+                if value.RightTangent ~= nil then setters ..= ' k.RightTangent = ' .. quote(value.RightTangent) .. ';' end
+                return '(function() local k = ' .. constructor .. ';' .. setters .. ' return k end)()'
+            end
+            return constructor
+        end
         local robloxType = deps.typeof(value)
         if robloxType == 'Vector3' or robloxType == 'vector' then
             return 'Vector3.new(' .. quote(value.X) .. ', ' .. quote(value.Y) .. ', ' .. quote(value.Z) .. ')'
@@ -114,7 +126,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints, logging
+    local scheduler, spatial, tween, joints, logging, rotationCurves
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -238,6 +250,7 @@ function Logger.new(deps, options)
         SetImage={'ContextActionService'}, SetPosition={'ContextActionService'}, GetButton={'ContextActionService'},
         IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         IsRunning={'RunService'}, IsRunMode={'RunService'}, IsResimulating={'RunService'}, GetTeams={'Teams'},
+        GetCoreGuiEnabled={'StarterGui'}, SetCoreGuiEnabled={'StarterGui'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
         Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
@@ -251,6 +264,8 @@ function Logger.new(deps, options)
         IsTenFootInterface={'GuiService'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
+        GetKeyAtIndex={'RotationCurve'}, GetKeyIndicesAtTime={'RotationCurve'}, GetKeys={'RotationCurve'},
+        GetValueAtTime={'RotationCurve'}, InsertKey={'RotationCurve'}, RemoveKeyAtIndex={'RotationCurve'}, SetKeys={'RotationCurve'},
         GetLogHistory={'LogService'}, ClearOutput={'LogService'}, Log={'LogService'},
         Output={'LogService'}, Info={'LogService'}, Warn={'LogService'}, Error={'LogService'},
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
@@ -277,6 +292,7 @@ function Logger.new(deps, options)
         InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
         OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
         Focused={'TextBox'}, FocusLost={'TextBox'}, MessageOut={'LogService'},
+        CoreGuiChangedSignal={'StarterGui'},
     }
     local attachment = deps.roblox.CFrame and deps.roblox.Vector3 and Attachment.new(deps.roblox, {
         properties=properties, parents=parents, objects=objects,
@@ -966,6 +982,7 @@ function Logger.new(deps, options)
             modelPivots[copy] = modelPivots[original]
             modelScales[copy] = modelScales[original]
             cameraRolls[copy] = cameraRolls[original]
+            if rotationCurves and objects[original] == 'RotationCurve' then rotationCurves.copy(original, copy) end
             attributes[copy] = table.clone(attributes[original])
             tags[copy] = table.clone(tags[original])
             local index = 0
@@ -1269,6 +1286,36 @@ function Logger.new(deps, options)
         emit(names[self] .. ':AddItem(' .. args(item, lifetime) .. ')')
         scheduler.task.delay(math.max(0, lifetime), function() item:Destroy() end)
     end
+    local function rotationCurve(self)
+        assert(objects[self] == 'RotationCurve' and rotationCurves, 'RotationCurve is unavailable')
+    end
+    function methods:GetKeys() rotationCurve(self); return rotationCurves.getKeys(self) end
+    function methods:GetKeyAtIndex(index)
+        rotationCurve(self)
+        local keys = rotationCurves.getKeys(self)
+        assert(type(index) == 'number' and index % 1 == 0 and index >= 1 and index <= #keys, 'invalid key index')
+        return keys[index]
+    end
+    function methods:GetKeyIndicesAtTime(time) rotationCurve(self); return rotationCurves.indices(self, time) end
+    function methods:GetValueAtTime(time) rotationCurve(self); return rotationCurves.sample(self, time) end
+    function methods:InsertKey(key)
+        rotationCurve(self)
+        local result = rotationCurves.insert(self, key)
+        emit(names[self] .. ':InsertKey(' .. quote(key) .. ')')
+        return result
+    end
+    function methods:SetKeys(keys)
+        rotationCurve(self)
+        local count = rotationCurves.setKeys(self, keys)
+        emit(names[self] .. ':SetKeys(' .. quote(keys) .. ')')
+        return count
+    end
+    function methods:RemoveKeyAtIndex(index, count)
+        rotationCurve(self)
+        local removed = rotationCurves.remove(self, index, count)
+        emit(names[self] .. ':RemoveKeyAtIndex(' .. args(index, count) .. ')')
+        return removed
+    end
     function methods:GetConstraints()
         assert(methods.IsA(self, 'Attachment'), 'GetConstraints is only available on Attachment')
         local result = {}
@@ -1323,6 +1370,33 @@ function Logger.new(deps, options)
         setGuiState(self, 'pausedNotification', 'SetGameplayPausedNotificationEnabled', value)
     end
     function methods:IsTenFootInterface() guiService(self); return false end -- headless non-console mode
+    local function validateCoreGui(self, kind)
+        assert(objects[self] == 'StarterGui' and deps.roblox.Enum and environment.typeof(kind) == 'EnumItem'
+            and kind.EnumType == deps.roblox.Enum.CoreGuiType, 'expected CoreGuiType')
+    end
+    function methods:GetCoreGuiEnabled(kind)
+        validateCoreGui(self, kind)
+        if kind == deps.roblox.Enum.CoreGuiType.All then
+            for _, item in ipairs(deps.roblox.Enum.CoreGuiType:GetEnumItems()) do
+                if item ~= kind and coreGuiEnabled[item] == false then return false end
+            end
+            return true
+        end
+        return coreGuiEnabled[kind] ~= false
+    end
+    function methods:SetCoreGuiEnabled(kind, enabled)
+        validateCoreGui(self, kind)
+        assert(type(enabled) == 'boolean', 'enabled must be a boolean')
+        local items = kind == deps.roblox.Enum.CoreGuiType.All and deps.roblox.Enum.CoreGuiType:GetEnumItems() or {kind}
+        emit(names[self] .. ':SetCoreGuiEnabled(' .. args(kind, enabled) .. ')')
+        for _, item in ipairs(items) do
+            if item ~= deps.roblox.Enum.CoreGuiType.All then
+                local changed = (coreGuiEnabled[item] ~= false) ~= enabled
+                coreGuiEnabled[item] = enabled
+                if changed and connections[self].CoreGuiChangedSignal then fireSignal(connections[self].CoreGuiChangedSignal, item, enabled) end
+            end
+        end
+    end
     local function inputService(self)
         assert(objects[self] == 'UserInputService' and deps.roblox.Enum, 'UserInputService is unavailable')
     end
@@ -1799,6 +1873,10 @@ function Logger.new(deps, options)
     end
     joints = Joints.new({objects=objects, properties=properties, parents=parents,
         isA=methods.IsA, getDescendants=methods.GetDescendants})
+    if deps.roblox.Enum and deps.roblox.CFrame then
+        rotationCurves = RotationCurve.new(deps, {mockTypes=mockTypes})
+        environment.RotationCurveKey = rotationCurves.Key
+    end
     if deps.roblox.Enum then
         tween = Tween.new(deps, {
             objects=objects, properties=properties, mockTypes=mockTypes, make=make,

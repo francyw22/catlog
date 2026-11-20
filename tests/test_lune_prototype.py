@@ -183,6 +183,40 @@ anchor.Position = Vector3.new(100, 0, 0)
 assert((nested.WorldPosition - mount.WorldCFrame:PointToWorldSpace(nested.Position)).Magnitude < 0.001)
 assert(not pcall(function() mount.Axis = Vector3.new(0, 1, 0) end))
 assert(not pcall(function() mount.WorldPosition = 'bad' end))
+local curve = Instance.new('RotationCurve')
+assert(curve:GetValueAtTime(0) == CFrame.new())
+local linear = Enum.KeyInterpolationMode.Linear
+local key0 = RotationCurveKey.new(0, CFrame.new(3, 4, 5), linear)
+local key1 = RotationCurveKey.new(1, CFrame.Angles(0, math.pi, 0), linear)
+assert(typeof(key0) == 'RotationCurveKey' and key0.Value.Position == Vector3.zero)
+local inserted = curve:InsertKey(key1)
+assert(inserted[1] and inserted[2] == 1)
+inserted = curve:InsertKey(key0)
+assert(inserted[1] and inserted[2] == 1)
+key0.Time = 5
+assert(curve:GetKeyAtIndex(1).Time == 0)
+local copyKey = curve:GetKeys()[1]
+copyKey.Time = 10
+assert(curve:GetKeyAtIndex(1).Time == 0)
+local mid = curve:GetValueAtTime(0.5)
+assert(math.abs(mid.LookVector.X) > 0.99 and mid.Position == Vector3.zero)
+assert(curve:GetKeyIndicesAtTime(0.5)[1] == 1 and curve:GetKeyIndicesAtTime(0.5)[2] == 2)
+local clonedCurve = curve:Clone()
+assert(#clonedCurve:GetKeys() == 2)
+assert(curve:RemoveKeyAtIndex(2) == 1 and #curve:GetKeys() == 1)
+assert(#clonedCurve:GetKeys() == 2)
+local constant = RotationCurveKey.new(0, CFrame.new(), Enum.KeyInterpolationMode.Constant)
+assert(not pcall(function() constant.RightTangent = 3 end))
+assert(clonedCurve:SetKeys({key1, constant, key1}) == 2)
+assert(clonedCurve:GetValueAtTime(0.5) == CFrame.new())
+local cubic = RotationCurveKey.new(0, CFrame.new())
+cubic.RightTangent = 2
+cubic.Interpolation = linear
+assert(cubic.RightTangent == nil)
+cubic.Interpolation = Enum.KeyInterpolationMode.Cubic
+clonedCurve:SetKeys({cubic, key1})
+assert(not pcall(function() clonedCurve:GetValueAtTime(0.5) end))
+assert(not pcall(function() curve:InsertKey('bad') end))
 local terrain = workspace.Terrain
 assert(terrain:IsA('Terrain') and terrain.Parent == workspace and workspace.Terrain == terrain)
 assert(not pcall(function() workspace.Terrain = nil end))
@@ -314,6 +348,16 @@ assert(physics:CollisionGroupsAreCollidable('Reused', 'Default'))
 physics:UnregisterCollisionGroup('Reused')
 for i = 2, 31 do physics:UnregisterCollisionGroup('Limit' .. i) end
 spatialFolder:Destroy()
+local starter = game:GetService('StarterGui')
+local changedCore = {}
+starter.CoreGuiChangedSignal:Connect(function(kind, enabled) changedCore[kind] = enabled end)
+assert(starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat))
+starter:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
+assert(not starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and changedCore[Enum.CoreGuiType.Chat] == false)
+starter:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
+assert(starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and starter:GetCoreGuiEnabled(Enum.CoreGuiType.All))
+assert(changedCore[Enum.CoreGuiType.Chat] == true)
+assert(not pcall(function() starter:SetCoreGuiEnabled(Enum.Material.Plastic, true) end))
 local input = game:GetService('UserInputService')
 assert(input.MouseBehavior == Enum.MouseBehavior.Default and input.MouseDeltaSensitivity == 1 and input.MouseIconEnabled)
 input.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -606,7 +650,9 @@ print('lune smoke')
         self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
         result = json.loads(proc.stdout)
         self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
-        self.assertIn('print("lune smoke")', [bytes.fromhex(v).decode() for v in result['events_hex']])
+        events = [bytes.fromhex(v).decode() for v in result['events_hex']]
+        self.assertIn('print("lune smoke")', events)
+        self.assertTrue(any(':InsertKey(RotationCurveKey.new(' in event for event in events))
 
     def test_real_lune_tweens_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')

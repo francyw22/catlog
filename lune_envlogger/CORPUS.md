@@ -47,9 +47,9 @@ original file was not added to the repository.
 The same unmodified eunc file (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`)
 was subsequently run with the locally installed official Lune 0.11.1 driver.
-After expanding the mock, the script reported **960 passed, 116 failed out of
-1,076 (89.2%)**, up from 949 in the preceding run. The driver reported
-`finished`, 1,941 events, seven unsupported values, zero callback errors and
+After expanding the mock, the script reported **963 passed, 113 failed out of
+1,076 (89.5%)**, up from 960 in the preceding run. The driver reported
+`finished`, 1,939 events, seven unsupported values, zero callback errors and
 zero pending tasks. This is the script's own report, not an
 independent Roblox conformance certification. The process ran with a separate
 user, mount, PID and network namespace, an isolated temporary root and

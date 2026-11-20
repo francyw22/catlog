@@ -61,6 +61,35 @@ local entries = log:GetLogHistory()
 assert(#entries == 512 and entries[1].message == '4' and entries[512].message == '515')
 ]])
 assert(boundedLog.status == 'finished', boundedLog.error)
+-- Portable dependency injection exercises curve storage on the same Luau VM
+-- without pretending the standalone CLI provides Lune's CFrame or Enum.
+local fakeMode = {}
+fakeMode.Linear = {EnumType=fakeMode}
+fakeMode.Constant = {EnumType=fakeMode}
+fakeMode.Cubic = {EnumType=fakeMode}
+local fakeEnum = {KeyInterpolationMode=fakeMode}
+local function frame(angle)
+    local value = {angle=angle}
+    value.Rotation = value
+    value.Lerp = function(self, other, alpha) return frame(self.angle + (other.angle - self.angle) * alpha) end
+    value.GetComponents = function() return 0,0,0,1,0,0,0,1,0,0,0,1 end
+    return value
+end
+local fakeTypesForCurve = function(value)
+    if type(value) == 'table' and value.EnumType == fakeMode then return 'EnumItem' end
+    if type(value) == 'table' and value.Rotation == value then return 'CFrame' end
+    return typeof(value)
+end
+local curveCore = Logger.new({load=loader, roblox={Enum=fakeEnum, CFrame={new=function() return frame(0) end}},
+    typeof=fakeTypesForCurve}).run([[
+local c = Instance.new('RotationCurve')
+local a = RotationCurveKey.new(0, CFrame.new(), Enum.KeyInterpolationMode.Linear)
+local b = RotationCurveKey.new(1, CFrame.new(), Enum.KeyInterpolationMode.Linear)
+c:InsertKey(a); c:InsertKey(b)
+assert(#c:GetKeys() == 2 and c:GetValueAtTime(0.5).angle == 0)
+assert(c:RemoveKeyAtIndex(1) == 1 and #c:GetKeys() == 1)
+]])
+assert(curveCore.status == 'finished', curveCore.error)
 local r2 = new().run([[local f = assert(loadstring("print('inside')")); f()]])
 assert(r2.status == 'finished' and #r2.chunks == 1)
 assert(table.find(r2.events, 'print("inside")'))

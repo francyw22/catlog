@@ -17,8 +17,8 @@ graph, mass for selected primitive shapes, oriented-box raycasts and overlap
 queries with collision-group filtering, camera projection with a configurable
 simulated viewport, simplified GUI layout and focus, headless input and action
 registry, a bounded LogService history, lighting clock, JSON, delayed debris,
-virtual-time property tweens, selected Humanoid state and health,
-client-player and scalar-property defaults,
+virtual-time property tweens, constant and linear rotation curves,
+selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
 reflection database for class ancestry and defaults; the basic integration has
