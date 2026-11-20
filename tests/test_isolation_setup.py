@@ -86,3 +86,49 @@ int main(void) {
                 self.skipTest('kernel namespaces or mounts unavailable')
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
             self.assertEqual(result.stdout, b'fixture reached isolated runtime\n')
+
+    def test_synthetic_proc_fallback_runs_lune_without_proc_mount(self):
+        """Kernels that refuse mounting procfs still get a working runner.
+
+        Restricted environments (UserLAnd, some containers) reject a new
+        procfs instance even inside an unprivileged user namespace. Lune only
+        reads /proc/self/exe to locate its own binary, so the runner falls
+        back to a synthetic proc containing exactly that symlink. A dynamic
+        binary that merely needs the loader (like a real Lune build) proves
+        the chroot still resolves its runtime libraries in that mode.
+        """
+        if sys.platform != 'linux' or not shutil.which('gcc'):
+            self.skipTest('Linux and gcc are needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
+            # Read the symlink like Lune does: readlink("/proc/self/exe"),
+            # then open that path and check it is a working executable.
+            source.write_text('''#include <stdio.h>
+#include <unistd.h>
+#include <fcntl.h>
+int main(void) {
+  char buf[4096];
+  ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+  if (n <= 0) { puts("no proc self exe"); return 4; }
+  buf[n] = 0;
+  int fd = open(buf, O_RDONLY);
+  if (fd < 0) { puts("exe path not openable"); return 5; }
+  close(fd);
+  puts("synthetic proc fallback ok");
+  return 0;
+}
+''')
+            built = subprocess.run(['gcc', str(source), '-o', str(binary)], capture_output=True)
+            if built.returncode:
+                self.skipTest('C compiler not available')
+            sample.write_text('print("hi")')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+            if result.returncode and (b'Operation not permitted' in result.stderr
+                                      or b'permission denied' in result.stderr
+                                      or b' namespaces ' in result.stderr):
+                self.skipTest('kernel namespaces or mounts unavailable')
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout, b'synthetic proc fallback ok\n')

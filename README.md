@@ -67,10 +67,14 @@ tools/run_lune_isolated.sh /tmp/catlog-smoke.lua
 
 A successful result is JSON with status `finished`. If setup fails, the fixed
 diagnostic identifies isolation setup instead of exposing paths or script errors
-to Discord. UserLAnd/PRoot and other restricted environments may not provide
-real namespaces and mounts, even if `unshare` reports success. In that case,
-use a Linux VM or ARM64 host with those features; there is no unsafe fallback.
-The namespace checks and chroot are defense in depth, not a validated sandbox.
+to Discord. Restricted environments (UserLAnd/PRoot, some containers) may refuse
+to mount a new procfs instance even when user namespaces and bind mounts work.
+There the runner falls back to a synthetic proc filesystem: Lune only reads
+`/proc/self/exe` to locate its own binary, so the chroot gets exactly that
+symlink and nothing else — no host PIDs and no host proc files. Environments
+without real namespaces and mounts still fail closed; use a Linux VM or ARM64
+host with those features, there is no unsafe fallback. The namespace checks and
+chroot are defense in depth, not a validated sandbox.
 
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing

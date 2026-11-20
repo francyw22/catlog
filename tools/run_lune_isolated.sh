@@ -78,7 +78,16 @@ if [[ -d /usr/lib64 ]]; then
     mount --bind /usr/lib64 "$ROOT/usr/lib64"
     mount -o remount,bind,ro "$ROOT/usr/lib64"
 fi
-mount -t proc -o nosuid,nodev,noexec proc "$ROOT/proc"
+# A fresh procfs instance hides host PIDs from the chroot. Restricted
+# kernels (UserLAnd, containers) may refuse to mount procfs — or bind the
+# host /proc — even inside an unprivileged user namespace. Lune only reads
+# /proc/self/exe (readlink) to locate its own binary for the standalone-
+# script check, so the fallback is a synthetic proc holding exactly that
+# symlink and nothing else: no host PIDs, no /proc files, no extra mounts.
+if ! mount -t proc -o nosuid,nodev,noexec proc "$ROOT/proc" 2>/dev/null; then
+    mkdir -p "$ROOT/proc/self"
+    ln -s /bin/lune "$ROOT/proc/self/exe"
+fi
 cp "$SAMPLE" "$ROOT/input.lua"
 cd "$ROOT"
 exec /usr/bin/prlimit --as=1073741824 --cpu="$SECONDS_LIMIT" --fsize=20971520 -- \
