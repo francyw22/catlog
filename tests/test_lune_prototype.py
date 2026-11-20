@@ -1122,13 +1122,20 @@ assert(players:GetPlayerByUserId(12345) == player and players:GetPlayerByUserId(
             self.skipTest('Lune CLI not installed')
         source = '''local run = game:GetService('RunService')
 local calls = {}
-local slow = run:BindToSimulation(function(dt) table.insert(calls, {'slow', dt}) end, Enum.StepFrequency.Hz10, 10)
-local fast = run:BindToSimulation(function(dt) table.insert(calls, {'fast', dt}) end, Enum.StepFrequency.Hz30, 20)
+local timed = nil
+local once = true
+local slow = run:BindToSimulation(function(dt) table.insert(calls, {'slow', dt, os.clock()}) end, Enum.StepFrequency.Hz10, 10)
+local fast = run:BindToSimulation(function(dt)
+    table.insert(calls, {'fast', dt, os.clock()})
+    if once then once = false; task.delay(0.01, function() timed = os.clock() end) end
+end, Enum.StepFrequency.Hz30, 20)
 assert(typeof(slow) == 'RBXScriptConnection' and slow.Connected)
 task.wait(0.2)
 assert(#calls == 8)
 assert(calls[3][1] == 'slow' and calls[4][1] == 'fast')
 assert(math.abs(calls[3][2] - 0.1) < 1e-6)
+assert(math.abs(calls[1][3] - 1/30) < 1e-6 and math.abs(calls[3][3] - 0.1) < 1e-6)
+assert(math.abs(timed - (1/30 + 0.01)) < 1e-6)
 slow:Disconnect()
 fast:Disconnect()
 task.wait(0.1)

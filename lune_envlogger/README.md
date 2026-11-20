@@ -52,8 +52,8 @@ user ID and name can be configured by the host; absent configuration, the user
 ID is unknown. Explicit prediction On errors because rollback is unavailable. Render
 callbacks run once per virtual clock advance rather than once per actual frame.
 Optional fixed-step callbacks run at simulated frequencies with a finite callback
-budget, but see the end of each clock advance as their time; physics, rollback
-and synchronized-property restrictions are not implemented. A collision-group registry filters
+budget and interleave with virtual-time tasks; physics, rollback and
+synchronized-property restrictions are not implemented. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
 rendered menus. Query calls and returned results are not currently reconstructed

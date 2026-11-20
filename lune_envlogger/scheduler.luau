@@ -123,10 +123,18 @@ function Scheduler.new(config)
             local job = popNext(done and now or nil)
             if not job then break end
             local target = math.max(now, job.due)
+            local boundary = config.nextBoundary and config.nextBoundary()
+            local split = boundary and boundary > now and boundary < target
+            if split then
+                -- Preserve the original job's ordering while callbacks at this
+                -- fixed-step boundary may schedule earlier work.
+                table.insert(queue, job)
+                target = boundary
+            end
             local delta = target - now
             now = target
             if delta > 0 and config.onAdvance then config.onAdvance(delta) end
-            resumeThread(job.thread, job.arguments)
+            if not split then resumeThread(job.thread, job.arguments) end
         end
         local state = limitReached and 'scheduler_limit' or
             (coroutine.status(root) ~= 'dead' and 'suspended' or (rootFailed and 'script_error' or 'finished'))

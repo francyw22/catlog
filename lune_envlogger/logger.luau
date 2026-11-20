@@ -2721,6 +2721,7 @@ function Logger.new(deps, options)
     scheduler = Scheduler.new({
         maxSteps = options.maxSchedulerSteps,
         onWait = function(duration) recordCall('task.wait', duration) end,
+        nextBoundary = function() return fixedSimulation and fixedSimulation.nextTime() end,
         onAdvance = function(delta)
             if ballistics and services.Workspace then ballistics.advance(services.Workspace, delta) end
             if fixedSimulation then fixedSimulation.advance() end

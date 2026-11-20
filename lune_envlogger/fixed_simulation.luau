@@ -18,6 +18,15 @@ function Fixed.new(api)
             nextTime=api.clock() + 1/rate, priority=priority, order=sequence})
         return connection
     end
+    local function nextTime()
+        local earliest
+        for i = #bindings, 1, -1 do
+            local binding = bindings[i]
+            if not binding.connection.Connected then table.remove(bindings, i)
+            elseif not earliest or binding.nextTime < earliest then earliest = binding.nextTime end
+        end
+        return earliest
+    end
     local function advance()
         local now, dispatched = api.clock(), 0
         while true do
@@ -51,6 +60,6 @@ function Fixed.new(api)
             end
         end
     end
-    return {bind=bind, advance=advance}
+    return {bind=bind, advance=advance, nextTime=nextTime}
 end
 return Fixed
