@@ -90,6 +90,10 @@ def main() -> None:
         print("CatLog will start, but `.l` cannot run:", file=sys.stderr)
         for line in missing:
             print(f"  - {line}", file=sys.stderr)
+        if any("CATLOG_ALLOW_UNISOLATED" in line for line in missing):
+            print("  To run with reduced safety (no namespaces/chroot, limits only):\n"
+                  "    echo 'CATLOG_ALLOW_UNISOLATED=1' >> .env\n"
+                  "  Only do this on a locked-down host you control; see README.", file=sys.stderr)
         print("  See the README for Lune and isolation requirements.\n", file=sys.stderr)
 
     try:

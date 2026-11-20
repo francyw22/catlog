@@ -41,13 +41,33 @@ def problems():
                 env = dict(os.environ, CATLOG_LUNE_TIMEOUT='10')
                 env.pop('DISCORD_TOKEN', None)
                 check = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                       env=env, timeout=15)
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       env=env, timeout=30)
             result = json.loads(check.stdout) if check.returncode == 0 else {}
             expected = 'print("catlog preflight")'.encode().hex()
             if (not isinstance(result, dict) or result.get('status') != 'finished'
                     or expected not in result.get('events_hex', [])):
-                issues.append('isolated Lune preflight failed; check namespaces, mounts and runtime libraries')
+                issues.append(_runner_failure(check.stderr))
         except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
             issues.append('isolated Lune preflight failed; check namespaces, mounts and runtime libraries')
     return issues
+
+
+def _runner_failure(stderr: bytes) -> str:
+    """One actionable sentence for a failed preflight, without host details.
+
+    The runner's diagnostics identify which kernel capability was refused so
+    the operator knows whether the reduced-safety fallback would help.
+    """
+    text = stderr.decode('utf-8', 'replace')
+    blocked = ('Operation not permitted' in text or 'Permission denied' in text
+               or 'permission denied' in text or 'not enough privilege' in text)
+    if 'namespace was not isolated' in text or 'cannot inspect' in text:
+        return ('this kernel does not provide usable user/mount/network/PID namespaces '
+                '(common under UserLAnd/PRoot); set CATLOG_ALLOW_UNISOLATED=1 to run with '
+                'resource limits only, or use a host with real namespaces')
+    if 'tmpfs mount was not established' in text or blocked:
+        return ('this kernel refuses the namespace or mount setup the isolated runner needs '
+                '(common under UserLAnd/PRoot); set CATLOG_ALLOW_UNISOLATED=1 to run with '
+                'resource limits only, or use a host with real namespaces')
+    return 'isolated Lune preflight failed; check namespaces, mounts and runtime libraries'

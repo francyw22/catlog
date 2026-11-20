@@ -71,10 +71,29 @@ to Discord. Restricted environments (UserLAnd/PRoot, some containers) may refuse
 to mount a new procfs instance even when user namespaces and bind mounts work.
 There the runner falls back to a synthetic proc filesystem: Lune only reads
 `/proc/self/exe` to locate its own binary, so the chroot gets exactly that
-symlink and nothing else — no host PIDs and no host proc files. Environments
-without real namespaces and mounts still fail closed; use a Linux VM or ARM64
-host with those features, there is no unsafe fallback. The namespace checks and
-chroot are defense in depth, not a validated sandbox.
+symlink and nothing else — no host PIDs and no host proc files.
+
+Hosts whose kernel blocks unprivileged namespaces or mounts entirely (common
+under UserLAnd/PRoot on Android) cannot run the isolated runner at all, and
+`.l` fails closed by design. Startup then says so and names the missing
+capability. If you accept the trade-off you can opt into a reduced-safety
+fallback:
+
+```dotenv
+CATLOG_ALLOW_UNISOLATED=1
+```
+
+The isolated runner is still tried first; only when the kernel refuses it does
+the sample run with resource limits (`prlimit`), a hard timeout, a clean
+environment and a private work directory — but **without namespaces, chroot or
+a private filesystem**. `CATLOG_FORCE_UNISOLATED=1` skips the isolated attempt
+entirely. Every unisolated run prints `CATLOG_UNISOLATED_FALLBACK` to the log.
+The environment logger still mocks the Roblox API and exposes no host
+filesystem API to the script, but this mode is one accident away from the host:
+use it only on a disposable, locked-down machine with no credentials, and
+prefer a real Linux VM or ARM64 host with namespaces for anything exposed to
+strangers. There is no other unsafe fallback. The namespace checks and chroot
+are defense in depth, not a validated sandbox.
 
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing

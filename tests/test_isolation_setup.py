@@ -132,3 +132,87 @@ int main(void) {
                 self.skipTest('kernel namespaces or mounts unavailable')
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
             self.assertEqual(result.stdout, b'synthetic proc fallback ok\n')
+
+    def test_force_unisolated_mode_runs_without_namespaces(self):
+        """CATLOG_FORCE_UNISOLATED=1 runs a working engine without namespaces.
+
+        Hosts like UserLAnd cannot run the isolated runner at all; the opt-in
+        reduced-safety mode must still execute the sample under limits and a
+        clean environment, and announce the reduced safety on stderr.
+        """
+        if sys.platform != 'linux' or not shutil.which('gcc'):
+            self.skipTest('Linux and gcc are needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
+            source.write_text('''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(int argc, char **argv) {
+  if (getenv("DISCORD_TOKEN")) return 9;
+  /* the runner invokes: <lune> run <run.luau> <input.lua> */
+  const char *input = (argc >= 4) ? argv[3] : NULL;
+  if (!input) return 8;
+  FILE *f = fopen(input, "r");
+  if (!f) return 7;
+  fclose(f);
+  puts("unisolated fixture ran the sample");
+  return 0;
+}
+''')
+            built = subprocess.run(['gcc', str(source), '-o', str(binary)], capture_output=True)
+            if built.returncode:
+                self.skipTest('C compiler not available')
+            sample.write_text('print("hi")')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak',
+                                             CATLOG_FORCE_UNISOLATED='1'),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout, b'unisolated fixture ran the sample\n')
+            self.assertIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
+
+    def test_allow_mode_prefers_isolated_when_it_works(self):
+        """CATLOG_ALLOW_UNISOLATED=1 must not weaken a working isolated setup."""
+        if sys.platform != 'linux' or not shutil.which('gcc'):
+            self.skipTest('Linux and gcc are needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
+            source.write_text('''#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(void) {
+  if (getenv("DISCORD_TOKEN") || access("/input.lua", R_OK) || access("/work/run.luau", R_OK)) return 9;
+  puts("fixture reached isolated runtime");
+  return 0;
+}
+''')
+            built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
+            if built.returncode:
+                self.skipTest('static C compiler not available')
+            sample.write_text('print("hi")')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=dict(os.environ, LUNE_BIN=str(binary), CATLOG_ALLOW_UNISOLATED='1'),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+            if result.returncode and b'Operation not permitted' in result.stderr:
+                self.skipTest('kernel namespaces or mounts unavailable')
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout, b'fixture reached isolated runtime\n')
+            self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
+
+    def test_preflight_failure_names_the_missing_kernel_capability(self):
+        """The preflight turns runner diagnostics into an actionable sentence."""
+        cases = {
+            b'CATLOG_ISOLATION_SETUP_FAILED: user namespace was not isolated\n':
+                'CATLOG_ALLOW_UNISOLATED=1',
+            b'unshare: mount /proc/self/ns: Operation not permitted\n':
+                'CATLOG_ALLOW_UNISOLATED=1',
+            b'mount: /tmp/x: permission denied\nCATLOG_ISOLATION_SETUP_FAILED: isolated runner setup failed\n':
+                'CATLOG_ALLOW_UNISOLATED=1',
+            b'something else entirely\n':
+                'isolated Lune preflight failed',
+        }
+        for stderr, expected in cases.items():
+            with self.subTest(stderr=stderr):
+                self.assertIn(expected, lune_setup._runner_failure(stderr))
