@@ -12,6 +12,7 @@ function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
+    local humanoidStateEnabled = {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
@@ -214,16 +215,18 @@ function Logger.new(deps, options)
     local methods, services = {}, {}
     local restrictedMethods = {
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
-        GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
+        GetPlayers={'Players'}, GetPlayerByUserId={'Players'}, GetPlayerFromCharacter={'Players'},
+        IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
         Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'},
+        GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
         GetScale={'Model'}, ScaleTo={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
-        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, AddItem={'Debris'},
+        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'}, AddItem={'Debris'},
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'},
         Raycast={'WorldRoot'}, GetPartBoundsInBox={'WorldRoot'},
         GetPartBoundsInRadius={'WorldRoot'}, GetPartsInPart={'WorldRoot'},
@@ -828,6 +831,9 @@ function Logger.new(deps, options)
             table.clear(properties[copy])
             for key, value in pairs(properties[original]) do properties[copy][key] = value end
             humanoidStates[copy] = humanoidStates[original]
+            if humanoidStateEnabled[original] then
+                humanoidStateEnabled[copy] = table.clone(humanoidStateEnabled[original])
+            end
             modelPivots[copy] = modelPivots[original]
             modelScales[copy] = modelScales[original]
             attributes[copy] = table.clone(attributes[original])
@@ -1106,6 +1112,12 @@ function Logger.new(deps, options)
         assert(objects[self] == 'HttpService' and deps.jsonDecode and type(value) == 'string', 'invalid JSONDecode call')
         return deps.jsonDecode(value)
     end
+    function methods:UrlEncode(value)
+        assert(objects[self] == 'HttpService' and type(value) == 'string', 'UrlEncode expects a string')
+        return (string.gsub(value, '[^%w%-%._~]', function(c)
+            return string.format('%%%02X', string.byte(c))
+        end))
+    end
     function methods:GetPlayers()
         assert(objects[self] == 'Players', 'GetPlayers is only available on Players')
         local localPlayer = self.LocalPlayer
@@ -1114,6 +1126,22 @@ function Logger.new(deps, options)
             if objects[child] == 'Player' then table.insert(result, child) end
         end
         return result
+    end
+    function methods:GetPlayerByUserId(userId)
+        assert(objects[self] == 'Players' and type(userId) == 'number' and userId == userId,
+            'GetPlayerByUserId expects a number')
+        for _, player in ipairs(methods.GetPlayers(self)) do
+            if player.UserId == userId then return player end
+        end
+        return nil
+    end
+    function methods:GetPlayerFromCharacter(character)
+        assert(objects[self] == 'Players' and objects[character] and methods.IsA(character, 'Model'),
+            'GetPlayerFromCharacter expects a Model')
+        for _, player in ipairs(methods.GetPlayers(self)) do
+            if player.Character == character then return player end
+        end
+        return nil
     end
     local function tagTarget(self, first, second)
         local target, tag = self, first
@@ -1192,6 +1220,21 @@ function Logger.new(deps, options)
     function methods:GetState()
         assert(objects[self] == 'Humanoid' and humanoidStates[self], 'Humanoid state is unavailable')
         return humanoidStates[self]
+    end
+    local function validateHumanoidState(self, state)
+        assert(objects[self] == 'Humanoid' and deps.roblox.Enum and environment.typeof(state) == 'EnumItem'
+            and state.EnumType == deps.roblox.Enum.HumanoidStateType, 'expected HumanoidStateType')
+    end
+    function methods:GetStateEnabled(state)
+        validateHumanoidState(self, state)
+        return not humanoidStateEnabled[self] or humanoidStateEnabled[self][state] ~= false
+    end
+    function methods:SetStateEnabled(state, enabled)
+        validateHumanoidState(self, state)
+        assert(type(enabled) == 'boolean', 'enabled must be boolean')
+        if not humanoidStateEnabled[self] then humanoidStateEnabled[self] = {} end
+        humanoidStateEnabled[self][state] = enabled
+        emit(names[self] .. ':SetStateEnabled(' .. args(state, enabled) .. ')')
     end
     function methods:ChangeState(state)
         assert(objects[self] == 'Humanoid' and deps.roblox.Enum and environment.typeof(state) == 'EnumItem'
