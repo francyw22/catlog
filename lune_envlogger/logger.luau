@@ -26,6 +26,28 @@ function Logger.new(deps, options)
         local info = classInfo(class)
         return (info and info.Superclass) or SUPERCLASS[class]
     end
+    local descriptorCache = {}
+    local function propertyDescriptor(class, name)
+        if not deps.reflection then return nil, false end
+        if not descriptorCache[class] then descriptorCache[class] = {} end
+        if descriptorCache[class][name] ~= nil then
+            local cached = descriptorCache[class][name]
+            return cached ~= false and cached or nil, true
+        end
+        local current, seen, available = class, {}, false
+        while current and not seen[current] do
+            seen[current] = true
+            local info = classInfo(current)
+            if info and info.Properties then
+                available = true
+                local descriptor = info.Properties[name]
+                if descriptor then descriptorCache[class][name] = descriptor; return descriptor, true end
+            end
+            current = superclass(current)
+        end
+        if available then descriptorCache[class][name] = false end
+        return nil, available
+    end
     local function emit(text)
         if #events >= limit or eventBytes + #text > (options.maxEventBytes or 4 * 1024 * 1024) then
             limitExceeded = true
@@ -413,6 +435,37 @@ function Logger.new(deps, options)
                     fireDescendants(newAncestors, descendants, 'DescendantAdded')
                     fireAncestry(obj)
                 else
+                    assert(type(key) == 'string', 'property name must be a string')
+                    local descriptor, hasDescriptors = propertyDescriptor(objects[obj], key)
+                    local callbackProperty = objects[obj] == 'BindableFunction' and key == 'OnInvoke'
+                    if hasDescriptors and not descriptor and not callbackProperty and properties[obj][key] == nil then
+                        error(key .. ' is not a valid property of ' .. objects[obj], 2)
+                    end
+                    if descriptor then
+                        if descriptor.Scriptability == 'Read' or (descriptor.Tags and table.find(descriptor.Tags, 'ReadOnly')) then
+                            error(key .. ' is read only', 2)
+                        end
+                        local datatype = descriptor.Datatype
+                        local enumName = string.match(datatype, '^Enum%.(.+)$')
+                        if datatype == 'Ref' then
+                            assert(value == nil or objects[value], key .. ' expects an Instance or nil')
+                        elseif enumName then
+                            assert(value ~= nil and deps.typeof(value) == 'EnumItem' and deps.roblox.Enum
+                                and value.EnumType == deps.roblox.Enum[enumName], key .. ' expects ' .. datatype)
+                        elseif datatype == 'Bool' then
+                            assert(type(value) == 'boolean', key .. ' expects a boolean')
+                        elseif datatype == 'String' or datatype == 'BinaryString' or datatype == 'ProtectedString' then
+                            assert(type(value) == 'string', key .. ' expects a string')
+                        elseif datatype == 'Float32' or datatype == 'Float64' or datatype == 'Int32' or datatype == 'Int64' then
+                            assert(type(value) == 'number', key .. ' expects a number')
+                        elseif datatype == 'Vector2' or datatype == 'Vector3' or datatype == 'CFrame' or datatype == 'Color3'
+                            or datatype == 'UDim' or datatype == 'UDim2' or datatype == 'NumberRange'
+                            or datatype == 'NumberSequence' or datatype == 'ColorSequence' or datatype == 'Rect'
+                            or datatype == 'BrickColor' or datatype == 'PhysicalProperties' or datatype == 'Font' then
+                            assert((datatype == 'PhysicalProperties' and value == nil) or environment.typeof(value) == datatype,
+                                key .. ' expects ' .. datatype)
+                        end
+                    end
                     if objects[obj] == 'BindableFunction' and key == 'OnInvoke'
                         and value ~= nil and type(value) ~= 'function' then
                         error('OnInvoke must be a function or nil', 2)
@@ -650,7 +703,19 @@ function Logger.new(deps, options)
         if not connections[self][key] then connections[self][key] = signal() end
         return connections[self][key]
     end
+    local attributeTypes = {boolean=true, number=true, string=true, Vector2=true, Vector3=true,
+        CFrame=true, Color3=true, UDim=true, UDim2=true, BrickColor=true, NumberRange=true,
+        NumberSequence=true, ColorSequence=true, Rect=true, Font=true}
+    local function validateAttributeName(name)
+        assert(type(name) == 'string' and #name > 0 and #name <= 100
+            and string.match(name, '^[%w_%.%-%/]+$') and string.sub(name, 1, 3) ~= 'RBX',
+            'invalid attribute name')
+    end
     function methods:SetAttribute(name, value)
+        validateAttributeName(name)
+        if value ~= nil then
+            assert(attributeTypes[environment.typeof(value)], 'unsupported attribute value type')
+        end
         if attributes[self][name] == value then return end
         attributes[self][name] = value
         emit(names[self] .. ':SetAttribute(' .. args(name, value) .. ')')
@@ -658,9 +723,13 @@ function Logger.new(deps, options)
         local changed = connections[self]['attribute:' .. name]
         if changed then fireSignal(changed) end
     end
-    function methods:GetAttribute(name) return attributes[self][name] end
+    function methods:GetAttribute(name)
+        assert(type(name) == 'string', 'attribute name must be a string')
+        return attributes[self][name]
+    end
     function methods:GetAttributes() return table.clone(attributes[self]) end
     function methods:GetAttributeChangedSignal(name)
+        assert(type(name) == 'string', 'attribute name must be a string')
         local key = 'attribute:' .. name
         if not connections[self][key] then connections[self][key] = signal() end
         return connections[self][key]
@@ -693,6 +762,13 @@ function Logger.new(deps, options)
         emit(names[self] .. ':Destroy()')
         destroyRecursive(self)
     end
+    function methods:ClearAllChildren()
+        assert(objects[self], 'ClearAllChildren expects an Instance')
+        emit(names[self] .. ':ClearAllChildren()')
+        for _, child in ipairs(table.clone(children[self])) do
+            if parents[child] == self then destroyRecursive(child) end
+        end
+    end
     function methods:Clone()
         if not properties[self].Archivable or destroyed[self] then return nil end
         local map = {}
@@ -700,7 +776,10 @@ function Logger.new(deps, options)
             if not properties[original].Archivable then return nil end
             local copy = make(objects[original], path)
             map[original] = copy
-            properties[copy] = table.clone(properties[original])
+            -- The instance's metamethods close over its original property
+            -- table; preserve that identity when copying the source values.
+            table.clear(properties[copy])
+            for key, value in pairs(properties[original]) do properties[copy][key] = value end
             humanoidStates[copy] = humanoidStates[original]
             modelPivots[copy] = modelPivots[original]
             attributes[copy] = table.clone(attributes[original])

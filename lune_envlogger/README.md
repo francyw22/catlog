@@ -9,7 +9,8 @@ allowlist alone is not a security boundary. `@lune/roblox` datatypes and this
 small model do not implement Roblox 1:1.
 
 The model implements a subset of the instance hierarchy, userdata-shaped
-instances, parenting, cloning, descendant signals, timed child waits, attributes,
+instances, parenting, cloning, child destruction, descendant signals, timed child
+waits, attribute validation, partial reflection-backed property validation,
 DataModel-scoped collection tags, selected services, coupled part transforms,
 model bounding boxes and pivots, oriented-box raycasts and overlap queries,
 camera projection with a configurable simulated viewport, simplified nested GUI
@@ -68,4 +69,5 @@ does **not** exercise Lune, reflection, or the Roblox datatype library. Lune
 is installed locally at `.lune/bin/lune` in this workspace; the ignored binary
 is not committed. CI separately runs Lune smoke tests and the pinned corpus in
 restricted containers. Those tests do not verify the security of this design
-or full Roblox compatibility. See `CORPUS.md` for results and limitations.
+or full Roblox compatibility. See `COMPATIBILITY.md` for the current behavior
+matrix and `CORPUS.md` for corpus results and limitations.
