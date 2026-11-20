@@ -33,6 +33,13 @@ function Logger.new(deps, options)
     assert(options.fixedSimulation == nil or type(options.fixedSimulation) == 'boolean', 'fixedSimulation must be boolean')
     assert(options.internalTestCapabilities == nil or type(options.internalTestCapabilities) == 'boolean',
         'internalTestCapabilities must be boolean')
+    assert(deps.totalMemoryUsageMb == nil or type(deps.totalMemoryUsageMb) == 'function', 'totalMemoryUsageMb must be a function')
+    assert(deps.audioMixerTime == nil or type(deps.audioMixerTime) == 'function', 'audioMixerTime must be a function')
+    assert(deps.physicsMetrics == nil or type(deps.physicsMetrics) == 'function', 'physicsMetrics must be a function')
+    if options.memoryCategoryNames ~= nil then
+        assert(type(options.memoryCategoryNames) == 'table', 'memoryCategoryNames must be an array')
+        for _, name in ipairs(options.memoryCategoryNames) do assert(type(name) == 'string', 'memory category must be a string') end
+    end
     if options.serverEpoch ~= nil then
         assert(type(options.serverEpoch) == 'number' and options.serverEpoch == options.serverEpoch
             and math.abs(options.serverEpoch) < math.huge, 'serverEpoch must be finite Unix seconds')
@@ -54,7 +61,7 @@ function Logger.new(deps, options)
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
-    local listenerKind, listenerValue
+    local listenerKind, listenerValue, lastMixerTime
     local boundActions, activationBindings, actionOrder = {}, {}, 0
     local renderBindings, renderOrder, predictionModes = {}, 0, {}
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
@@ -290,8 +297,10 @@ function Logger.new(deps, options)
         SetNavigationGamepad={'UserInputService'}, IsNavigationGamepad={'UserInputService'}, GetMouseLocation={'UserInputService'},
         GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'}, GetStringForKeyCode={'UserInputService'},
         RecenterUserHeadCFrame={'UserInputService'}, GetDeviceGravity={'UserInputService'},
-        GetDeviceAcceleration={'UserInputService'}, GetDeviceRotation={'UserInputService'},
-        GetServerTimeNow={'Workspace'}, GetMemoryUsageMbAllCategories={'Stats'},
+        GetDeviceAcceleration={'UserInputService'}, GetDeviceRotation={'UserInputService'}, CreateVirtualInput={'UserInputService'},
+        GetServerTimeNow={'Workspace'}, GetMemoryUsageMbAllCategories={'Stats'}, GetMemoryCategoryNames={'Stats'},
+        GetTotalMemoryUsageMb={'Stats'}, GetMixerTime={'SoundService'}, SetTextureOffset={'Beam'},
+        GetRealPhysicsFPS={'Workspace'}, GetPhysicsThrottling={'Workspace'}, GetNumAwakeParts={'Workspace'},
         CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
         BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'}, BindActivate={'ContextActionService'}, UnbindActivate={'ContextActionService'},
         UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
@@ -1949,6 +1958,16 @@ function Logger.new(deps, options)
         emit('local ' .. names[result] .. ' = ' .. names[self] .. ':GetDeviceRotation()')
         return result, samples.rotation
     end
+    function methods:CreateVirtualInput(target)
+        inputService(self)
+        if target ~= nil then
+            assert(objects[target] and methods.IsA(target, 'LayerCollector') and inDataModel(target),
+                'target must be a LayerCollector in the DataModel')
+        end
+        -- There is no input injector in this runtime. Roblox permits nil when
+        -- the feature is unavailable; never send input to the host OS.
+        return nil
+    end
     function methods:RecenterUserHeadCFrame()
         inputService(self)
         -- Headless environment has no VR headset or tracked head pose to recenter.
@@ -2120,6 +2139,19 @@ function Logger.new(deps, options)
         assert(font == deps.roblox.Enum.Font.SourceSans, 'font metrics unavailable for this font')
         assert(environment.typeof(frameSize) == 'Vector2' and frameSize.Y >= 0, 'frameSize must be a nonnegative Vector2')
         return TextMeasure.measure(text, fontSize, frameSize.X, deps.roblox.Vector2)
+    end
+    function methods:GetMemoryCategoryNames()
+        assert(objects[self] == 'Stats', 'GetMemoryCategoryNames requires Stats')
+        assert(options.internalTestCapabilities == true, 'GetMemoryCategoryNames requires InternalTest capability')
+        assert(options.memoryCategoryNames, 'no host memory categories configured')
+        return table.clone(options.memoryCategoryNames)
+    end
+    function methods:GetTotalMemoryUsageMb()
+        assert(objects[self] == 'Stats' and deps.totalMemoryUsageMb, 'host memory measurement is unavailable')
+        local value = deps.totalMemoryUsageMb()
+        assert(type(value) == 'number' and value == value and value >= 0 and value < math.huge,
+            'host returned an invalid memory measurement')
+        return value
     end
     function methods:GetMemoryUsageMbAllCategories()
         assert(objects[self] == 'Stats', 'GetMemoryUsageMbAllCategories requires Stats')
@@ -2719,6 +2751,48 @@ function Logger.new(deps, options)
         end
         emit(names[self] .. ':UnjoinFromOutsiders({' .. table.concat(serialized, ', ') .. '})')
         for _, item in ipairs(toDestroy) do destroyRecursive(item) end
+    end
+    function methods:SetTextureOffset(offset)
+        assert(objects[self] == 'Beam', 'SetTextureOffset requires Beam')
+        if offset == nil then offset = 0 end
+        assert(type(offset) == 'number' and offset == offset and math.abs(offset) < math.huge,
+            'texture offset must be finite')
+        -- With no texture the documented operation has no effect. A textured
+        -- beam would require an animation/rendering backend, which is absent.
+        assert(properties[self].Texture == nil or properties[self].Texture == '', 'textured beam animation is unavailable')
+        emit(names[self] .. ':SetTextureOffset(' .. quote(offset) .. ')')
+    end
+    function methods:GetMixerTime()
+        assert(objects[self] == 'SoundService' and deps.audioMixerTime, 'host audio mixer is unavailable')
+        local value = deps.audioMixerTime()
+        assert(type(value) == 'number' and value == value and math.abs(value) < math.huge,
+            'host returned an invalid mixer time')
+        assert(lastMixerTime == nil or value >= lastMixerTime, 'host mixer clock moved backwards')
+        lastMixerTime = value
+        return value
+    end
+    function methods:GetRealPhysicsFPS()
+        assert(objects[self] == 'Workspace' and deps.physicsMetrics, 'host physics metrics are unavailable')
+        local metrics = deps.physicsMetrics()
+        local value = type(metrics) == 'table' and metrics.fps
+        assert(type(value) == 'number' and value == value and value >= 0 and value < math.huge, 'invalid host physics FPS')
+        return value
+    end
+    function methods:GetPhysicsThrottling()
+        assert(objects[self] == 'Workspace' and deps.physicsMetrics, 'host physics metrics are unavailable')
+        local metrics = deps.physicsMetrics()
+        local value = type(metrics) == 'table' and metrics.throttling
+        assert(type(value) == 'number' and value == value and value >= 0 and value <= 100 and value % 1 == 0,
+            'invalid host physics throttling')
+        return value
+    end
+    function methods:GetNumAwakeParts()
+        assert(objects[self] == 'Workspace' and deps.physicsMetrics, 'host physics metrics are unavailable')
+        local metrics = deps.physicsMetrics()
+        local value = type(metrics) == 'table' and metrics.awakeParts
+        assert(type(value) == 'number' and value == value and value >= 0 and value < math.huge and value % 1 == 0,
+            'invalid host awake part count')
+        return value
     end
     function methods:GetServerTimeNow()
         assert(objects[self] == 'Workspace', 'GetServerTimeNow requires Workspace')

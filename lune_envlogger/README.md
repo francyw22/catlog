@@ -39,6 +39,15 @@ Embedded hosts can pass `Logger.new` the options `serverEpoch` (Unix seconds),
 See `sensor_spec.luau` for an executable example. These are fixtures, not device
 measurements, and do not generate sensor-change events.
 
+Embedded hosts may also supply dependency callbacks `totalMemoryUsageMb`,
+`audioMixerTime`, and `physicsMetrics` (returning a table with `fps`,
+`throttling`, and `awakeParts`) for real data from their own backends. Missing
+providers explicitly error; no Roblox engine, audio mixer, or physics telemetry
+is implied. The `memoryCategoryNames` option supplies a list for the
+InternalTest-only category query; see `host_services_spec.luau` for examples.
+Virtual input reports unavailable (`nil`) and an untextured beam offset is a
+no-op; textured beam animation is not implemented.
+
 It serializes **observed operations**, not original source. Unknown values are
 marked as unsupported; callbacks are approximated in separate coroutines and
 their definitions are not included in the trace. Scheduling, inheritance,

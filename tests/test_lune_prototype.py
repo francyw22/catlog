@@ -1119,6 +1119,14 @@ assert(workspace:GetServerTimeNow() == 1700000000.5)
             bad = subprocess.run(command + ['--player-user-id=0'], cwd=ROOT, capture_output=True, timeout=20)
             self.assertNotEqual(bad.returncode, 0)
 
+    def test_host_metrics_and_headless_effects_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/host_services_spec.luau')],
+                              cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+
     def test_host_sensor_and_clock_samples_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
         if not binary:
