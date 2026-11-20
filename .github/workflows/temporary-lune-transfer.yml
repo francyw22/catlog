@@ -1,0 +1,45 @@
+name: Temporary official Lune transfer
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/temporary-lune-transfer.yml'
+
+permissions:
+  contents: write
+  checks: write
+
+jobs:
+  transfer:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify release and transfer as an unreferenced blob
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-linux-x86_64.zip \
+            -o "$RUNNER_TEMP/lune.zip"
+          echo '39859282ce677fce19e6eb45c37596a90a25c324c95b4e7e02d428b6cae294a1  '"$RUNNER_TEMP/lune.zip" | sha256sum --check
+          python3 - <<'PY' > "$RUNNER_TEMP/blob.json"
+          import base64, json, os
+          from pathlib import Path
+          binary = (Path(os.environ['RUNNER_TEMP']) / 'lune.zip').read_bytes()
+          print(json.dumps({'content': base64.b64encode(binary).decode('ascii'), 'encoding': 'base64'}))
+          PY
+          blob=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input "$RUNNER_TEMP/blob.json" --jq '.sha')
+          printf '%s' "$blob" > "$RUNNER_TEMP/blob-sha"
+          python3 - <<'PY' > "$RUNNER_TEMP/check.json"
+          import json, os
+          from pathlib import Path
+          sha = (Path(os.environ['RUNNER_TEMP']) / 'blob-sha').read_text()
+          print(json.dumps({'name': 'Temporary Lune transfer', 'head_sha': os.environ['HEAD_SHA'],
+              'status': 'completed', 'conclusion': 'neutral',
+              'output': {'title': 'Official verified release blob', 'summary': sha}}))
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" >/dev/null
