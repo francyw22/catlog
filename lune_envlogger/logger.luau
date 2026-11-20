@@ -5,6 +5,7 @@ local Logger = {}
 local SUPERCLASS = require('./classes')
 local Scheduler = require('./scheduler')
 local Spatial = require('./spatial')
+local Tween = require('./tween')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -104,7 +105,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial
+    local scheduler, spatial, tween
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -213,6 +214,7 @@ function Logger.new(deps, options)
     local restrictedMethods = {
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
+        Create={'TweenService'}, GetValue={'TweenService'}, Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
@@ -332,6 +334,7 @@ function Logger.new(deps, options)
                 if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved'
                     or key == 'DescendantAdded' or key == 'DescendantRemoving' or key == 'Destroying' or key == 'AncestryChanged'
                     or (key == 'Event' and objects[obj] == 'BindableEvent')
+                    or (key == 'Completed' and methods.IsA(obj, 'TweenBase'))
                     or (objects[obj] == 'Humanoid' and (key == 'HealthChanged' or key == 'Died' or key == 'StateChanged')) then
                     if not connections[obj][key] then connections[obj][key] = signal() end
                     return connections[obj][key]
@@ -389,6 +392,7 @@ function Logger.new(deps, options)
             __newindex = function(_, key, value)
                 if key == 'ClassName' then error('ClassName is read only', 2) end
                 if (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
+                    or (methods.IsA(obj, 'TweenBase') and (key == 'PlaybackState' or key == 'TweenInfo' or key == 'Instance'))
                     or (methods.IsA(obj, 'GuiObject') and (key == 'AbsoluteSize' or key == 'AbsolutePosition')) then
                     error(key .. ' is read only', 2)
                 end
@@ -737,6 +741,7 @@ function Logger.new(deps, options)
     local function destroyRecursive(obj)
         if destroyed[obj] then return end
         destroyed[obj] = true
+        if tween then tween.onDestroy(obj) end
         if connections[obj].Destroying then fireSignal(connections[obj].Destroying) end
         for _, child in ipairs(table.clone(children[obj])) do destroyRecursive(child) end
         local parent = parents[obj]
@@ -838,6 +843,37 @@ function Logger.new(deps, options)
         if not found then return CFrame.new(), Vector3.new(0, 0, 0) end
         local center = Vector3.new((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2)
         return orientation * CFrame.new(center), Vector3.new(maxX - minX, maxY - minY, maxZ - minZ)
+    end
+    function methods:Create(target, info, goals)
+        assert(objects[self] == 'TweenService' and tween, 'TweenService is unavailable')
+        local obj = tween.create(target, info, goals)
+        local entries = {}
+        for key, value in pairs(goals) do table.insert(entries, '[' .. quote(key) .. '] = ' .. quote(value)) end
+        table.sort(entries)
+        local infoText = 'TweenInfo.new(' .. args(info.Time, info.EasingStyle, info.EasingDirection,
+            info.RepeatCount, info.Reverses, info.DelayTime) .. ')'
+        emit('local ' .. names[obj] .. ' = ' .. names[self] .. ':Create(' .. quote(target) .. ', '
+            .. infoText .. ', {' .. table.concat(entries, ', ') .. '})')
+        return obj
+    end
+    function methods:GetValue(alpha, style, direction)
+        assert(objects[self] == 'TweenService' and tween, 'TweenService is unavailable')
+        return tween.getValue(alpha, style, direction)
+    end
+    function methods:Play()
+        assert(methods.IsA(self, 'TweenBase') and tween, 'Play is unavailable')
+        emit(names[self] .. ':Play()')
+        tween.play(self)
+    end
+    function methods:Pause()
+        assert(methods.IsA(self, 'TweenBase') and tween, 'Pause is unavailable')
+        emit(names[self] .. ':Pause()')
+        tween.pause(self)
+    end
+    function methods:Cancel()
+        assert(methods.IsA(self, 'TweenBase') and tween, 'Cancel is unavailable')
+        emit(names[self] .. ':Cancel()')
+        tween.cancel(self)
     end
     function methods:Raycast(origin, direction, params)
         assert(methods.IsA(self, 'WorldRoot') and spatial, 'Raycast is unavailable')
@@ -1169,6 +1205,29 @@ function Logger.new(deps, options)
         'PhysicalProperties','Ray','Rect','Axes','Faces','Font','Content','Region3','Region3int16',
         'Vector2int16','Vector3int16','UniqueId'}) do
         if deps.roblox[key] ~= nil then environment[key] = deps.roblox[key] end
+    end
+    if deps.roblox.Enum then
+        tween = Tween.new(deps, {
+            objects=objects, properties=properties, mockTypes=mockTypes, make=make,
+            typeof=environment.typeof, task=scheduler.task, clock=scheduler.clock,
+            canTween=function(obj, key)
+                local descriptor, known = propertyDescriptor(objects[obj], key)
+                if descriptor then
+                    return descriptor.Scriptability ~= 'Read' and descriptor.Scriptability ~= 'None'
+                        and not (descriptor.Tags and table.find(descriptor.Tags, 'ReadOnly'))
+                end
+                return not known and properties[obj][key] ~= nil
+            end,
+            fireProperty=function(obj, key)
+                if connections[obj].Changed then fireSignal(connections[obj].Changed, key) end
+                local changed = connections[obj]['property:' .. key]
+                if changed then fireSignal(changed) end
+            end,
+            fireCompleted=function(obj, state)
+                if connections[obj].Completed then fireSignal(connections[obj].Completed, state) end
+            end,
+        })
+        environment.TweenInfo = tween.TweenInfo
     end
     if deps.roblox.Enum and deps.roblox.Vector3 and deps.roblox.CFrame then
         spatial = Spatial.new(deps, {

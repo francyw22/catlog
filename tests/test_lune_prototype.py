@@ -294,6 +294,87 @@ print('lune smoke')
         self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
         self.assertIn('print("lune smoke")', [bytes.fromhex(v).decode() for v in result['events_hex']])
 
+    def test_real_lune_tweens_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        source = '''
+local service = game:GetService('TweenService')
+local info = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
+assert(typeof(info) == 'TweenInfo' and info.Time == 0.2 and info.RepeatCount == 0)
+assert(not pcall(function() info.Time = 5 end))
+assert(not pcall(function() TweenInfo.new(-1) end))
+assert(not pcall(function() TweenInfo.new(1, Enum.Material.Plastic) end))
+assert(not pcall(function() TweenInfo.new(1, false) end))
+assert(math.abs(service:GetValue(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In) - 0.25) < 0.001)
+assert(math.abs(service:GetValue(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) - 0.75) < 0.001)
+local holder = Instance.new('NumberValue')
+holder.Value = 0
+local tw = service:Create(holder, info, {Value=100})
+assert(typeof(tw) == 'Instance' and tw:IsA('TweenBase') and tw.TweenInfo == info)
+assert(not pcall(function() tw.PlaybackState = Enum.PlaybackState.Completed end))
+assert(not pcall(function() service:Create(holder, info, {Value='wrong'}) end))
+assert(not pcall(function() service:Create(workspace.CurrentCamera, info, {NearPlaneZ=5}) end))
+local vectorPart = Instance.new('Part')
+local vectorTween = service:Create(vectorPart, TweenInfo.new(0.1, Enum.EasingStyle.Linear),
+    {Position=Vector3.new(10, 4, 2)})
+vectorTween:Play(); task.wait(0.2)
+assert((vectorPart.Position - Vector3.new(10, 4, 2)).Magnitude < 0.001)
+assert((vectorPart.CFrame.Position - vectorPart.Position).Magnitude < 0.001)
+local completed
+local changes = 0
+tw.Completed:Connect(function(state) completed = state end)
+tw:GetPropertyChangedSignal('PlaybackState'):Connect(function() changes += 1 end)
+tw:Play()
+task.wait(0.1)
+assert(holder.Value > 0 and holder.Value < 100)
+tw:Pause()
+local paused = holder.Value
+task.wait(0.2)
+assert(holder.Value == paused and tw.PlaybackState == Enum.PlaybackState.Paused)
+tw:Play()
+task.wait(0.2)
+assert(math.abs(holder.Value - 100) < 0.001 and tw.PlaybackState == Enum.PlaybackState.Completed)
+assert(completed == Enum.PlaybackState.Completed and changes >= 3)
+local cancel = service:Create(holder, TweenInfo.new(5, Enum.EasingStyle.Linear), {Value=0})
+local result
+cancel.Completed:Connect(function(state) result = state end)
+cancel:Play()
+task.wait(0.1)
+cancel:Cancel()
+local stopped = holder.Value
+task.wait(0.1)
+assert(holder.Value == stopped and result == Enum.PlaybackState.Cancelled)
+local repeatTween = service:Create(holder, TweenInfo.new(0.1, Enum.EasingStyle.Linear,
+    Enum.EasingDirection.In, 1, true), {Value=50})
+local before = holder.Value
+repeatTween:Play()
+task.wait(0.5)
+assert(repeatTween.PlaybackState == Enum.PlaybackState.Completed and math.abs(holder.Value-before) < 0.001)
+local first = service:Create(holder, TweenInfo.new(1, Enum.EasingStyle.Linear), {Value=25})
+local second = service:Create(holder, TweenInfo.new(0.1, Enum.EasingStyle.Linear), {Value=75})
+first:Play(); task.wait(); second:Play()
+assert(first.PlaybackState == Enum.PlaybackState.Cancelled)
+task.wait(0.2)
+assert(math.abs(holder.Value-75) < 0.001)
+local endless = service:Create(holder, TweenInfo.new(0, Enum.EasingStyle.Linear,
+    Enum.EasingDirection.In, -1), {Value=1})
+endless:Play(); task.wait(); endless:Cancel()
+assert(endless.PlaybackState == Enum.PlaybackState.Cancelled)
+print('tween regression passed')
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'tweens.luau'
+            path.write_text(source, encoding='utf-8')
+            proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path)],
+                                  cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+        result = json.loads(proc.stdout)
+        self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
+        self.assertEqual(result['callback_errors'], 0)
+        self.assertEqual(result['pending_tasks'], 0)
+        self.assertIn('print("tween regression passed")', [bytes.fromhex(v).decode() for v in result['events_hex']])
+
     def test_portable_core_contract(self):
         binary = Path(os.environ.get('TEST_LUAU', ROOT / '.luau-local' / 'luau'))
         if not binary.is_file():
@@ -307,7 +388,7 @@ print('lune smoke')
         compiler = ROOT / '.luau-local' / 'luau-compile'
         if not compiler.is_file():
             self.skipTest('Luau compiler not installed')
-        for file in ('logger.luau', 'spatial.luau', 'run.luau'):
+        for file in ('logger.luau', 'spatial.luau', 'tween.luau', 'run.luau'):
             result = subprocess.run([str(compiler), str(ROOT / 'lune_envlogger' / file)],
                                     capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))

@@ -14,7 +14,7 @@ waits, attribute validation, partial reflection-backed property validation,
 DataModel-scoped collection tags, selected services, coupled part transforms,
 model bounding boxes and pivots, oriented-box raycasts and overlap queries,
 camera projection with a configurable simulated viewport, simplified nested GUI
-layout, lighting clock, JSON, delayed debris,
+layout, lighting clock, JSON, delayed debris, virtual-time property tweens,
 selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
