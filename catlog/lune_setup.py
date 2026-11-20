@@ -1,9 +1,11 @@
 """Deployment checks for the Lune-backed CatLog runtime."""
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import binpath
 
@@ -30,14 +32,22 @@ def problems():
     if not os.access('/usr/sbin/chroot', os.X_OK):
         issues.append('chroot is required by the isolated Lune runner')
     if not issues:
-        # A cheap preflight; the actual runner still fails closed if mounts or
-        # namespace creation are forbidden by the deployment's container policy.
+        # Probe the actual runner, including mounts, chroot, dynamic loader and
+        # Lune, rather than accepting a successful unshare /bin/true as proof.
         try:
-            check = subprocess.run(['unshare', '--user', '--map-root-user', '--mount', '--net',
-                                    '--pid', '--fork', '/bin/true'], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=5)
-            if check.returncode:
-                issues.append('Linux user/network/PID namespaces are unavailable')
-        except (OSError, subprocess.TimeoutExpired):
-            issues.append('Linux namespace preflight failed')
+            with tempfile.TemporaryDirectory(prefix='catlog-check-') as tmp:
+                sample = Path(tmp) / 'check.luau'
+                sample.write_text('print("catlog preflight")\n', encoding='utf-8')
+                env = dict(os.environ, CATLOG_LUNE_TIMEOUT='10')
+                env.pop('DISCORD_TOKEN', None)
+                check = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                       env=env, timeout=15)
+            result = json.loads(check.stdout) if check.returncode == 0 else {}
+            expected = 'print("catlog preflight")'.encode().hex()
+            if (not isinstance(result, dict) or result.get('status') != 'finished'
+                    or expected not in result.get('events_hex', [])):
+                issues.append('isolated Lune preflight failed; check namespaces, mounts and runtime libraries')
+        except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
+            issues.append('isolated Lune preflight failed; check namespaces, mounts and runtime libraries')
     return issues

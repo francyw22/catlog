@@ -53,6 +53,25 @@ are defense in depth, **not a validated security sandbox**. Run a publicly
 accessible bot only in an additional disposable, locked-down container or VM
 with no host credentials, sensitive mounts or network access for jobs.
 
+### Troubleshooting ARM64 / UserLAnd
+
+On ARM64, `/lib64` may be absent; the isolated runner does not require it.
+`unshare ... /bin/true` returning zero does not prove that mounts, chroot, the
+runtime loader, or even genuinely new namespaces work. CatLog startup probes
+the actual isolated runner with a fixed benign script. To diagnose manually:
+
+```bash
+printf 'print("hola")\n' > /tmp/catlog-smoke.lua
+tools/run_lune_isolated.sh /tmp/catlog-smoke.lua
+```
+
+A successful result is JSON with status `finished`. If setup fails, the fixed
+diagnostic identifies isolation setup instead of exposing paths or script errors
+to Discord. UserLAnd/PRoot and other restricted environments may not provide
+real namespaces and mounts, even if `unshare` reports success. In that case,
+use a Linux VM or ARM64 host with those features; there is no unsafe fallback.
+The namespace checks and chroot are defense in depth, not a validated sandbox.
+
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing
 else — no members, no presences, no reactions, no voice. If it is off, Discord

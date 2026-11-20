@@ -1,0 +1,73 @@
+import argparse
+import contextlib
+import io
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'catlog'))
+import lune_engine
+import lune_setup
+from bot.runner import _failure_reason
+
+
+class IsolationDiagnostics(unittest.TestCase):
+    def test_setup_failure_is_sanitized_and_propagated(self):
+        args = argparse.Namespace(timeout=2, budget=2, raw=None)
+        def fake_run(cmd, **kw):
+            kw['stderr'].write(b'private /tmp/secret\nCATLOG_ISOLATION_SETUP_FAILED: untrusted detail\n')
+            return subprocess.CompletedProcess(cmd, 1)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lune_engine.subprocess, 'run', side_effect=fake_run):
+            output = Path(tmp) / 'out.lua'
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                lune_engine.deobfuscate('input.lua', '', str(output), args)
+            self.assertEqual(output.read_bytes(), b'')
+            self.assertEqual(_failure_reason(stderr.getvalue()), 'isolated Lune runner setup failed; check namespaces and mounts')
+            self.assertNotIn('secret', stderr.getvalue())
+
+    def test_preflight_runs_real_runner_and_rejects_broken_setup(self):
+        fake = subprocess.CompletedProcess([], 1, stdout=b'', stderr=b'')
+        with patch.object(lune_setup.Path, 'is_file', return_value=True), \
+             patch.object(lune_setup.os, 'access', return_value=True), \
+             patch.object(lune_setup.binpath, 'arch_problem', return_value=None), \
+             patch.object(lune_setup.binpath, 'tool', return_value='/bin/true'), \
+             patch.object(lune_setup.shutil, 'which', return_value='/bin/true'), \
+             patch.object(lune_setup.subprocess, 'run', return_value=fake) as run:
+            issues = lune_setup.problems()
+        self.assertIn('isolated Lune preflight failed', issues[0])
+        self.assertTrue(run.call_args.args[0][0].endswith('run_lune_isolated.sh'))
+        self.assertNotIn('DISCORD_TOKEN', run.call_args.kwargs['env'])
+
+    def test_actual_namespace_runner_with_static_fixture(self):
+        if sys.platform != 'linux' or not shutil.which('gcc'):
+            self.skipTest('Linux and gcc are needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
+            source.write_text('''#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(void) {
+  if (getenv("DISCORD_TOKEN") || access("/input.lua", R_OK) || access("/work/run.luau", R_OK)) return 9;
+  puts("fixture reached isolated runtime");
+  return 0;
+}
+''')
+            built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
+            if built.returncode:
+                self.skipTest('static C compiler not available')
+            sample.write_text('print("hi")')
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+            if result.returncode and b'Operation not permitted' in result.stderr:
+                self.skipTest('kernel namespaces or mounts unavailable')
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout, b'fixture reached isolated runtime\n')
