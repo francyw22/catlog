@@ -13,6 +13,7 @@ local LogService = require('./log_service')
 local RotationCurve = require('./rotation_curve')
 local Ballistics = require('./ballistics')
 local Path2D = require('./path2d')
+local TextMeasure = require('./text_measure')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -21,11 +22,11 @@ function Logger.new(deps, options)
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
     local listenerKind, listenerValue
-    local boundActions, actionOrder = {}, 0
+    local boundActions, activationBindings, actionOrder = {}, {}, 0
     local renderBindings, renderOrder = {}, 0
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
     local notifications, notificationSerial = {}, 0
-    local chatCallbacks, bubbleSettings, localizationEntries = {}, {}, {}
+    local chatCallbacks, bubbleSettings, localizationEntries, translatorSources = {}, {}, {}, {}
     local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled, soundStartPositions = {}, {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
@@ -252,9 +253,9 @@ function Logger.new(deps, options)
         GetScrollVelocity={'ScrollingFrame'}, ResetScrollVelocity={'ScrollingFrame'},
         IsGamepadButtonDown={'UserInputService'}, GetNavigationGamepads={'UserInputService'},
         SetNavigationGamepad={'UserInputService'}, IsNavigationGamepad={'UserInputService'}, GetMouseLocation={'UserInputService'},
-        GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'},
+        GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'}, GetStringForKeyCode={'UserInputService'},
         CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
-        BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'},
+        BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'}, BindActivate={'ContextActionService'}, UnbindActivate={'ContextActionService'},
         UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
         GetBoundActionInfo={'ContextActionService'}, GetAllBoundActionInfo={'ContextActionService'},
         SetDescription={'ContextActionService'}, SetTitle={'ContextActionService'},
@@ -290,13 +291,15 @@ function Logger.new(deps, options)
         GetBaseMaterialOverride={'MaterialService'}, SetBaseMaterialOverride={'MaterialService'}, GetMaterialVariant={'MaterialService'},
         GetListener={'SoundService'}, SetListener={'SoundService'},
         RegisterChatCallback={'Chat'}, InvokeChatCallback={'Chat'}, SetBubbleChatSettings={'Chat'}, Chat={'Chat'},
+        GetMemoryUsageMbForTag={'Stats'}, GetTextSize={'TextService'},
         GetEntries={'LocalizationTable'}, SetEntries={'LocalizationTable'},
         GetTableEntries={'LocalizationService'}, GetCorescriptLocalizations={'LocalizationService'},
+        GetTranslatorForPlayer={'LocalizationService'}, GetTranslator={'LocalizationTable'}, FormatByKey={'Translator'},
         GetLogHistory={'LogService'}, ClearOutput={'LogService'}, Log={'LogService'},
         Output={'LogService'}, Info={'LogService'}, Warn={'LogService'}, Error={'LogService'},
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
         RemovePersistentPlayer={'Model'}, GetPersistentPlayers={'Model'},
-        GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'}, GetMoonPhase={'Lighting'},
+        GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'}, GetMoonPhase={'Lighting'}, GetSunDirection={'Lighting'}, GetMoonDirection={'Lighting'},
         JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'},
         GenerateGUID={'HttpService'}, AddItem={'Debris'},
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'}, GetConstraints={'Attachment'},
@@ -345,7 +348,7 @@ function Logger.new(deps, options)
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
         UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true, Stats=true, TextService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -408,6 +411,7 @@ function Logger.new(deps, options)
             elseif class == 'Color3Value' and deps.roblox.Color3 then prop.Value = deps.roblox.Color3.new(0, 0, 0) end
         end
         if class == 'Path' and deps.roblox.Enum then prop.Status = deps.roblox.Enum.PathStatus.NoPath end
+        if class == 'Stats' then prop.MemoryTrackingEnabled = false end
         if class == 'Sound' then
             if prop.Playing == nil then prop.Playing = false end
             if prop.TimePosition == nil then prop.TimePosition = 0 end
@@ -433,7 +437,12 @@ function Logger.new(deps, options)
         if class == 'UICorner' and prop.CornerRadius == nil and deps.roblox.UDim then
             prop.CornerRadius = deps.roblox.UDim.new(0, 8)
         end
-        if class == 'Workspace' and prop.Gravity == nil then prop.Gravity = 196.2 end
+        if class == 'Workspace' then
+            if prop.Gravity == nil then prop.Gravity = 196.2 end
+            -- There is no Studio toolbox; its configurable insertion point starts at the origin.
+            if prop.InsertPoint == nil and deps.roblox.Vector3 then prop.InsertPoint = deps.roblox.Vector3.new(0, 0, 0) end
+        end
+        if class == 'BallSocketConstraint' and prop.MaxFrictionTorque == nil then prop.MaxFrictionTorque = 0 end
         if class == 'Lighting' and prop.ClockTime == nil then prop.ClockTime = 14 end
         if class == 'Camera' then
             if prop.FieldOfView == nil then prop.FieldOfView = 70 end
@@ -560,6 +569,8 @@ function Logger.new(deps, options)
                 if objects[obj] == 'Players' and key == 'LocalPlayer' then
                     local player = make('Player')
                     properties[player].Name = 'Player'
+                    -- A configured mock locale, not the real account's settings.
+                    properties[player].LocaleId = options.localeId or 'en-us'
                     properties[obj].LocalPlayer = player
                     parents[player] = obj
                     table.insert(children[obj], player)
@@ -610,7 +621,10 @@ function Logger.new(deps, options)
                         if methods.IsA(obj, class) then error(key .. ' is read only', 2) end
                     end
                 end
-                if (objects[obj] == 'Humanoid' and key == 'MoveDirection')
+                if (objects[obj] == 'Translator' and key == 'LocaleId')
+                    or (objects[obj] == 'Player' and key == 'LocaleId')
+                    or (objects[obj] == 'Stats' and key == 'MemoryTrackingEnabled')
+                    or (objects[obj] == 'Humanoid' and key == 'MoveDirection')
                     or (objects[obj] == 'Path' and key == 'Status')
                     or (objects[obj] == 'Sound' and (key == 'TimeLength' or key == 'IsLoaded' or key == 'IsPlaying' or key == 'IsPaused'))
                     or (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
@@ -1007,6 +1021,7 @@ function Logger.new(deps, options)
         destroyed[obj] = true
         humanoidMoveInputs[obj] = nil
         localizationEntries[obj] = nil
+        translatorSources[obj] = nil
         local guiServiceInstance = services.GuiService
         if guiServiceInstance and properties[guiServiceInstance].SelectedObject == obj then
             guiServiceInstance.SelectedObject = nil
@@ -1348,6 +1363,19 @@ function Logger.new(deps, options)
             update.obj.Size = update.size
             update.obj.CFrame = update.frame
         end
+    end
+    function methods:GetSunDirection()
+        assert(objects[self] == 'Lighting' and deps.roblox.Vector3, 'GetSunDirection requires Lighting')
+        -- Community-derived approximation; exact engine astronomy is not available.
+        local latitude = math.rad((properties[self].GeographicLatitude or 41.7333) - 23.5)
+        local hour = math.rad(((properties[self].ClockTime or 14) - 6) * 15)
+        return deps.roblox.Vector3.new(math.cos(latitude) * math.cos(hour),
+            math.cos(latitude) * math.sin(hour), math.sin(latitude))
+    end
+    function methods:GetMoonDirection()
+        assert(objects[self] == 'Lighting', 'GetMoonDirection requires Lighting')
+        -- Approximate an opposing moon, not a measured astronomical ephemeris.
+        return -methods.GetSunDirection(self)
     end
     function methods:GetMoonPhase()
         assert(objects[self] == 'Lighting', 'GetMoonPhase requires Lighting')
@@ -1829,6 +1857,16 @@ function Logger.new(deps, options)
     function methods:IsGamepadButtonDown(input, key)
         inputService(self); gamepad(input); inputEnum(key, deps.roblox.Enum.KeyCode); return false
     end
+    function methods:GetStringForKeyCode(key, abbreviated)
+        inputService(self); inputEnum(key, deps.roblox.Enum.KeyCode)
+        assert(abbreviated == nil or type(abbreviated) == 'boolean', 'abbreviated must be boolean')
+        local name = key.Name
+        -- QWERTY is a simulated layout; no physical host keyboard is inspected.
+        if string.match(name, '^[A-Z]$') then return name end
+        local digits = {Zero='0', One='1', Two='2', Three='3', Four='4', Five='5', Six='6', Seven='7', Eight='8', Nine='9'}
+        if digits[name] then return digits[name] end
+        error('key label is unavailable in the simulated keyboard layout', 2)
+    end
     function methods:GetMouseLocation() inputService(self); return deps.roblox.Vector2.new(0, 0) end
     function methods:GetMouseDelta() inputService(self); return deps.roblox.Vector2.new(0, 0) end
     function methods:GetFocusedTextBox() inputService(self); return focusedTextBox end
@@ -1855,6 +1893,25 @@ function Logger.new(deps, options)
     end
     local function actionService(self)
         assert(objects[self] == 'ContextActionService' and deps.roblox.Enum, 'ContextActionService unavailable')
+    end
+    local function activationInput(self, input)
+        actionService(self); inputEnum(input, deps.roblox.Enum.UserInputType)
+        assert(input == deps.roblox.Enum.UserInputType.Keyboard or string.match(input.Name, '^Gamepad[1-8]$'), 'activation input must be Keyboard or a gamepad')
+    end
+    function methods:BindActivate(input, ...)
+        activationInput(self, input)
+        local keys = table.pack(...)
+        for i = 1, keys.n do inputEnum(keys[i], deps.roblox.Enum.KeyCode) end
+        if not activationBindings[input] then activationBindings[input] = {} end
+        for i = 1, keys.n do activationBindings[input][keys[i]] = true end
+        emit(names[self] .. ':BindActivate(' .. args(input, ...) .. ')')
+    end
+    function methods:UnbindActivate(input, key)
+        activationInput(self, input)
+        key = key or deps.roblox.Enum.KeyCode.None
+        inputEnum(key, deps.roblox.Enum.KeyCode)
+        if activationBindings[input] then activationBindings[input][key] = nil end
+        emit(names[self] .. ':UnbindActivate(' .. args(input, key) .. ')')
     end
     local function bindAction(self, name, callback, touch, priority, ...)
         actionService(self)
@@ -1960,6 +2017,20 @@ function Logger.new(deps, options)
     local function validateLogService(self)
         assert(objects[self] == 'LogService' and logging, 'LogService is unavailable')
     end
+    function methods:GetTextSize(text, fontSize, font, frameSize)
+        assert(objects[self] == 'TextService' and deps.roblox.Enum, 'GetTextSize requires TextService')
+        inputEnum(font, deps.roblox.Enum.Font)
+        assert(font == deps.roblox.Enum.Font.SourceSans, 'font metrics unavailable for this font')
+        assert(environment.typeof(frameSize) == 'Vector2' and frameSize.Y >= 0, 'frameSize must be a nonnegative Vector2')
+        return TextMeasure.measure(text, fontSize, frameSize.X, deps.roblox.Vector2)
+    end
+    function methods:GetMemoryUsageMbForTag(tag)
+        assert(objects[self] == 'Stats' and deps.roblox.Enum, 'GetMemoryUsageMbForTag requires Stats')
+        inputEnum(tag, deps.roblox.Enum.DeveloperMemoryTag)
+        -- Tracking is disabled rather than conflating host process memory with Roblox memory.
+        logging.ordinary('warn', 'Memory tracking is disabled in the mock')
+        return 0
+    end
     local function copyLocalizationEntries(entries)
         assert(type(entries) == 'table', 'entries must be an array')
         local result, keys = {}, {}
@@ -2022,6 +2093,54 @@ function Logger.new(deps, options)
         end
         addTree(self)
         return result
+    end
+    function methods:GetTranslatorForPlayer(player)
+        assert(objects[self] == 'LocalizationService' and objects[player] == 'Player', 'GetTranslatorForPlayer requires a Player')
+        local locale = properties[player].LocaleId
+        assert(type(locale) == 'string' and locale ~= '', 'player locale is unavailable')
+        local translator = make('Translator')
+        properties[translator].LocaleId = locale
+        translatorSources[translator] = self
+        emit('local ' .. names[translator] .. ' = ' .. names[self] .. ':GetTranslatorForPlayer(' .. quote(player) .. ')')
+        return translator
+    end
+    function methods:GetTranslator(locale)
+        assert(objects[self] == 'LocalizationTable' and type(locale) == 'string' and locale ~= '', 'expected a locale ID')
+        local translator = make('Translator')
+        properties[translator].LocaleId = locale
+        translatorSources[translator] = self
+        emit('local ' .. names[translator] .. ' = ' .. names[self] .. ':GetTranslator(' .. quote(locale) .. ')')
+        return translator
+    end
+    function methods:FormatByKey(key, arguments)
+        assert(objects[self] == 'Translator' and type(key) == 'string', 'FormatByKey expects a key')
+        assert(arguments == nil or type(arguments) == 'table', 'format arguments must be a table')
+        local source, lists = translatorSources[self], {}
+        assert(source and not destroyed[source], 'translator source is unavailable')
+        if objects[source] == 'LocalizationService' then
+            lists = methods.GetTableEntries(source, nil)
+        else
+            local current = source
+            while current and objects[current] == 'LocalizationTable' do
+                table.insert(lists, methods.GetEntries(current)); current = parents[current]
+            end
+        end
+        local locale = string.lower(properties[self].LocaleId)
+        for _, entries in ipairs(lists) do
+            for _, entry in ipairs(entries) do
+                if entry.Key == key then
+                    local text = entry.Values[locale] or entry.Values[string.match(locale, '^[^-]+')] or entry.Source
+                    assert(text and text ~= '', 'no translation for key')
+                    return (string.gsub(text, '{([%w_]+)}', function(name)
+                        local index = tonumber(name)
+                        local value = arguments and arguments[index or name]
+                        assert(value ~= nil, 'missing localization argument: ' .. name)
+                        return tostring(value)
+                    end))
+                end
+            end
+        end
+        error('no localization entry for key', 2)
     end
     function methods:RegisterChatCallback(kind, callback)
         assert(objects[self] == 'Chat', 'RegisterChatCallback requires Chat')

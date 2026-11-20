@@ -389,7 +389,45 @@ starter:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
 assert(starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and starter:GetCoreGuiEnabled(Enum.CoreGuiType.All))
 assert(changedCore[Enum.CoreGuiType.Chat] == true)
 assert(not pcall(function() starter:SetCoreGuiEnabled(Enum.Material.Plastic, true) end))
-assert(game:GetService('Lighting'):GetMoonPhase() == 0.75)
+do
+local lighting = game:GetService('Lighting')
+local oldTime, oldLatitude = lighting.ClockTime, lighting.GeographicLatitude
+lighting.GeographicLatitude = 23.5
+lighting.ClockTime = 6
+local sunrise = lighting:GetSunDirection()
+assert((sunrise - Vector3.new(1, 0, 0)).Magnitude < 0.0001)
+lighting.ClockTime = 12
+local noon = lighting:GetSunDirection()
+assert((noon - Vector3.new(0, 1, 0)).Magnitude < 0.0001)
+assert((lighting:GetMoonDirection() + noon).Magnitude < 0.0001)
+lighting.ClockTime, lighting.GeographicLatitude = oldTime, oldLatitude
+assert(lighting:GetMoonPhase() == 0.75)
+local socket = Instance.new('BallSocketConstraint')
+assert(socket.MaxFrictionTorque == 0)
+socket.MaxFrictionTorque = 7
+assert(socket.MaxFrictionTorque == 7)
+local oldInsertPoint = workspace.InsertPoint
+assert(typeof(oldInsertPoint) == 'Vector3')
+workspace.InsertPoint = Vector3.new(3, 5, 7)
+assert(workspace.InsertPoint == Vector3.new(3, 5, 7))
+workspace.InsertPoint = oldInsertPoint
+end
+do
+local textService = game:GetService('TextService')
+local measure = function(text, width) return textService:GetTextSize(text, 14, Enum.Font.SourceSans, Vector2.new(width, 500)) end
+local narrow, wide = measure('iiii', 1000), measure('WWWW', 1000)
+assert(narrow.X > 0 and wide.X > narrow.X and narrow.Y == 14)
+assert(measure('hello world', 35).Y > measure('hello world', 1000).Y)
+assert(measure('WWWWWW', 20).Y > measure('WWWWWW', 1000).Y)
+assert(measure('hello\\nworld', 1000).Y == 28)
+assert(measure('', 1000) == Vector2.zero)
+assert(not pcall(function() textService:GetTextSize('abc', 14, Enum.Font.Code, Vector2.new(100, 100)) end))
+end
+local stats = game:GetService('Stats')
+assert(stats.MemoryTrackingEnabled == false)
+assert(stats:GetMemoryUsageMbForTag(Enum.DeveloperMemoryTag.Instances) == 0)
+assert(not pcall(function() stats.MemoryTrackingEnabled = true end))
+assert(not pcall(function() stats:GetMemoryUsageMbForTag(Enum.Material.Plastic) end))
 local guiService = game:GetService('GuiService')
 local insetArea = guiService:GetInsetArea(Enum.ScreenInsets.None)
 assert(insetArea.Min == Vector2.zero and insetArea.Max == Vector2.new(800, 600))
@@ -430,16 +468,23 @@ do
 local localization = game:GetService('LocalizationService')
 assert(#localization:GetCorescriptLocalizations() == 0 and #localization:GetTableEntries(nil) == 0)
 local parentTable = Instance.new('LocalizationTable', localization)
-parentTable:SetEntries({{Key='greeting', Source='Hello', Values={es='Hola'}}})
+parentTable:SetEntries({{Key='greeting', Source='Hello {name}', Values={es='Hola {name}'}}})
+local translator = parentTable:GetTranslator('es-es')
+assert(translator.LocaleId == 'es-es' and translator:FormatByKey('greeting', {name='Luna'}) == 'Hola Luna')
+assert(not pcall(function() translator:FormatByKey('greeting') end))
+assert(not pcall(function() translator.LocaleId = 'en-us' end))
+local playerTranslator = localization:GetTranslatorForPlayer(game:GetService('Players').LocalPlayer)
+assert(playerTranslator:FormatByKey('greeting', {name='Alex'}) == 'Hello Alex')
+assert(not pcall(function() playerTranslator:FormatByKey('missing') end))
 local childTable = Instance.new('LocalizationTable', parentTable)
 childTable:SetEntries({{Key='goodbye', Source='Bye', Values={es='Adiós'}}})
 local entries = localization:GetTableEntries(nil)
-assert(#entries == 2 and entries[1][1].Key == 'goodbye' and entries[2][1].Values.es == 'Hola')
+assert(#entries == 2 and entries[1][1].Key == 'goodbye' and entries[2][1].Values.es == 'Hola {name}')
 entries[2][1].Values.es = 'changed'
-assert(parentTable:GetEntries()[1].Values.es == 'Hola')
+assert(parentTable:GetEntries()[1].Values.es == 'Hola {name}')
 local clone = parentTable:Clone()
 parentTable:SetEntries({})
-assert(clone:GetEntries()[1].Values.es == 'Hola')
+assert(clone:GetEntries()[1].Values.es == 'Hola {name}')
 assert(not pcall(function() childTable:SetEntries({{Key='x'}, {Key='x'}}) end))
 parentTable:Destroy()
 end
@@ -464,6 +509,10 @@ assert(input.MouseBehavior == Enum.MouseBehavior.Default and input.MouseDeltaSen
 input.MouseBehavior = Enum.MouseBehavior.LockCenter
 assert(input.MouseBehavior == Enum.MouseBehavior.LockCenter)
 assert(input:GetLastInputType() == Enum.UserInputType.None)
+assert(input:GetStringForKeyCode(Enum.KeyCode.A) == 'A')
+assert(input:GetStringForKeyCode(Enum.KeyCode.Five) == '5')
+assert(not pcall(function() input:GetStringForKeyCode(Enum.Material.Plastic) end))
+assert(not pcall(function() input:GetStringForKeyCode(Enum.KeyCode.ButtonA) end))
 local pressed = input:GetKeysPressed()
 table.insert(pressed, 'local copy')
 assert(#input:GetKeysPressed() == 0 and #input:GetMouseButtonsPressed() == 0)
@@ -493,6 +542,11 @@ assert(not pcall(function() input:GetGamepadState(Enum.UserInputType.Keyboard) e
 local actions = game:GetService('ContextActionService')
 local callbackCount = 0
 local function callback() callbackCount += 1 end
+actions:BindActivate(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonA)
+actions:UnbindActivate(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2)
+actions:UnbindActivate(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+assert(not pcall(function() actions:BindActivate(Enum.UserInputType.MouseMovement, Enum.KeyCode.A) end))
+assert(not pcall(function() actions:UnbindActivate(Enum.UserInputType.Keyboard, Enum.Material.Plastic) end))
 actions:BindAction('Jump', callback, false, Enum.KeyCode.Space, Enum.UserInputType.Keyboard)
 actions:BindActionAtPriority('Other', callback, true, 3000, Enum.KeyCode.A)
 local info = actions:GetBoundActionInfo('Jump')

@@ -12,7 +12,7 @@ return {
     Constraint = 'Instance', BallSocketConstraint = 'Constraint', HingeConstraint = 'Constraint',
     RotationCurve = 'Instance', Path2D = 'GuiBase', GuiBase = 'Instance', Path = 'Instance', PathfindingService = 'Instance',
     MaterialService = 'Instance', MaterialVariant = 'Instance', Chat = 'Instance',
-    LocalizationService = 'Instance', LocalizationTable = 'Instance',
+    LocalizationService = 'Instance', LocalizationTable = 'Instance', Translator = 'Instance', Stats = 'Instance', TextService = 'Instance',
     Camera = 'Instance', Humanoid = 'Instance', Animator = 'Instance', ForceField = 'Instance',
     Accoutrement = 'Instance', Accessory = 'Accoutrement', BackpackItem = 'Instance', Tool = 'BackpackItem', Backpack = 'Instance',
     Players = 'Instance', Player = 'Instance', PlayerGui = 'BasePlayerGui',
