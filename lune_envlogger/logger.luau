@@ -17,7 +17,7 @@ function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
-    local humanoidStateEnabled, humanoidWalks = {}, {}
+    local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
     local boundActions, actionOrder = {}, 0
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
@@ -240,6 +240,8 @@ function Logger.new(deps, options)
         GetMouseButtonsPressed={'UserInputService'}, IsKeyDown={'UserInputService'},
         IsMouseButtonPressed={'UserInputService'}, GetConnectedGamepads={'UserInputService'},
         GetGamepadConnected={'UserInputService'}, GetGamepadState={'UserInputService'},
+        GamepadSupports={'UserInputService'}, GetSupportedGamepadKeyCodes={'UserInputService'},
+        GetScrollVelocity={'ScrollingFrame'}, ResetScrollVelocity={'ScrollingFrame'},
         IsGamepadButtonDown={'UserInputService'}, GetNavigationGamepads={'UserInputService'},
         SetNavigationGamepad={'UserInputService'}, IsNavigationGamepad={'UserInputService'}, GetMouseLocation={'UserInputService'},
         GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'},
@@ -257,6 +259,7 @@ function Logger.new(deps, options)
         Stop={'Sound'}, Resume={'Sound'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid'},
+        Move={'Humanoid'}, GetMoveVelocity={'Humanoid'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
         GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'},
         GetPlayingAnimationTracks={'Humanoid', 'Animator'}, GetGuiInset={'GuiService'},
@@ -582,7 +585,8 @@ function Logger.new(deps, options)
                         if methods.IsA(obj, class) then error(key .. ' is read only', 2) end
                     end
                 end
-                if (objects[obj] == 'Path' and key == 'Status')
+                if (objects[obj] == 'Humanoid' and key == 'MoveDirection')
+                    or (objects[obj] == 'Path' and key == 'Status')
                     or (objects[obj] == 'Sound' and (key == 'TimeLength' or key == 'IsLoaded' or key == 'IsPlaying' or key == 'IsPaused'))
                     or (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
                     or (objects[obj] == 'Workspace' and key == 'Terrain')
@@ -968,6 +972,7 @@ function Logger.new(deps, options)
     local function destroyRecursive(obj)
         if destroyed[obj] then return end
         destroyed[obj] = true
+        humanoidMoveInputs[obj] = nil
         if humanoidWalks[obj] then
             scheduler.task.cancel(humanoidWalks[obj])
             humanoidWalks[obj] = nil
@@ -1504,6 +1509,21 @@ function Logger.new(deps, options)
     function methods:IsNavigationGamepad(input) inputService(self); gamepad(input); return navigationGamepads[input] == true end
     function methods:GetGamepadConnected(input) inputService(self); gamepad(input); return false end
     function methods:GetGamepadState(input) inputService(self); gamepad(input); return {} end
+    function methods:GetSupportedGamepadKeyCodes(input)
+        inputService(self); gamepad(input); return {}
+    end
+    function methods:GamepadSupports(input, key)
+        inputService(self); gamepad(input); inputEnum(key, deps.roblox.Enum.KeyCode); return false
+    end
+    -- Without input injection the frame never acquires inertial velocity.
+    function methods:GetScrollVelocity()
+        assert(objects[self] == 'ScrollingFrame', 'GetScrollVelocity requires a ScrollingFrame')
+        return deps.roblox.Vector2.new(0, 0)
+    end
+    function methods:ResetScrollVelocity()
+        assert(objects[self] == 'ScrollingFrame', 'ResetScrollVelocity requires a ScrollingFrame')
+        emit(names[self] .. ':ResetScrollVelocity()')
+    end
     function methods:IsGamepadButtonDown(input, key)
         inputService(self); gamepad(input); inputEnum(key, deps.roblox.Enum.KeyCode); return false
     end
@@ -1831,6 +1851,28 @@ function Logger.new(deps, options)
         humanoidStates[self] = state
         emit(names[self] .. ':ChangeState(' .. quote(state) .. ')')
         if connections[self].StateChanged then fireSignal(connections[self].StateChanged, old, state) end
+    end
+    function methods:Move(direction, relativeToCamera)
+        assert(objects[self] == 'Humanoid' and environment.typeof(direction) == 'Vector3', 'Move expects a Vector3')
+        assert(relativeToCamera == nil or type(relativeToCamera) == 'boolean', 'relativeToCamera must be a boolean')
+        if relativeToCamera then error('camera-relative Humanoid movement is not implemented', 2) end
+        assert(direction.X == direction.X and direction.Y == direction.Y and direction.Z == direction.Z
+            and math.abs(direction.X) < math.huge and math.abs(direction.Y) < math.huge and math.abs(direction.Z) < math.huge,
+            'move direction must be finite')
+        local horizontal = deps.roblox.Vector3.new(direction.X, 0, direction.Z)
+        local magnitude = horizontal.Magnitude
+        local unit = magnitude > 0 and horizontal / magnitude or deps.roblox.Vector3.new(0, 0, 0)
+        humanoidMoveInputs[self] = math.min(magnitude, 1)
+        emit(names[self] .. ':Move(' .. args(direction, relativeToCamera) .. ')')
+        if properties[self].MoveDirection ~= unit then
+            properties[self].MoveDirection = unit
+            if connections[self].Changed then fireSignal(connections[self].Changed, 'MoveDirection') end
+            if connections[self]['property:MoveDirection'] then fireSignal(connections[self]['property:MoveDirection']) end
+        end
+    end
+    function methods:GetMoveVelocity()
+        assert(objects[self] == 'Humanoid', 'GetMoveVelocity requires a Humanoid')
+        return properties[self].MoveDirection * properties[self].WalkSpeed * (humanoidMoveInputs[self] or 0)
     end
     function methods:MoveTo(location, part)
         assert(objects[self] == 'Humanoid' and environment.typeof(location) == 'Vector3', 'MoveTo expects a Vector3')

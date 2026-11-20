@@ -36,7 +36,9 @@ errors, properties and many Roblox services remain incomplete. Spatial queries
 use oriented bounding boxes even for meshes, spheres and wedges; they do not
 model terrain or Roblox collision geometry. Free-flight physics excludes collisions,
 constraints and rotational dynamics. Sounds are not loaded or rendered. Humanoid
-MoveTo does not simulate locomotion, and path computation explicitly errors. A collision-group registry filters
+Move and MoveTo do not simulate locomotion; camera-relative Move and path
+computation explicitly error. No connected gamepads or scrolling inertia are
+simulated. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
 rendered menus. Query calls and returned results are not currently reconstructed
