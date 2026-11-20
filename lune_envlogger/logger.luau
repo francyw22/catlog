@@ -262,7 +262,7 @@ function Logger.new(deps, options)
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid'},
         Move={'Humanoid'}, GetMoveVelocity={'Humanoid'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
-        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'}, EquipTool={'Humanoid'}, UnequipTools={'Humanoid'},
+        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'}, AddAccessory={'Humanoid'}, EquipTool={'Humanoid'}, UnequipTools={'Humanoid'},
         GetCurrentLocalToolIcon={'ContextActionService'},
         GetPlayingAnimationTracks={'Humanoid', 'Animator'}, GetGuiInset={'GuiService'},
         GetInspectMenuEnabled={'GuiService'}, SetInspectMenuEnabled={'GuiService'},
@@ -1419,6 +1419,35 @@ function Logger.new(deps, options)
             end
         end
         return result
+    end
+    function methods:AddAccessory(accessory)
+        assert(objects[self] == 'Humanoid' and objects[accessory] and methods.IsA(accessory, 'Accessory'), 'AddAccessory requires an Accessory')
+        local character = parents[self]
+        assert(character and methods.IsA(character, 'Model'), 'Humanoid must belong to a Model')
+        emit(names[self] .. ':AddAccessory(' .. quote(accessory) .. ')')
+        local handle = methods.FindFirstChild(accessory, 'Handle')
+        local accessoryAttachment = handle and methods.IsA(handle, 'BasePart') and methods.FindFirstChildWhichIsA(handle, 'Attachment')
+        local target
+        if accessoryAttachment then
+            for _, candidate in ipairs(methods.GetDescendants(character)) do
+                local parent = parents[candidate]
+                if methods.IsA(candidate, 'Attachment') and candidate.Name == accessoryAttachment.Name
+                    and parent and methods.IsA(parent, 'BasePart') and not methods.IsDescendantOf(candidate, accessory) then
+                    target = candidate
+                    break
+                end
+            end
+        end
+        accessory.Parent = character
+        if target then
+            local weld = make('Weld')
+            emit('local ' .. names[weld] .. ' = Instance.new("Weld")')
+            weld.Name = 'AccessoryWeld'
+            weld.Part0, weld.Part1 = parents[target], handle
+            weld.C0, weld.C1 = target.CFrame, accessoryAttachment.CFrame
+            handle.CFrame = weld.Part0.CFrame * weld.C0 * weld.C1:Inverse()
+            weld.Parent = handle
+        end
     end
     local function playerBackpackForCharacter(character)
         if not character or not services.Players then return nil end

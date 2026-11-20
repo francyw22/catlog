@@ -656,6 +656,27 @@ local character = Instance.new('Model', workspace)
 localPlayer.Character = character
 local backpack = Instance.new('Backpack', localPlayer)
 local toolHumanoid = Instance.new('Humanoid', character)
+local head = Instance.new('Part', character)
+head.Name = 'Head'
+head.CFrame = CFrame.new(1, 4, 3)
+local headAttach = Instance.new('Attachment', head)
+headAttach.Name = 'HatAttachment'
+headAttach.CFrame = CFrame.new(0, 1, 0)
+local accessory = Instance.new('Accessory')
+local handle = Instance.new('Part', accessory)
+handle.Name = 'Handle'
+local hatAttach = Instance.new('Attachment', handle)
+hatAttach.Name = 'HatAttachment'
+hatAttach.CFrame = CFrame.new(0, -1, 0)
+toolHumanoid:AddAccessory(accessory)
+local accessoryWeld = handle:FindFirstChild('AccessoryWeld')
+assert(accessory.Parent == character and accessoryWeld.Part0 == head and accessoryWeld.Part1 == handle)
+assert(handle.CFrame == head.CFrame * headAttach.CFrame * hatAttach.CFrame:Inverse())
+assert(#toolHumanoid:GetAccessories() == 1)
+local unattached = Instance.new('Accessory')
+toolHumanoid:AddAccessory(unattached)
+assert(unattached.Parent == character and #toolHumanoid:GetAccessories() == 2)
+assert(not pcall(function() toolHumanoid:AddAccessory(head) end))
 local firstTool = Instance.new('Tool', backpack)
 firstTool.TextureId = 'rbxassetid://123'
 local secondTool = Instance.new('Tool', backpack)
