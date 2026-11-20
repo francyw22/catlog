@@ -7,6 +7,7 @@ local Scheduler = require('./scheduler')
 local Spatial = require('./spatial')
 local Tween = require('./tween')
 local Joints = require('./joints')
+local Attachment = require('./attachment')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -230,7 +231,7 @@ function Logger.new(deps, options)
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'},
         Raycast={'WorldRoot'}, GetPartBoundsInBox={'WorldRoot'},
         GetPartBoundsInRadius={'WorldRoot'}, GetPartsInPart={'WorldRoot'},
-        WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'},
+        WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'}, GetRenderCFrame={'Camera'},
         ViewportPointToRay={'Camera'}, ScreenPointToRay={'Camera'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
         GetInstanceAddedSignal={'CollectionService'}, GetInstanceRemovedSignal={'CollectionService'},
@@ -242,6 +243,11 @@ function Logger.new(deps, options)
         InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
         OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
     }
+    local attachment = deps.roblox.CFrame and deps.roblox.Vector3 and Attachment.new(deps.roblox, {
+        properties=properties, parents=parents, objects=objects,
+        isA=function(obj, class) return methods.IsA(obj, class) end,
+        typeof=function(value) return environment.typeof(value) end,
+    }) or nil
     local createService
     local serviceNames = {
         Workspace=true, Players=true, ReplicatedStorage=true, ReplicatedFirst=true,
@@ -385,6 +391,9 @@ function Logger.new(deps, options)
                             - Vector2.new(absoluteSize.X * anchor.X, absoluteSize.Y * anchor.Y)
                     end
                 end
+                if attachment and attachment.keys[key] and objects[obj] == 'Attachment' then
+                    return attachment.get(obj, key)
+                end
                 local value = properties[obj][key]
                 if value ~= nil then return value end
                 if objects[obj] == 'DataModel' and serviceNames[key] then
@@ -424,6 +433,17 @@ function Logger.new(deps, options)
             end,
             __newindex = function(_, key, value)
                 if key == 'ClassName' then error('ClassName is read only', 2) end
+                if attachment and attachment.keys[key] and objects[obj] == 'Attachment' then
+                    local old = attachment.get(obj, key)
+                    attachment.set(obj, key, value)
+                    if old ~= attachment.get(obj, key) then
+                        emit(id .. '[' .. quote(key) .. '] = ' .. quote(value))
+                        if connections[obj].Changed then fireSignal(connections[obj].Changed, key) end
+                        local changed = connections[obj]['property:' .. key]
+                        if changed then fireSignal(changed) end
+                    end
+                    return
+                end
                 local signalClasses = classSignals[key]
                 if signalClasses then
                     for _, class in ipairs(signalClasses) do
@@ -1078,6 +1098,11 @@ function Logger.new(deps, options)
         local x, y = viewport.X / 2 + p.X * focal / divisor, viewport.Y / 2 - p.Y * focal / divisor
         local visible = depth > 0 and x >= 0 and x <= viewport.X and y >= 0 and y <= viewport.Y
         return deps.roblox.Vector3.new(x, y, depth), visible
+    end
+    function methods:GetRenderCFrame()
+        assert(objects[self] == 'Camera', 'GetRenderCFrame is only available on Camera')
+        -- No VR head transform is simulated in this environment.
+        return self.CFrame
     end
     function methods:WorldToScreenPoint(point)
         -- The mock has no GUI inset configured, so screen and viewport match.

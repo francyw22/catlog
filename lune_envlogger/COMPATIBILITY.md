@@ -20,7 +20,8 @@ not to the entire API or every edge case:
 | Roblox datatypes and `Enum` | INCORRECT MOCK BEHAVIOR | Lune's `@lune/roblox` provides many actual datatype and enum implementations; eunc and Lune smoke tests exercise a subset. | Not all Roblox datatypes exist in Lune; version gaps and serialization differences remain. `DateTime` and `Random` are not implemented here. |
 | `Workspace:Raycast`, spatial overlap and parameters | INCORRECT MOCK BEHAVIOR | Tests cover rotated box hits, filters, normals, distance, overlap and unsupported groups. | Treats geometry as oriented boxes; terrain, mesh collision and custom groups are not implemented. Queries are not reconstructed in output traces. |
 | `Model` pivots, bounding box and scaling | INCORRECT MOCK BEHAVIOR | Parts are transformed by relative `CFrame`; rotated bounds and simple part-only model scaling are tested. | Scaling explicitly rejects hierarchies with attachments, joints, constraints, meshes or nested models; other model behavior is also incomplete. |
-| Camera and GUI absolute layout | INCORRECT MOCK BEHAVIOR | Camera projection and nested rectangular GUI layout tested against configured viewport. | Viewport is simulated (default 800×600); no actual screen, inset, rendering or full layout engine. |
+| Camera and GUI absolute layout | INCORRECT MOCK BEHAVIOR | Camera projection, non-VR render CFrame and nested rectangular GUI layout tested against configured viewport. | Viewport is simulated (default 800×600); no VR head transform, actual screen, inset, rendering or full layout engine. |
+| Attachment transforms | INCORRECT MOCK BEHAVIOR | Local and world CFrame, position, orientation and axis reads, including nested attachments and moving parents, have Lune tests. Local/world CFrame, position and orientation can be assigned. | Axis setters explicitly fail; animated Bone transforms and derived-property change notifications are not implemented. |
 | `HttpService` JSON and URL encoding, Lighting clock, Debris | PASS | JSON round trip, URL encoding, clock conversion and timed destruction tested. | Network requests remain disabled; other service features are incomplete. |
 | Player lookup | INCORRECT MOCK BEHAVIOR | Lookup by user ID and character searches the mock player list; tested with explicitly configured IDs. | The mock does not know the real local player identity or replicate players. |
 | Humanoid health and state | INCORRECT MOCK BEHAVIOR | Health, damage, ForceField, explicit state transitions, enabled-state storage and signals have tests. | Movement, physics, animation and the real engine state machine are absent; enabled flags do not drive simulated physics. |
@@ -35,9 +36,9 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**867 passed / 209 failed out of 1,076** on real Lune 0.11.1 after the changes
+**873 passed / 203 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 862/1,076. The file and its expected results were
+Before this phase it reported 867/1,076. The file and its expected results were
 not modified. The local Python suite contains 18 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.
