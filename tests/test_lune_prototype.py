@@ -191,6 +191,62 @@ queryPart.Position = Vector3.new(510, 0, 0)
 assert(#workspace:GetPartsInPart(queryPart, overlap) == 0)
 queryPart:Destroy()
 spatialFolder:Destroy()
+local button = Instance.new('TextButton')
+assert(button:IsA('GuiButton'))
+assert(typeof(button.MouseButton1Click) == 'RBXScriptSignal')
+assert(button.MouseButton1Click == button.MouseButton1Click)
+local inputConnection = button.MouseButton1Click:Connect(function() error('no input was injected') end)
+assert(inputConnection.Connected)
+assert(not pcall(function() button.MouseButton1Click = 3 end))
+inputConnection:Disconnect()
+assert(not inputConnection.Connected)
+assert(Instance.new('Frame').MouseButton1Click == nil)
+local remote = Instance.new('RemoteEvent')
+assert(typeof(remote.OnClientEvent) == 'RBXScriptSignal' and typeof(remote.OnServerEvent) == 'RBXScriptSignal')
+assert(remote.OnClientEvent ~= remote.OnServerEvent)
+local remoteConnection = remote.OnClientEvent:Connect(function() error('network is disabled') end)
+remote:FireServer('record only')
+assert(remoteConnection.Connected)
+remote:Destroy()
+assert(not remoteConnection.Connected)
+local assembly = Instance.new('Folder', workspace)
+local jointA = Instance.new('Part', assembly)
+local jointB = Instance.new('Part', assembly)
+local jointC = Instance.new('Part', assembly)
+assert(jointA.Material == Enum.Material.Plastic and jointA:GetMass() > 0)
+jointA.Size = Vector3.new(2, 3, 4)
+jointA.Material = Enum.Material.Wood
+local woodDensity = PhysicalProperties.new(Enum.Material.Wood).Density
+assert(math.abs(jointA:GetMass() - 24 * woodDensity) < 0.001)
+jointA.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0.5)
+assert(math.abs(jointA:GetMass() - 24 * 0.7) < 0.001)
+jointA.Shape = Enum.PartType.Ball
+assert(math.abs(jointA:GetMass() - 24 * 0.7 * math.pi / 6) < 0.001)
+jointA.Shape = Enum.PartType.Cylinder
+assert(math.abs(jointA:GetMass() - 24 * 0.7 * math.pi / 4) < 0.001)
+local weld1 = Instance.new('Weld', assembly)
+weld1.Part0, weld1.Part1 = jointA, jointB
+local weld2 = Instance.new('Weld', assembly)
+weld2.Part0, weld2.Part1 = jointB, jointC
+assert(not pcall(function() weld1.Part0 = assembly end))
+assert(#jointA:GetJoints() == 1 and jointA:GetJoints()[1] == weld1)
+assert(#jointA:GetConnectedParts() == 1 and jointA:GetConnectedParts()[1] == jointB)
+local recursive = jointA:GetConnectedParts(true)
+assert(#recursive == 2 and table.find(recursive, jointB) and table.find(recursive, jointC))
+weld2.Part1 = nil
+assert(#jointA:GetConnectedParts(true) == 1)
+weld1:Destroy()
+assert(#jointA:GetConnectedParts(true) == 0)
+local constraint = Instance.new('WeldConstraint', assembly)
+constraint.Part0, constraint.Part1 = jointA, jointC
+assert(jointA:GetConnectedParts()[1] == jointC)
+constraint.Enabled = false
+assert(#jointA:GetConnectedParts() == 0)
+constraint.Enabled = true
+jointC.Parent = nil
+assert(#jointA:GetConnectedParts() == 0)
+assert(Instance.new('Folder').GetConnectedParts == nil)
+assembly:Destroy()
 local attributeOwner = Instance.new('Folder')
 local attrValue = Vector3.new(1, 2, 3)
 attributeOwner:SetAttribute('example.name-1', attrValue)
@@ -388,7 +444,7 @@ print('tween regression passed')
         compiler = ROOT / '.luau-local' / 'luau-compile'
         if not compiler.is_file():
             self.skipTest('Luau compiler not installed')
-        for file in ('logger.luau', 'spatial.luau', 'tween.luau', 'run.luau'):
+        for file in ('logger.luau', 'spatial.luau', 'tween.luau', 'joints.luau', 'run.luau'):
             result = subprocess.run([str(compiler), str(ROOT / 'lune_envlogger' / file)],
                                     capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))

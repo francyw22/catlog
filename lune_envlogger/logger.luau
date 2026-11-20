@@ -6,6 +6,7 @@ local SUPERCLASS = require('./classes')
 local Scheduler = require('./scheduler')
 local Spatial = require('./spatial')
 local Tween = require('./tween')
+local Joints = require('./joints')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -105,7 +106,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween
+    local scheduler, spatial, tween, joints
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -221,12 +222,20 @@ function Logger.new(deps, options)
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
         JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, AddItem={'Debris'},
+        GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'},
         Raycast={'WorldRoot'}, GetPartBoundsInBox={'WorldRoot'},
         GetPartBoundsInRadius={'WorldRoot'}, GetPartsInPart={'WorldRoot'},
         WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'},
         ViewportPointToRay={'Camera'}, ScreenPointToRay={'Camera'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
         GetInstanceAddedSignal={'CollectionService'}, GetInstanceRemovedSignal={'CollectionService'},
+    }
+    local classSignals = {
+        Activated={'GuiButton'}, MouseButton1Click={'GuiButton'}, MouseButton1Down={'GuiButton'},
+        MouseButton1Up={'GuiButton'}, MouseButton2Click={'GuiButton'}, MouseButton2Down={'GuiButton'},
+        MouseButton2Up={'GuiButton'}, MouseEnter={'GuiObject'}, MouseLeave={'GuiObject'},
+        InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
+        OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
     }
     local createService
     local serviceNames = {
@@ -271,6 +280,7 @@ function Logger.new(deps, options)
                 if prop.CanCollide == nil then prop.CanCollide = true end
                 if prop.CanQuery == nil then prop.CanQuery = true end
                 if prop.Transparency == nil then prop.Transparency = 0 end
+                if prop.Material == nil and deps.roblox.Enum then prop.Material = deps.roblox.Enum.Material.Plastic end
                 if deps.roblox.Vector3 then
                     if prop.Size == nil then prop.Size = deps.roblox.Vector3.new(4, 1, 2) end
                     if prop.Position == nil then prop.Position = deps.roblox.Vector3.new(0, 0, 0) end
@@ -331,6 +341,16 @@ function Logger.new(deps, options)
                     return nil
                 end
                 if key == 'Parent' then return parents[obj] end
+                local allowedSignals = classSignals[key]
+                if allowedSignals then
+                    for _, class in ipairs(allowedSignals) do
+                        if methods.IsA(obj, class) then
+                            if not connections[obj][key] then connections[obj][key] = signal() end
+                            return connections[obj][key]
+                        end
+                    end
+                    return nil
+                end
                 if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved'
                     or key == 'DescendantAdded' or key == 'DescendantRemoving' or key == 'Destroying' or key == 'AncestryChanged'
                     or (key == 'Event' and objects[obj] == 'BindableEvent')
@@ -391,6 +411,12 @@ function Logger.new(deps, options)
             end,
             __newindex = function(_, key, value)
                 if key == 'ClassName' then error('ClassName is read only', 2) end
+                local signalClasses = classSignals[key]
+                if signalClasses then
+                    for _, class in ipairs(signalClasses) do
+                        if methods.IsA(obj, class) then error(key .. ' is read only', 2) end
+                    end
+                end
                 if (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
                     or (methods.IsA(obj, 'TweenBase') and (key == 'PlaybackState' or key == 'TweenInfo' or key == 'Instance'))
                     or (methods.IsA(obj, 'GuiObject') and (key == 'AbsoluteSize' or key == 'AbsolutePosition')) then
@@ -473,6 +499,11 @@ function Logger.new(deps, options)
                     if objects[obj] == 'BindableFunction' and key == 'OnInvoke'
                         and value ~= nil and type(value) ~= 'function' then
                         error('OnInvoke must be a function or nil', 2)
+                    end
+                    if (key == 'Part0' or key == 'Part1') and (methods.IsA(obj, 'JointInstance')
+                        or methods.IsA(obj, 'WeldConstraint')) and value ~= nil
+                        and (not objects[value] or not methods.IsA(value, 'BasePart')) then
+                        error(key .. ' must be a BasePart or nil', 2)
                     end
                     if objects[obj] == 'ObjectValue' and key == 'Value' and value ~= nil and not objects[value] then
                         error('Value must be an Instance or nil', 2)
@@ -875,6 +906,42 @@ function Logger.new(deps, options)
         emit(names[self] .. ':Cancel()')
         tween.cancel(self)
     end
+    function methods:GetMass()
+        assert(methods.IsA(self, 'BasePart'), 'GetMass expects a BasePart')
+        local prop = properties[self]
+        local shapeFactor
+        if methods.IsA(self, 'Part') then
+            local partShape = prop.Shape
+            if not partShape or (deps.roblox.Enum and partShape == deps.roblox.Enum.PartType.Block) then
+                shapeFactor = 1
+            elseif deps.roblox.Enum and partShape == deps.roblox.Enum.PartType.Ball then
+                shapeFactor = math.pi / 6
+            elseif deps.roblox.Enum and partShape == deps.roblox.Enum.PartType.Cylinder then
+                shapeFactor = math.pi / 4
+            else
+                error('mass for this part shape is not implemented', 2)
+            end
+        elseif objects[self] == 'WedgePart' then
+            shapeFactor = 0.5
+        else
+            error('mass for this BasePart class is not implemented', 2)
+        end
+        local physical = prop.CustomPhysicalProperties
+        if not physical then
+            assert(deps.roblox.PhysicalProperties and prop.Material, 'material density is unavailable')
+            physical = deps.roblox.PhysicalProperties.new(prop.Material)
+        end
+        local size = prop.Size
+        return size.X * size.Y * size.Z * shapeFactor * physical.Density
+    end
+    function methods:GetJoints()
+        assert(methods.IsA(self, 'BasePart') and joints, 'GetJoints expects a BasePart')
+        return joints.getJoints(self)
+    end
+    function methods:GetConnectedParts(recursive)
+        assert(methods.IsA(self, 'BasePart') and joints, 'GetConnectedParts expects a BasePart')
+        return joints.connected(self, recursive)
+    end
     function methods:Raycast(origin, direction, params)
         assert(methods.IsA(self, 'WorldRoot') and spatial, 'Raycast is unavailable')
         return spatial.raycast(self, origin, direction, params)
@@ -1206,6 +1273,8 @@ function Logger.new(deps, options)
         'Vector2int16','Vector3int16','UniqueId'}) do
         if deps.roblox[key] ~= nil then environment[key] = deps.roblox[key] end
     end
+    joints = Joints.new({objects=objects, properties=properties, parents=parents,
+        isA=methods.IsA, getDescendants=methods.GetDescendants})
     if deps.roblox.Enum then
         tween = Tween.new(deps, {
             objects=objects, properties=properties, mockTypes=mockTypes, make=make,

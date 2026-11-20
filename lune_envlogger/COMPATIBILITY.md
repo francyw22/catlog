@@ -24,7 +24,7 @@ not to the entire API or every edge case:
 | `HttpService` JSON, Lighting clock, Debris | PASS | JSON round trip, clock conversion and timed destruction tested. | Network requests remain disabled; other service features are incomplete. |
 | Humanoid health and state | INCORRECT MOCK BEHAVIOR | Health, damage, ForceField, state transitions and signals have tests. | Movement, physics, animation and real engine state machine are absent. |
 | `TweenInfo` / `TweenService` | INCORRECT MOCK BEHAVIOR | Virtual-time interpolation, easing, pause, cancel, repeat, reverse, completion events and conflicts have focused Lune tests. | Frame timing is simulated; exact Roblox easing, all datatypes, tween ownership and edge cases require further validation. Tween-driven changes may also appear as property writes in traces. |
-| `BasePart:GetJoints`, `GetConnectedParts`, `GetMass` | FAIL | eunc reports missing methods. | No joint graph or mass engine implemented. |
+| `BasePart:GetJoints`, `GetConnectedParts`, `GetMass` | INCORRECT MOCK BEHAVIOR | Tests cover weld connectivity, transitive traversal, reference changes, destruction, material density and basic part shapes. | The graph models active joint references, not a physics solver; mass is limited to `Part` block/ball/cylinder and `WedgePart`, not mesh or union geometry. |
 | Terrain and gravity simulation | FAIL | eunc reports missing terrain and no falling-part simulation. | No terrain, rigid-body or physics engine implemented. |
 | `Path2D`, `RotationCurve`, pathfinding and text measurements | UNSUPPORTED | eunc reports missing constructors or service methods. | No geometric paths, curve engine, navigation mesh or font layout. |
 | Network, marketplace, user input and platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server, platform, input, asset and commerce behavior cannot be inferred from this standalone runtime. |
@@ -34,9 +34,9 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**849 passed / 227 failed out of 1,076** on real Lune 0.11.1 after the changes
+**856 passed / 220 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 843/1,076. The file and its expected results were
+Before this phase it reported 849/1,076. The file and its expected results were
 not modified. The local Python suite contains 18 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.
