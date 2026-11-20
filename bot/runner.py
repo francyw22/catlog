@@ -209,6 +209,8 @@ def _failure_reason(stderr: str) -> str:
             return known.get(detail, "execution exceeded a tracing limit; trace is incomplete")
         if line.startswith("run status: the obfuscator anti-tamper triggered"):
             return "the script's anti-tamper check stopped execution"
+        if line == "isolated Lune runner setup failed; check namespaces and mounts":
+            return line
         if line == "environment logger timed out before completing the trace":
             return line
         if line == "environment logger did not return a complete trace":

@@ -38,10 +38,16 @@ def deobfuscate(input_path, source, out_path, args):
             proc = None
         stdout.seek(0)
         raw = stdout.read(MAX_PROTOCOL + 1)
+        stderr.seek(0)
+        diagnostics = stderr.read(65536)
     if getattr(args, 'raw', None):
         Path(args.raw).write_bytes(raw[:MAX_PROTOCOL])
     if proc is None or proc.returncode in (124, 137, 152):
         print('[*] environment logger timed out before completing the trace', file=sys.stderr)
+        Path(out_path).write_text('', encoding='utf-8')
+        return out_path
+    if proc.returncode and b'CATLOG_ISOLATION_SETUP_FAILED:' in diagnostics:
+        print('[*] isolated Lune runner setup failed; check namespaces and mounts', file=sys.stderr)
         Path(out_path).write_text('', encoding='utf-8')
         return out_path
     try:
