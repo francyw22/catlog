@@ -15,6 +15,7 @@ local Ballistics = require('./ballistics')
 local Path2D = require('./path2d')
 local TextMeasure = require('./text_measure')
 local FixedSimulation = require('./fixed_simulation')
+local HostBridges = require('./host_bridges')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -396,7 +397,7 @@ function Logger.new(deps, options)
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
         UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true, Stats=true, TextService=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true, Stats=true, TextService=true, MarketplaceService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -2979,6 +2980,17 @@ function Logger.new(deps, options)
     parents[workspace] = game
     table.insert(children[game], workspace)
     environment.workspace = workspace
+    HostBridges.install(methods, restrictedMethods, {
+        objects=objects, destroyed=destroyed, properties=properties, isA=methods.IsA,
+        typeof=environment.typeof, enum=deps.roblox.Enum,
+        localPlayer=function() return createService('Players', false).LocalPlayer end,
+        record=function(obj, method, ...) emit(names[obj] .. ':' .. method .. '(' .. args(...) .. ')') end,
+        propertyChanged=function(obj, key)
+            if connections[obj].Changed then fireSignal(connections[obj].Changed, key) end
+            local sig = connections[obj]['property:' .. key]
+            if sig then fireSignal(sig) end
+        end,
+    }, deps.adapters)
     environment._G = environment
     environment._ENV = environment
     -- Never return a host frame or a host function environment. The real

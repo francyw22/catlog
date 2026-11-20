@@ -48,6 +48,16 @@ InternalTest-only category query; see `host_services_spec.luau` for examples.
 Virtual input reports unavailable (`nil`) and an untextured beam offset is a
 no-op; textured beam animation is not implemented.
 
+Optional `deps.adapters` callbacks bridge selected commerce prompts, avatar
+inspection and descriptions, particle/trail commands, local audio, controller
+images, and mesh updates. `host_bridges_spec.luau` defines the callback contract
+and tests validation, dispatch, copying, and failures. The standalone driver
+installs **none** of these backends: calls fail rather than pretend to purchase,
+render or play audio. A host adapter is trusted code and may cause real side
+effects, including purchases. Never connect such callbacks to untrusted scripts;
+the host is responsible for authorization, consent, isolation and the backend
+semantics. Mesh metadata copying alone does not supply collision geometry.
+
 It serializes **observed operations**, not original source. Unknown values are
 marked as unsupported; callbacks are approximated in separate coroutines and
 their definitions are not included in the trace. Scheduling, inheritance,

@@ -42,17 +42,18 @@ not to the entire API or every edge case:
 | Humanoid tool equipment | INCORRECT MOCK BEHAVIOR | Equip/unequip reparents tools between a character and its player Backpack; local tool icon lookup is tested. | No grip joints, Tool activation, equip signals or physical tool simulation; NPC unequip has no Backpack. |
 | Physics telemetry and headless effects | INCORRECT MOCK BEHAVIOR | Optional host callbacks supply validated FPS, throttling and awake-part count; virtual input returns nil when unavailable and an untextured Beam offset is a documented no-op. | No local physics telemetry backend, virtual input injector, or textured beam animation; those calls error where applicable. |
 | Device sensor snapshots and server clock | INCORRECT MOCK BEHAVIOR | A host can supply static acceleration/gravity/rotation samples and a simulated server Unix epoch; queries return InputObject snapshots and virtual elapsed time. Without a configured sample or clock they error explicitly. | No hardware observation, changing samples or sensor events; the simulated clock is not synchronized with any server. |
-| Network, marketplace and platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server, platform, input, asset and commerce behavior cannot be inferred from this standalone runtime. |
+| Host bridges: commerce, avatar, effects, audio, gamepad images and meshes | INCORRECT MOCK BEHAVIOR | Embedded hosts may explicitly supply trusted per-method callbacks. Calls validate arguments, delegate, and record successful operations; ApplyMesh copies reflected metadata and GetAppliedDescription returns a clone. Integration and unavailable-backend paths are tested. | Standalone driver provides **no backends**: calls explicitly error. No actual commerce, rendering, audio, device image, mesh collision, or avatar assets are implemented by these bridges. Callbacks are trusted host code and may have real side effects. |
+| Network and other platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server and platform behavior cannot be inferred from this standalone runtime. |
 | `require`, `script`, unrestricted `debug`, executor globals | UNSUPPORTED | Host `require`, host filesystem and unrestricted debug/environment access are deliberately excluded. | Providing host access would undermine the isolation boundary; no sandbox claim is made. |
 
 ## Baseline and verification
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**1046 passed / 30 failed out of 1,076** on real Lune 0.11.1 after the changes
+**1062 passed / 14 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 1038/1,076. The completed run recorded 1,809 events, seven unsupported values, no callback errors and no pending tasks. The file and its expected results were
-not modified. The eight newly passing checks test method presence only; they do not establish that physics telemetry, an audio mixer, memory measurements or rendering are available. The local Python suite contains 23 tests; the exact number skipped
+Before this phase it reported 1046/1,076. The completed run recorded 1,782 events, seven unsupported values, no callback errors and no pending tasks. The file and its expected results were
+not modified. All 16 newly passing checks test **method presence only**. These methods require explicitly injected host backends and error in the standalone driver; the score is not evidence of 16 fully working standalone APIs. The local Python suite contains 24 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.
 
