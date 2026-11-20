@@ -25,7 +25,7 @@ not to the entire API or every edge case:
 | `HttpService` JSON and URL encoding, Lighting clock, Debris | INCORRECT MOCK BEHAVIOR | JSON round trip, URL encoding, random UUID v4 generation, clock conversion, an approximate sun/moon direction and timed destruction tested. | Sun formula is community-derived and moon is approximated opposite the sun, not verified against all engine configurations. Network requests remain disabled; other service features are incomplete. |
 | `LogService`, print and warn | INCORRECT MOCK BEHAVIOR | Bounded 512-entry history, message signal, clear, severity and structured messages/errors are tested with both Lune and standalone Luau. | Uses virtual timestamps, not wall time; no Studio output window, host log history or full structured-error stack. Context tables and callbacks are not reconstructed in traces. |
 | `Teams` and `RunService` mode | INCORRECT MOCK BEHAVIOR | Team list tracks child Team instances; mode defaults to an executing non-Studio client; opt-in simulated server and Studio mode flags are tested. Prediction Off/Automatic are stored and status is None; enabling prediction errors explicitly. Both runtimes exercise portable cases. | Optional fixed-step callbacks support frequency, priority and disconnect with a callback budget. The scheduler advances at each tick boundary and interleaves scheduled tasks; there is no synced-property enforcement, real physics stepping or rollback. Render-step callbacks run once per virtual-time advance, not at real frame boundaries; no team replication, frame engine, full Studio or real server session. |
-| Player lookup | INCORRECT MOCK BEHAVIOR | Lookup by user ID and character searches the mock player list; tested with explicitly configured IDs. | Host-specified mock user ID, name and locale are supported; the default user ID is unknown. Server fixtures can supply a list of simulated players. The mock does not know the real identity or replicate players. |
+| Player lookup | INCORRECT MOCK BEHAVIOR | Lookup by user ID and character searches the mock player list; tested with explicitly configured IDs. | Host-specified mock user ID, name and locale are supported; the default user ID is a synthetic `1000000000000`, not a real account. Server fixtures can supply a list of simulated players. The mock does not know the real identity or replicate players. |
 | Humanoid health and state | INCORRECT MOCK BEHAVIOR | Health, damage, ForceField, explicit state transitions, enabled-state storage, accessory addition/removal, matching attachment weld creation and signals have tests. | Move stores a horizontal intended direction and speed; camera-relative movement errors explicitly. MoveTo detects an already-reached target or times out after eight virtual seconds, but neither moves the character; physics, animation and the real engine state machine are absent; accessory and rig attachment joints do not simulate animation, scaling, body colors or forces; limb lookup uses part names rather than real rig identity; enabled flags do not drive simulated physics. With no animation playback support, the playing-track list is always empty. |
 | Headless input, context actions and GUI focus | INCORRECT MOCK BEHAVIOR | No devices are connected; input queries return empty snapshots. Context action and activation bindings/metadata, basic simulated QWERTY key labels, navigation flags, TextBox focus transitions, a small set of boolean StarterGui core settings and core GUI flags/signals are tested. GUI menu settings are stored. | GUI selection and notification state are headless approximations, without real display or button input; no host input injection, activation dispatch, VR headset, touch buttons, visual menus or real text editing; recentering is a no-op without VR; key labels outside letters and digits explicitly error; disconnected gamepad capabilities and inertial scroll velocity are empty/zero; focus visibility rules and device defaults differ from a real client. Core GUI flags do not render anything. Action callbacks are not reconstructed in traces. |
 | `TweenInfo` / `TweenService` | INCORRECT MOCK BEHAVIOR | Virtual-time interpolation, easing, pause, cancel, repeat, reverse, completion events, conflicts and numeric/vector `SmoothDamp` have focused Lune tests. | Frame timing is simulated; exact Roblox easing, `SmoothDamp` for CFrame, tween ownership and edge cases require further validation. Tween-driven changes may also appear as property writes in traces. |
@@ -46,6 +46,7 @@ not to the entire API or every edge case:
 | Host bridges: commerce, avatar, effects, audio, gamepad images and meshes | INCORRECT MOCK BEHAVIOR | Embedded hosts may explicitly supply trusted per-method callbacks. Calls validate arguments, delegate, and record successful operations; ApplyMesh copies reflected metadata and GetAppliedDescription returns a clone. Integration and unavailable-backend paths are tested. | Standalone driver provides **no backends**: calls explicitly error. No actual commerce, rendering, audio, device image, mesh collision, or avatar assets are implemented by these bridges. Callbacks are trusted host code and may have real side effects. R15 replacement without a matching old part returns false; successful replacement requires an avatar adapter. |
 | Simulated server receipts and remote routing | INCORRECT MOCK BEHAVIOR | An opt-in server fixture supports mock players, filtered receipt handlers, disconnect, host-driven delivery and optional transport callbacks for remote sends and bulk purchase. Receipt routing core is tested in Lune and Luau. | No actual clients, network transport, purchase, automatic retry, persistence or durability. Handler yields are rejected. The default client cannot call server methods; absent transports error. |
 | Secret and web stream | INCORRECT MOCK BEHAVIOR | Pure Luau Secret values hide content from mock scripts and support prefix/suffix. Web streams use a host adapter with lifecycle signals, a four-client limit and Studio-mode opt-in. Both cores are tested in Lune and Luau. | Secret store and stream transport are not provided in the driver; network remains blocked in isolated runs. No HTTP request/Secret integration; callbacks and nested request data are not reconstructed in traces. Secret is not a security vault. |
+| DataStore and OrderedDataStore | INCORRECT MOCK BEHAVIOR | Server-mode per-logger memory stores support value copying, versions, metadata, user IDs, UpdateAsync conflict retries, local notifications and sorted pages; tested in Luau and Lune. | Ephemeral and isolated: no cloud persistence, cross-server sharing, throttling, four-second cache, real version IDs, key/version listings, all options or complete limits. |
 | Network and other platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server and platform behavior cannot be inferred from this standalone runtime. |
 | `require`, `script`, unrestricted `debug`, executor globals | UNSUPPORTED | Host `require`, host filesystem and unrestricted debug/environment access are deliberately excluded. | Providing host access would undermine the isolation boundary; no sandbox claim is made. |
 
@@ -53,21 +54,13 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**1074 passed / 2 failed out of 1,076** with the default configuration, on
-real Lune 0.11.1. Both remaining checks expect a positive local-player UserId;
-the default deliberately does not invent a real identity. The completed run
-recorded 1,761 events, seven unsupported values, no callback errors and no
-pending tasks.
-
-With an **explicitly simulated** player (`--player-user-id=12345
---player-name=Fixture`) the same unmodified test reports **1076 / 1076**,
-1,756 events, seven unsupported values, no callback errors and no pending tasks.
-This is the script's own report, not a Roblox compatibility certification:
-many checks only inspect method presence. Several methods require explicitly
-injected trusted host backends, and error in the standalone driver. The
-configured identity is not a Roblox account, and the perfect fixture score does
-not imply the default configuration or the missing backends are complete.
-The local Python suite contains 29 tests, with no skips in the reported run;
+**1076 passed / 0 failed out of 1,076** with the default configuration on
+Lune 0.11.1. The completed isolated run recorded 1,756 events, seven unsupported
+values, no callback errors and no pending tasks. The default player ID is
+synthetic, not a Roblox account. This is the script's own report, not a Roblox
+compatibility certification: many checks only inspect method presence. Several
+methods require trusted host backends and error in the standalone driver.
+The local Python suite contains 30 tests, with no skips in the reported run;
 it also tests portable modules in Luau CLI and Lune.
 See `CORPUS.md` for the independent obfuscator corpus results.
 

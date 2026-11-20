@@ -8,7 +8,7 @@ local roblox = require('@lune/roblox')
 local Logger = require('./logger')
 
 local path = process.args[1]
-if not path then error('usage: lune run lune_envlogger/run.luau <input> [--player-user-id=N] [--player-name=NAME] [--locale-id=LOCALE] [--fixed-simulation=true|false] [--server-epoch=N]') end
+if not path then error('usage: lune run lune_envlogger/run.luau <input> [--player-user-id=N] [--player-name=NAME] [--locale-id=LOCALE] [--fixed-simulation=true|false] [--server-mode=true|false] [--server-epoch=N]') end
 local options = {}
 for i = 2, #process.args do
     local key, value = string.match(process.args[i], '^%-%-([%w-]+)=(.+)$')
@@ -23,6 +23,9 @@ for i = 2, #process.args do
     elseif key == 'fixed-simulation' then
         assert(value == 'true' or value == 'false', 'fixed-simulation must be true or false')
         options.fixedSimulation = value == 'true'
+    elseif key == 'server-mode' then
+        assert(value == 'true' or value == 'false', 'server-mode must be true or false')
+        options.serverMode = value == 'true'
     else error('unrecognized or empty option: ' .. process.args[i]) end
 end
 local source = fs.readFile(path)

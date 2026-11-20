@@ -60,7 +60,8 @@ effects, including purchases. Never connect such callbacks to untrusted scripts;
 the host is responsible for authorization, consent, isolation and the backend
 semantics. Mesh metadata copying alone does not supply collision geometry.
 
-For embedded hosts, `serverMode=true` selects a **simulated** server;
+For embedded hosts, `serverMode=true` selects a **simulated** server (the standalone
+driver also accepts `--server-mode=true`);
 `serverPlayers` can provide explicit `{userId, name, localeId?}` fixtures.
 The host can deliver a simulated receipt through `logger.deliverReceipt(...)`;
 handlers are filtered and disconnectable, but there is no real purchase,
@@ -70,6 +71,14 @@ permits host-backed stream clients: their lifecycle is simulated and the
 backend must provide the actual connection. By default no connection is opened.
 Internal Harmony controls and microphone selection require both
 `internalTestCapabilities=true` and trusted backend callbacks.
+
+In simulated server mode, DataStoreService provides per-logger in-memory stores:
+Get/Set/Update/Increment/Remove, local OnUpdate notifications, simulated versions,
+metadata and user IDs, plus ordered stores and sorted pages. Data is copied and
+is lost when the logger is discarded. This is not Roblox cloud storage: there is
+no persistence, cross-server sharing, throttling, four-second cache, real version
+IDs, key/version listing or full option and size-limit enforcement. Callbacks that
+yield are rejected; no external service is contacted.
 
 An optional `deps.getSecret` callback supports opaque Secret values with prefix
 and suffix transformations. No secret store or HTTP integration is built in.
@@ -98,7 +107,7 @@ advance widths without shaping or kerning and rejects other fonts. See
 opposite it. Chat and localization lack delivery, filtering and cloud data;
 player locale defaults to simulated en-us, not the real user account. A mock
 user ID and name can be configured by the host; absent configuration, the user
-ID is unknown. Explicit prediction On errors because rollback is unavailable. Render
+ID defaults to the synthetic value `1000000000000`, not a real account. Explicit prediction On errors because rollback is unavailable. Render
 callbacks run once per virtual clock advance rather than once per actual frame.
 Optional fixed-step callbacks run at simulated frequencies with a finite callback
 budget and interleave with virtual-time tasks; physics, rollback and

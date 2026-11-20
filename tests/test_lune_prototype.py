@@ -1139,6 +1139,27 @@ print('isolated options')'''
         self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
         self.assertIn('print("isolated options")', [bytes.fromhex(v).decode() for v in result['events_hex']])
 
+    def test_ephemeral_datastore_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        proc = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/datastore_spec.luau')],
+                              cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+        source = '''assert(game:GetService('RunService'):IsServer())
+local store = game:GetService('DataStoreService'):GetDataStore('fixture')
+store:SetAsync('key', 42)
+assert(store:GetAsync('key') == 42)
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'server.luau'
+            path.write_text(source, encoding='utf-8')
+            command = [binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path), '--server-mode=true']
+            proc = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+        result = json.loads(proc.stdout)
+        self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
+
     def test_host_web_stream_lifecycle_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
         if not binary:

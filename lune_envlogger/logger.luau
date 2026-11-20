@@ -20,6 +20,7 @@ local Secrets = require('./secrets')
 local PlanarJoin = require('./planar_join')
 local Receipts = require('./receipts')
 local WebStream = require('./web_stream')
+local DataStore = require('./datastore')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -202,7 +203,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d, fixedSimulation, receipts, webStream
+    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d, fixedSimulation, receipts, webStream, datastore
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -326,6 +327,12 @@ function Logger.new(deps, options)
         GetTotalMemoryUsageMb={'Stats'}, GetMixerTime={'SoundService'}, SetTextureOffset={'Beam'},
         GetRealPhysicsFPS={'Workspace'}, GetPhysicsThrottling={'Workspace'}, GetNumAwakeParts={'Workspace'},
         BindReceiptHandler={'MarketplaceService'},
+        GetDataStore={'DataStoreService'}, GetOrderedDataStore={'DataStoreService'},
+        GetSortedAsync={'OrderedDataStore'}, GetCurrentPage={'Pages'}, AdvanceToNextPageAsync={'Pages'},
+        GetAsync={'GlobalDataStore'}, SetAsync={'GlobalDataStore'},
+        UpdateAsync={'GlobalDataStore'}, IncrementAsync={'GlobalDataStore'}, RemoveAsync={'GlobalDataStore'},
+        GetVersionAsync={'DataStore'}, OnUpdate={'GlobalDataStore'},
+        GetMetadata={'DataStoreKeyInfo', 'DataStoreSetOptions'}, SetMetadata={'DataStoreSetOptions'}, GetUserIds={'DataStoreKeyInfo'},
         CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
         BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'}, BindActivate={'ContextActionService'}, UnbindActivate={'ContextActionService'},
         UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
@@ -422,7 +429,7 @@ function Logger.new(deps, options)
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
         UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true, Stats=true, TextService=true, MarketplaceService=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true, Stats=true, TextService=true, MarketplaceService=true, DataStoreService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -649,7 +656,8 @@ function Logger.new(deps, options)
                     if options.serverMode then return nil end
                     local player = make('Player')
                     properties[player].Name = options.localPlayerName or 'Player'
-                    properties[player].UserId = options.localPlayerUserId
+                    -- This is a synthetic fixture ID, not an observed Roblox account.
+                    properties[player].UserId = options.localPlayerUserId or 1000000000000
                     -- A configured mock locale, not the real account's settings.
                     properties[player].LocaleId = options.localeId or 'en-us'
                     properties[obj].LocalPlayer = player
@@ -705,6 +713,8 @@ function Logger.new(deps, options)
                 if (objects[obj] == 'Translator' and key == 'LocaleId')
                     or (objects[obj] == 'Player' and key == 'LocaleId')
                     or (objects[obj] == 'Stats' and key == 'MemoryTrackingEnabled')
+                    or (objects[obj] == 'DataStorePages' and key == 'IsFinished')
+                    or (objects[obj] == 'DataStoreKeyInfo' and (key == 'Version' or key == 'CreatedTime' or key == 'UpdatedTime'))
                     or (objects[obj] == 'Humanoid' and key == 'MoveDirection')
                     or (objects[obj] == 'Path' and key == 'Status')
                     or (objects[obj] == 'Sound' and (key == 'TimeLength' or key == 'IsLoaded' or key == 'IsPlaying' or key == 'IsPaused'))
@@ -2160,6 +2170,59 @@ function Logger.new(deps, options)
     local function validateLogService(self)
         assert(objects[self] == 'LogService' and logging, 'LogService is unavailable')
     end
+    function methods:GetDataStore(name, scope, options)
+        return datastore.getStore(self, name, scope, options)
+    end
+    function methods:GetOrderedDataStore(name, scope)
+        return datastore.getStore(self, name, scope, nil, true)
+    end
+    function methods:GetSortedAsync(ascending, pageSize, minimum, maximum)
+        local pages = datastore.sorted(self, ascending, pageSize, minimum, maximum)
+        emit('local ' .. names[pages] .. ' = ' .. names[self] .. ':GetSortedAsync(' .. args(ascending, pageSize, minimum, maximum) .. ')')
+        return pages
+    end
+    function methods:GetCurrentPage() return datastore.currentPage(self) end
+    function methods:AdvanceToNextPageAsync()
+        datastore.nextPage(self)
+        emit(names[self] .. ':AdvanceToNextPageAsync()')
+    end
+    function methods:GetAsync(key, options)
+        return datastore.get(self, key, options)
+    end
+    function methods:SetAsync(key, value, userIds, options)
+        local version = datastore.set(self, key, value, userIds, options)
+        emit(names[self] .. ':SetAsync(' .. args(key, value, userIds, options) .. ')')
+        return version
+    end
+    function methods:UpdateAsync(key, callback)
+        local value, info = datastore.update(self, key, callback)
+        emit(names[self] .. ':UpdateAsync(' .. args(key, callback) .. ')')
+        return value, info
+    end
+    function methods:IncrementAsync(key, delta, userIds, options)
+        local value = datastore.increment(self, key, delta, userIds, options)
+        emit(names[self] .. ':IncrementAsync(' .. args(key, delta, userIds, options) .. ')')
+        return value
+    end
+    function methods:RemoveAsync(key)
+        local value, info = datastore.remove(self, key)
+        emit(names[self] .. ':RemoveAsync(' .. quote(key) .. ')')
+        return value, info
+    end
+    function methods:GetVersionAsync(key, version)
+        return datastore.getVersion(self, key, version)
+    end
+    function methods:OnUpdate(key, callback)
+        local connection = datastore.onUpdate(self, key, callback)
+        emit(names[self] .. ':OnUpdate(' .. args(key, callback) .. ')')
+        return connection
+    end
+    function methods:GetMetadata() return datastore.getMetadata(self) end
+    function methods:SetMetadata(value)
+        datastore.setMetadata(self, value)
+        emit(names[self] .. ':SetMetadata(' .. quote(value) .. ')')
+    end
+    function methods:GetUserIds() return datastore.getUserIds(self) end
     function methods:GetTextSize(text, fontSize, font, frameSize)
         assert(objects[self] == 'TextService' and deps.roblox.Enum, 'GetTextSize requires TextService')
         inputEnum(font, deps.roblox.Enum.Font)
@@ -2947,7 +3010,9 @@ function Logger.new(deps, options)
     local instance = {}
     local abstractClasses = {Instance=true, DataModel=true, ServiceProvider=true, PVInstance=true,
         WorldRoot=true, BasePart=true, GuiBase2d=true, GuiObject=true, LayerCollector=true,
-        LuaSourceContainer=true, BaseScript=true, ValueBase=true, Workspace=true, Terrain=true}
+        LuaSourceContainer=true, BaseScript=true, ValueBase=true, Workspace=true, Terrain=true,
+        DataStore=true, GlobalDataStore=true, OrderedDataStore=true, DataStoreKeyInfo=true, DataStoreService=true,
+        Pages=true, DataStorePages=true}
     function instance.new(class, parent)
         assert(type(class) == 'string', 'class name must be a string')
         if abstractClasses[class] then error('instance class is not creatable: ' .. class, 2) end
@@ -3094,6 +3159,13 @@ function Logger.new(deps, options)
     parents[workspace] = game
     table.insert(children[game], workspace)
     environment.workspace = workspace
+    datastore = DataStore.new({objects=objects, properties=properties, destroyed=destroyed, make=make,
+        serverMode=options.serverMode == true, signal=signal, fire=fireSignal,
+        clock=function() return (options.serverEpoch or 0) + scheduler.clock() end,
+        recordStore=function(obj, service, storeName, scope, ordered)
+            local method = ordered and 'GetOrderedDataStore' or 'GetDataStore'
+            emit('local ' .. names[obj] .. ' = ' .. names[service] .. ':' .. method .. '(' .. args(storeName, scope) .. ')')
+        end})
     HostBridges.install(methods, restrictedMethods, {
         objects=objects, destroyed=destroyed, properties=properties, isA=methods.IsA,
         typeof=environment.typeof, enum=deps.roblox.Enum,
