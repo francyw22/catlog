@@ -130,6 +130,51 @@ assert(camera.FieldOfView == 120)
 camera.FieldOfView = -10
 assert(camera.FieldOfView == 1)
 assert(not pcall(function() workspace.CurrentCamera = part end))
+local spatialFolder = Instance.new('Folder', workspace)
+local spatialPart = Instance.new('Part', spatialFolder)
+spatialPart.Size = Vector3.new(4, 2, 6)
+spatialPart.CFrame = CFrame.new(500, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)
+local hit = workspace:Raycast(Vector3.new(500, 10, 0), Vector3.new(0, -20, 0))
+assert(typeof(hit) == 'RaycastResult' and hit.Instance == spatialPart)
+assert(math.abs(hit.Distance - 9) < 0.001 and (hit.Normal - Vector3.new(0, 1, 0)).Magnitude < 0.001)
+assert(not pcall(function() hit.Distance = 10 end))
+assert(workspace:Raycast(Vector3.new(500, 10, 0), Vector3.zero) == nil)
+local rayParams = RaycastParams.new()
+assert(typeof(rayParams) == 'RaycastParams')
+rayParams.FilterDescendantsInstances = {spatialFolder}
+assert(workspace:Raycast(Vector3.new(500, 10, 0), Vector3.new(0, -20, 0), rayParams) == nil)
+rayParams.FilterType = Enum.RaycastFilterType.Include
+assert(workspace:Raycast(Vector3.new(500, 10, 0), Vector3.new(0, -20, 0), rayParams).Instance == spatialPart)
+local copy = rayParams.FilterDescendantsInstances
+copy[1] = workspace
+assert(rayParams.FilterDescendantsInstances[1] == spatialFolder)
+assert(not pcall(function() rayParams.FilterType = Enum.Material.Plastic end))
+assert(not pcall(function() workspace:Raycast(Vector3.zero, Vector3.new(1, 0, 0), OverlapParams.new()) end))
+rayParams.CollisionGroup = 'not-supported'
+assert(not pcall(function() workspace:Raycast(Vector3.zero, Vector3.new(1, 0, 0), rayParams) end))
+rayParams.CollisionGroup = 'Default'
+spatialPart.CanCollide = false
+spatialPart.CanQuery = false
+assert(workspace:Raycast(Vector3.new(500, 10, 0), Vector3.new(0, -20, 0), rayParams) == nil)
+spatialPart.CanQuery = true
+spatialPart.CanCollide = true
+local overlap = OverlapParams.new()
+overlap.FilterType = Enum.RaycastFilterType.Include
+overlap.FilterDescendantsInstances = {spatialFolder}
+local inside = workspace:GetPartBoundsInBox(CFrame.new(500, 0, 0), Vector3.new(1, 1, 1), overlap)
+assert(#inside == 1 and inside[1] == spatialPart)
+assert(#workspace:GetPartBoundsInBox(CFrame.new(510, 0, 0), Vector3.new(1, 1, 1), overlap) == 0)
+assert(#workspace:GetPartBoundsInRadius(Vector3.new(500, 0, 0), 0.1, overlap) == 1)
+assert(#workspace:GetPartBoundsInRadius(Vector3.new(510, 0, 0), 1, overlap) == 0)
+assert(not pcall(function() workspace:GetPartBoundsInRadius(Vector3.zero, -1) end))
+local queryPart = Instance.new('Part')
+queryPart.Size = Vector3.new(1, 1, 1)
+queryPart.Position = Vector3.new(500, 0, 0)
+assert(workspace:GetPartsInPart(queryPart, overlap)[1] == spatialPart)
+queryPart.Position = Vector3.new(510, 0, 0)
+assert(#workspace:GetPartsInPart(queryPart, overlap) == 0)
+queryPart:Destroy()
+spatialFolder:Destroy()
 local image = Instance.new('ImageLabel')
 image.ImageTransparency = 2
 assert(image.ImageTransparency == 1)
@@ -226,7 +271,7 @@ print('lune smoke')
         compiler = ROOT / '.luau-local' / 'luau-compile'
         if not compiler.is_file():
             self.skipTest('Luau compiler not installed')
-        for file in ('logger.luau', 'run.luau'):
+        for file in ('logger.luau', 'spatial.luau', 'run.luau'):
             result = subprocess.run([str(compiler), str(ROOT / 'lune_envlogger' / file)],
                                     capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))

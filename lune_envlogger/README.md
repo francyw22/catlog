@@ -11,8 +11,9 @@ small model do not implement Roblox 1:1.
 The model implements a subset of the instance hierarchy, userdata-shaped
 instances, parenting, cloning, descendant signals, timed child waits, attributes,
 DataModel-scoped collection tags, selected services, coupled part transforms,
-model bounding boxes and pivots, camera projection with a configurable simulated
-viewport, simplified nested GUI layout, lighting clock, JSON, delayed debris,
+model bounding boxes and pivots, oriented-box raycasts and overlap queries,
+camera projection with a configurable simulated viewport, simplified nested GUI
+layout, lighting clock, JSON, delayed debris,
 selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
@@ -26,7 +27,11 @@ remain pending when the main script ends.
 It serializes **observed operations**, not original source. Unknown values are
 marked as unsupported; callbacks are approximated in separate coroutines and
 their definitions are not included in the trace. Scheduling, inheritance,
-errors, properties and many Roblox services remain incomplete. Captured chunks
+errors, properties and many Roblox services remain incomplete. Spatial queries
+use oriented bounding boxes even for meshes, spheres and wedges; they do not
+model terrain or Roblox collision geometry. Non-default collision groups fail
+explicitly rather than returning a misleading result. Query calls and returned
+results are not currently reconstructed in emitted traces. Captured chunks
 are data seen at runtime, not necessarily the original program. A logger
 instance is single-use. No obfuscator original-source recovery is claimed.
 

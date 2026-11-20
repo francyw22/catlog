@@ -4,6 +4,7 @@
 local Logger = {}
 local SUPERCLASS = require('./classes')
 local Scheduler = require('./scheduler')
+local Spatial = require('./spatial')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -81,7 +82,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler
+    local scheduler, spatial
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -196,6 +197,8 @@ function Logger.new(deps, options)
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
         JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, AddItem={'Debris'},
+        Raycast={'WorldRoot'}, GetPartBoundsInBox={'WorldRoot'},
+        GetPartBoundsInRadius={'WorldRoot'}, GetPartsInPart={'WorldRoot'},
         WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'},
         ViewportPointToRay={'Camera'}, ScreenPointToRay={'Camera'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
@@ -242,6 +245,7 @@ function Logger.new(deps, options)
             if parentClass == 'BasePart' then
                 if prop.Anchored == nil then prop.Anchored = false end
                 if prop.CanCollide == nil then prop.CanCollide = true end
+                if prop.CanQuery == nil then prop.CanQuery = true end
                 if prop.Transparency == nil then prop.Transparency = 0 end
                 if deps.roblox.Vector3 then
                     if prop.Size == nil then prop.Size = deps.roblox.Vector3.new(4, 1, 2) end
@@ -756,6 +760,22 @@ function Logger.new(deps, options)
         local center = Vector3.new((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2)
         return orientation * CFrame.new(center), Vector3.new(maxX - minX, maxY - minY, maxZ - minZ)
     end
+    function methods:Raycast(origin, direction, params)
+        assert(methods.IsA(self, 'WorldRoot') and spatial, 'Raycast is unavailable')
+        return spatial.raycast(self, origin, direction, params)
+    end
+    function methods:GetPartBoundsInBox(frame, size, params)
+        assert(methods.IsA(self, 'WorldRoot') and spatial, 'GetPartBoundsInBox is unavailable')
+        return spatial.boundsInBox(self, frame, size, params)
+    end
+    function methods:GetPartBoundsInRadius(center, radius, params)
+        assert(methods.IsA(self, 'WorldRoot') and spatial, 'GetPartBoundsInRadius is unavailable')
+        return spatial.boundsInRadius(self, center, radius, params)
+    end
+    function methods:GetPartsInPart(part, params)
+        assert(methods.IsA(self, 'WorldRoot') and spatial, 'GetPartsInPart is unavailable')
+        return spatial.partsInPart(self, part, params)
+    end
     function methods:GetExtentsSize()
         local _, size = methods.GetBoundingBox(self)
         return size
@@ -1070,6 +1090,14 @@ function Logger.new(deps, options)
         'PhysicalProperties','Ray','Rect','Axes','Faces','Font','Content','Region3','Region3int16',
         'Vector2int16','Vector3int16','UniqueId'}) do
         if deps.roblox[key] ~= nil then environment[key] = deps.roblox[key] end
+    end
+    if deps.roblox.Enum and deps.roblox.Vector3 and deps.roblox.CFrame then
+        spatial = Spatial.new(deps, {
+            objects=objects, properties=properties, parents=parents, mockTypes=mockTypes,
+            isA=methods.IsA, getDescendants=methods.GetDescendants, typeof=environment.typeof,
+        })
+        environment.RaycastParams = spatial.RaycastParams
+        environment.OverlapParams = spatial.OverlapParams
     end
     local workspace = make('Workspace', 'workspace')
     services.Workspace = workspace
