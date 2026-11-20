@@ -1,14 +1,13 @@
 # Envlog output and failures
 
-CatLog executes a script in its isolated instrumented Luau runtime and emits
-only the operations that occur in that run. It does not statically rebuild
-untaken branches or guarantee that external dependencies are available.
+The CLI and bot use the Lune logger through `tools/run_lune_isolated.sh`. It
+records supported operations from one execution, not original source or untaken
+branches. The sandbox-like Linux restrictions are defense in depth, not a
+security guarantee; use a separate disposable, locked-down container or VM.
 
-A complete result includes the observed statements and run status. If the
-runtime fails, the result reports that error instead of presenting the harness
-or a traceback as Lua code. A missing or truncated `ENVLOG-BEGIN` /
-`ENVLOG-END` block is a logger failure, not a successful dump.
-
-The executor filesystem is virtual and in-memory. File listings and reads are
-logged, but only return files explicitly present in that virtual environment;
-they never inspect the host filesystem.
+Script errors, pending tasks, callback errors, resource limits, and incomplete
+or invalid driver output are not reported as successful runs. Partial traces may
+be returned with a failure status; an empty trace is not a successful dump.
+Captured `loadstring` arguments are raw bytes and are not necessarily valid code.
+The mock does not expose host filesystem or networking APIs; it is incomplete,
+and host isolation remains essential.

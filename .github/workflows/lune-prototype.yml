@@ -1,0 +1,87 @@
+name: Lune logger
+
+on:
+  pull_request:
+    paths:
+      - 'lune_envlogger/**'
+      - 'tests/**'
+      - 'catlog/**'
+      - 'bot/**'
+      - 'run.py'
+      - 'requirements.txt'
+      - 'tools/run_lune_isolated.sh'
+      - 'tools/ci_lune_corpus.py'
+      - '.github/workflows/lune-prototype.yml'
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  lune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install verified Lune 0.11.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-linux-x86_64.zip \
+            -o "$RUNNER_TEMP/lune.zip"
+          echo '39859282ce677fce19e6eb45c37596a90a25c324c95b4e7e02d428b6cae294a1  '"$RUNNER_TEMP/lune.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/lune"
+          unzip -q "$RUNNER_TEMP/lune.zip" -d "$RUNNER_TEMP/lune"
+          chmod +x "$RUNNER_TEMP/lune/lune"
+          "$RUNNER_TEMP/lune/lune" --version
+      - name: Check out pinned Luau source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: luau-lang/luau
+          ref: c87565b8b0db5d5d5bfd2b8b00ad6573e5d06d9f
+          path: .luau-source
+          persist-credentials: false
+      - name: Build standalone Luau tools
+        run: |
+          cmake -S .luau-source -B "$RUNNER_TEMP/luau-build" -DCMAKE_BUILD_TYPE=Release -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF
+          cmake --build "$RUNNER_TEMP/luau-build" --target Luau.Repl.CLI Luau.Compile.CLI -j 2
+          mkdir -p .luau-local
+          cp "$RUNNER_TEMP/luau-build/luau" "$RUNNER_TEMP/luau-build/luau-compile" .luau-local/
+      - name: Exercise the Lune driver and shared Luau core on both runtimes
+        env:
+          TEST_LUNE: ${{ runner.temp }}/lune/lune
+        run: python3 -m unittest discover -s tests -p 'test_lune_prototype.py' -v
+      - name: Install bot test dependencies
+        run: python3 -m pip install -r requirements.txt
+      - name: Test CatLog and bot integration
+        env:
+          TEST_LUNE: ${{ runner.temp }}/lune/lune
+          LUNE_BIN: ${{ runner.temp }}/lune/lune
+        run: python3 -m unittest discover -s tests -v
+      - name: Fetch disposable runner image
+        run: docker pull ubuntu:24.04
+      - name: Test pinned samples in network-disabled containers
+        run: python3 tools/ci_lune_corpus.py --lune "$RUNNER_TEMP/lune/lune" | tee "$RUNNER_TEMP/corpus.jsonl"
+      - name: Publish corpus observations as a neutral check
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          python3 - <<'PY' > "$RUNNER_TEMP/check.json"
+          import json, os
+          from pathlib import Path
+          rows = [json.loads(line) for line in (Path(os.environ['RUNNER_TEMP']) / 'corpus.jsonl').read_text().splitlines()]
+          summary = 'Lune 0.11.1, disposable network-disabled containers. Original source was not verified.\n\n'
+          summary += '| Sample | Status | Events | Captured chunks | Observed ud |\n|---|---|---:|---:|---|\n'
+          for row in rows:
+              summary += f"| {row['sample']} | {row['status']} | {row.get('events', '—')} | {row.get('chunks', '—')} | {row.get('observed_ud', '—')} |\n"
+          print(json.dumps({'name': 'Lune corpus observations', 'head_sha': os.environ['HEAD_SHA'],
+              'status': 'completed', 'conclusion': 'neutral',
+              'output': {'title': 'Experimental Lune corpus smoke test', 'summary': summary}}))
+          PY
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" >/dev/null

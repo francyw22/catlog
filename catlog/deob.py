@@ -22,7 +22,7 @@ PYPY_MIN_SIZE = 400_000
 def parser():
     ap = argparse.ArgumentParser(
         prog="deob.py",
-        description="Execute a script in a fake Roblox and write its behaviour trace.")
+        description="Execute with the isolated Lune mock and write observed behaviour (not original source).")
     ap.add_argument("input", help="script to run (.lua/.luau/.txt)")
     ap.add_argument("-o", "--output", help="output file (default: <input folder>/output/<name>)")
     ap.add_argument("--allow-external", action="store_true",
@@ -44,12 +44,9 @@ def parser():
                     help="fetch the URLs the script asks for (cached in ~/.cache/deobf/http) "
                          "and give them to the script as real HTTP responses")
     ap.add_argument("--chunks", default=None, metavar="DIR",
-                    help="write the chunks the script decoded at runtime into DIR "
-                         "(every loadstring payload, hex-decoded, one file each)")
+                    help="write captured loadstring arguments as raw bytes into DIR")
     ap.add_argument("--recover", action="store_true",
-                    help="recover decoded payloads even when the run aborts: the strings the "
-                         "obfuscator builds (string.char/rep, loadstring) are dumped to "
-                         "<output>.recovered.lua next to --chunks")
+                    help="save captured loadstring arguments as raw files in <output>.recovered/")
     ap.add_argument("--keep-harness", action="store_true", help="keep the generated harness file")
     ap.add_argument("--no-tidy", action="store_true", help="do not re-indent the trace")
     ap.add_argument("--no-fold", action="store_true", help="do not fold repeated statements")

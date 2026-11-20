@@ -1,6 +1,6 @@
 """
-CatLog's dynamic engine runs scripts in its fake Roblox/executor environment
-(catlog.luau + harness.py) and emits the observed behavior trace.
+CatLog delegates dynamic execution to the isolated Lune environment logger.
+Legacy helpers remain for historical utilities but are not the active runtime.
 """
 import os
 import re
@@ -220,7 +220,8 @@ def deobfuscate(input_path, source, out_path, args):
     and turned into one sentence, without paths.
     """
     try:
-        return _deobfuscate(input_path, source, out_path, args)
+        import lune_engine
+        return lune_engine.deobfuscate(input_path, source, out_path, args)
     except (Exception, SystemExit) as exc:          # noqa: BLE001
         if not _host_problem(exc):
             raise

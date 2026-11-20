@@ -4,6 +4,8 @@
 # the Luau binaries are built for the host by scripts/build_luau.sh;
 # a binary in the tree would be the wrong architecture on another machine
 .luau-local/
+# Installed local Lune runtime (never commit platform-specific binaries)
+.lune/
 catlog/bin/luau
 catlog/bin/luau-compile
 

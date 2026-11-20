@@ -5,6 +5,10 @@ caller's address — they can always buy a domain. What it can do is make what a
 stranger receives worth nothing: **the address must belong to the machine, not
 to you.**
 
+These networking options do not provide a secure execution sandbox. Run jobs
+inside an additional disposable, restricted container or VM without secrets or
+sensitive host mounts; the Lune namespace runner is defense in depth only.
+
 Pick one, from easiest to strongest.
 
 ## 1. A VPS (any provider) — 5 minutes
@@ -17,6 +21,8 @@ sudo apt-get update && sudo apt-get install -y python3-venv build-essential cmak
 adduser --system --group catlog            # a non-root user for the bot
 sudo -u catlog -i
 git clone <your repo> ~/catlog && cd ~/catlog
+# Install Lune 0.11.1 at .lune/bin/lune (or set LUNE_BIN); see README.
+# Ensure user, mount, network and PID namespaces are permitted.
 scripts/build_luau.sh
 pip install -r requirements.txt
 cp .env.example .env && $EDITOR .env       # DISCORD_TOKEN
