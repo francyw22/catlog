@@ -278,6 +278,8 @@ fall.CanCollide = false
 fall.Position = Vector3.new(1000, 100, 0)
 fall.AssemblyLinearVelocity = Vector3.new(2, 0, 0)
 assert(fall.Velocity == fall.AssemblyLinearVelocity)
+fall.AssemblyAngularVelocity = Vector3.new(0, 0, math.pi / 2)
+assert(fall.RotVelocity == fall.AssemblyAngularVelocity)
 local positionChanges = 0
 fall:GetPropertyChangedSignal('Position'):Connect(function() positionChanges += 1 end)
 local fixed = Instance.new('Part', workspace)
@@ -295,6 +297,7 @@ connection.Part0, connection.Part1 = joined, fixed
 task.wait(0.2)
 assert((fall.Position - Vector3.new(1000.4, 99.8, 0)).Magnitude < 0.001)
 assert((fall.AssemblyLinearVelocity - Vector3.new(2, -2, 0)).Magnitude < 0.001)
+assert((fall.CFrame.RightVector - Vector3.new(math.cos(math.pi / 10), math.sin(math.pi / 10), 0)).Magnitude < 0.001)
 assert(fall.Velocity == fall.AssemblyLinearVelocity and positionChanges == 0)
 assert(fixed.Position.Y == 100 and collide.Position.Y == 100 and joined.Position.Y == 100)
 fall.Anchored = true
@@ -1388,6 +1391,24 @@ print('tween regression passed')
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('core tests passed', result.stdout)
+
+    def test_portable_ballistics_on_luau(self):
+        binary = Path(os.environ.get('TEST_LUAU', ROOT / '.luau-local' / 'luau'))
+        if not binary.is_file():
+            self.skipTest('Luau CLI not installed')
+        result = subprocess.run([str(binary), str(ROOT / 'lune_envlogger/ballistics_spec.luau')],
+                                capture_output=True, text=True, timeout=15, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('portable ballistics tests passed', result.stdout)
+
+    def test_portable_ballistics_on_lune_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        result = subprocess.run([binary, 'run', str(ROOT / 'lune_envlogger/ballistics_spec.luau')],
+                                capture_output=True, text=True, timeout=15, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('portable ballistics tests passed', result.stdout)
 
     def test_portable_core_contract_on_lune_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')

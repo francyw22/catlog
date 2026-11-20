@@ -474,6 +474,8 @@ function Logger.new(deps, options)
                     if prop.Position == nil then prop.Position = deps.roblox.Vector3.new(0, 0, 0) end
                     if prop.AssemblyLinearVelocity == nil then prop.AssemblyLinearVelocity = deps.roblox.Vector3.new(0, 0, 0) end
                     prop.Velocity = prop.AssemblyLinearVelocity
+                    if prop.AssemblyAngularVelocity == nil then prop.AssemblyAngularVelocity = deps.roblox.Vector3.new(0, 0, 0) end
+                    prop.RotVelocity = prop.AssemblyAngularVelocity
                 end
                 if deps.roblox.CFrame then
                     if prop.CFrame == nil then prop.CFrame = deps.roblox.CFrame.new(0, 0, 0) end
@@ -908,6 +910,12 @@ function Logger.new(deps, options)
                         elseif key == 'Velocity' then
                             coupledKey, coupledChanged = 'AssemblyLinearVelocity', value ~= prop.AssemblyLinearVelocity
                             prop.AssemblyLinearVelocity = value
+                        elseif key == 'AssemblyAngularVelocity' then
+                            coupledKey, coupledChanged = 'RotVelocity', value ~= prop.RotVelocity
+                            prop.RotVelocity = value
+                        elseif key == 'RotVelocity' then
+                            coupledKey, coupledChanged = 'AssemblyAngularVelocity', value ~= prop.AssemblyAngularVelocity
+                            prop.AssemblyAngularVelocity = value
                         end
                     end
                     emit(id .. '[' .. quote(key) .. '] = ' .. quote(requestedValue))
@@ -3195,7 +3203,14 @@ function Logger.new(deps, options)
             chunkBytes += #source
         end
         local ok, result = pcall(deps.load, source, environment)
-        if not ok then return nil, 'invalid source' end
+        if not ok then
+            -- Preserve the real compiler's numeric limit without exposing host
+            -- paths or stack traces supplied by an embedded loader. Never
+            -- invent a limit when the backend actually compiled the chunk.
+            local limit = type(result) == 'string' and string.match(result, 'exceeded limit (%d+)')
+            if limit and #limit <= 8 then return nil, 'compiler exceeded limit ' .. limit end
+            return nil, 'invalid source'
+        end
         return result
     end
     local instanceLogger, used = {}, false

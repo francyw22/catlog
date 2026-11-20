@@ -45,6 +45,21 @@ class IsolationDiagnostics(unittest.TestCase):
         self.assertTrue(run.call_args.args[0][0].endswith('run_lune_isolated.sh'))
         self.assertNotIn('DISCORD_TOKEN', run.call_args.kwargs['env'])
 
+    def test_missing_namespace_fails_closed_without_running_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_stat = root / 'stat'
+            fake_stat.write_text('#!/bin/sh\nexit 1\n')
+            fake_stat.chmod(0o755)
+            sample = root / 'sample.lua'
+            sample.write_text('print("must not run")')
+            env = dict(os.environ, LUNE_BIN='/bin/true', PATH=str(root) + os.pathsep + os.environ.get('PATH', ''))
+            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
+                                    env=env, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertIn(b'cannot inspect user namespace; execution refused', result.stderr)
+
     def test_actual_namespace_runner_with_static_fixture(self):
         if sys.platform != 'linux' or not shutil.which('gcc'):
             self.skipTest('Linux and gcc are needed for the fixture')

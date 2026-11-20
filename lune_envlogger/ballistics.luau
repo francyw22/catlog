@@ -1,7 +1,7 @@
 --!nocheck
 -- Analytic free flight for isolated, non-colliding parts. This is not a
--- rigid-body solver: touching, angular velocity, forces and constraints are
--- intentionally not simulated. Parts with joints or constraints are skipped.
+-- rigid-body solver: touching, torque, forces and constraints are
+-- intentionally not simulated. Constant angular velocity is approximated. Parts with joints or constraints are skipped.
 local Ballistics = {}
 function Ballistics.new(deps, api)
     local Vector3 = deps.roblox.Vector3
@@ -39,8 +39,19 @@ function Ballistics.new(deps, api)
                 and prop.Anchored == false and prop.CanCollide == false and not blocked[obj] and prop.CFrame then
                 local velocity = prop.AssemblyLinearVelocity or Vector3.new(0, 0, 0)
                 local displacement = velocity * delta + acceleration * (delta * delta * 0.5)
-                prop.CFrame = prop.CFrame + displacement
-                prop.Position = prop.CFrame.Position
+                local frame = prop.CFrame + displacement
+                local omega = prop.AssemblyAngularVelocity
+                if omega then
+                    local speed = omega.Magnitude
+                    -- A free, single body under a constant world-space angular
+                    -- velocity: rotate its orientation, not its position.
+                    if speed > 0 and speed == speed and speed < math.huge then
+                        local rotation = deps.roblox.CFrame.fromAxisAngle(omega / speed, speed * delta)
+                        frame = deps.roblox.CFrame.new(frame.Position) * rotation * frame.Rotation
+                    end
+                end
+                prop.CFrame = frame
+                prop.Position = frame.Position
                 prop.AssemblyLinearVelocity = velocity + acceleration * delta
                 prop.Velocity = prop.AssemblyLinearVelocity
             end
