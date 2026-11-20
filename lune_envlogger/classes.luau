@@ -10,7 +10,7 @@ return {
     JointInstance = 'Instance', Weld = 'JointInstance', ManualWeld = 'Weld', Snap = 'JointInstance',
     Motor = 'JointInstance', Motor6D = 'Motor', WeldConstraint = 'Instance',
     Constraint = 'Instance', BallSocketConstraint = 'Constraint', HingeConstraint = 'Constraint',
-    RotationCurve = 'Instance',
+    RotationCurve = 'Instance', Path = 'Instance', PathfindingService = 'Instance',
     Camera = 'Instance', Humanoid = 'Instance', Animator = 'Instance', ForceField = 'Instance',
     Accoutrement = 'Instance', Accessory = 'Accoutrement',
     Players = 'Instance', Player = 'Instance', PlayerGui = 'BasePlayerGui',

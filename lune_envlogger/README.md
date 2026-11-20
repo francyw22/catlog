@@ -17,7 +17,8 @@ graph, mass for selected primitive shapes, oriented-box raycasts and overlap
 queries with collision-group filtering, camera projection with a configurable
 simulated viewport, simplified GUI layout and focus, headless input and action
 registry, a bounded LogService history, lighting clock, JSON, delayed debris,
-virtual-time property tweens, constant and linear rotation curves,
+virtual-time property tweens, limited free-flight ballistics, logical sound transport,
+UUID v4 generation, constant and linear rotation curves,
 selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
@@ -33,7 +34,9 @@ marked as unsupported; callbacks are approximated in separate coroutines and
 their definitions are not included in the trace. Scheduling, inheritance,
 errors, properties and many Roblox services remain incomplete. Spatial queries
 use oriented bounding boxes even for meshes, spheres and wedges; they do not
-model terrain or Roblox collision geometry. A collision-group registry filters
+model terrain or Roblox collision geometry. Free-flight physics excludes collisions,
+constraints and rotational dynamics. Sounds are not loaded or rendered. Humanoid
+MoveTo does not simulate locomotion, and path computation explicitly errors. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
 rendered menus. Query calls and returned results are not currently reconstructed

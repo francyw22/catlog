@@ -11,16 +11,17 @@ local Attachment = require('./attachment')
 local CollisionGroups = require('./collision_groups')
 local LogService = require('./log_service')
 local RotationCurve = require('./rotation_curve')
+local Ballistics = require('./ballistics')
 
 function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
-    local humanoidStateEnabled = {}
+    local humanoidStateEnabled, humanoidWalks = {}, {}
     local focusedTextBox
     local boundActions, actionOrder = {}, 0
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
-    local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled = {}, {}, {}, {}
+    local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled, soundStartPositions = {}, {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
@@ -126,7 +127,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints, logging, rotationCurves
+    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -252,9 +253,10 @@ function Logger.new(deps, options)
         IsRunning={'RunService'}, IsRunMode={'RunService'}, IsResimulating={'RunService'}, GetTeams={'Teams'},
         GetCoreGuiEnabled={'StarterGui'}, SetCoreGuiEnabled={'StarterGui'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
-        Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
+        Play={'TweenBase', 'Sound'}, Pause={'TweenBase', 'Sound'}, Cancel={'TweenBase'},
+        Stop={'Sound'}, Resume={'Sound'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
-        TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'},
+        TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
         GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'},
         GetPlayingAnimationTracks={'Humanoid', 'Animator'}, GetGuiInset={'GuiService'},
@@ -266,12 +268,14 @@ function Logger.new(deps, options)
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
         GetKeyAtIndex={'RotationCurve'}, GetKeyIndicesAtTime={'RotationCurve'}, GetKeys={'RotationCurve'},
         GetValueAtTime={'RotationCurve'}, InsertKey={'RotationCurve'}, RemoveKeyAtIndex={'RotationCurve'}, SetKeys={'RotationCurve'},
+        CreatePath={'PathfindingService'}, GetWaypoints={'Path'}, ComputeAsync={'Path'},
         GetLogHistory={'LogService'}, ClearOutput={'LogService'}, Log={'LogService'},
         Output={'LogService'}, Info={'LogService'}, Warn={'LogService'}, Error={'LogService'},
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
         RemovePersistentPlayer={'Model'}, GetPersistentPlayers={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
-        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'}, AddItem={'Debris'},
+        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'},
+        GenerateGUID={'HttpService'}, AddItem={'Debris'},
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'}, GetConstraints={'Attachment'},
         RegisterCollisionGroup={'PhysicsService'}, UnregisterCollisionGroup={'PhysicsService'},
         RenameCollisionGroup={'PhysicsService'}, IsCollisionGroupRegistered={'PhysicsService'},
@@ -292,7 +296,8 @@ function Logger.new(deps, options)
         InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
         OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
         Focused={'TextBox'}, FocusLost={'TextBox'}, MessageOut={'LogService'},
-        CoreGuiChangedSignal={'StarterGui'},
+        CoreGuiChangedSignal={'StarterGui'}, MoveToFinished={'Humanoid'}, Blocked={'Path'}, Unblocked={'Path'}, Played={'Sound'}, Paused={'Sound'},
+        Resumed={'Sound'}, Stopped={'Sound'}, Ended={'Sound'}, Loaded={'Sound'},
     }
     local attachment = deps.roblox.CFrame and deps.roblox.Vector3 and Attachment.new(deps.roblox, {
         properties=properties, parents=parents, objects=objects,
@@ -316,7 +321,7 @@ function Logger.new(deps, options)
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
         UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true, Teams=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -359,6 +364,8 @@ function Logger.new(deps, options)
                 if deps.roblox.Vector3 then
                     if prop.Size == nil then prop.Size = deps.roblox.Vector3.new(4, 1, 2) end
                     if prop.Position == nil then prop.Position = deps.roblox.Vector3.new(0, 0, 0) end
+                    if prop.AssemblyLinearVelocity == nil then prop.AssemblyLinearVelocity = deps.roblox.Vector3.new(0, 0, 0) end
+                    prop.Velocity = prop.AssemblyLinearVelocity
                 end
                 if deps.roblox.CFrame then
                     if prop.CFrame == nil then prop.CFrame = deps.roblox.CFrame.new(0, 0, 0) end
@@ -375,6 +382,13 @@ function Logger.new(deps, options)
             elseif class == 'Vector3Value' and deps.roblox.Vector3 then prop.Value = deps.roblox.Vector3.new(0, 0, 0)
             elseif class == 'CFrameValue' and deps.roblox.CFrame then prop.Value = deps.roblox.CFrame.new()
             elseif class == 'Color3Value' and deps.roblox.Color3 then prop.Value = deps.roblox.Color3.new(0, 0, 0) end
+        end
+        if class == 'Path' and deps.roblox.Enum then prop.Status = deps.roblox.Enum.PathStatus.NoPath end
+        if class == 'Sound' then
+            if prop.Playing == nil then prop.Playing = false end
+            if prop.TimePosition == nil then prop.TimePosition = 0 end
+            prop.TimeLength, prop.IsLoaded = 0, false
+            soundStartPositions[obj] = prop.TimePosition
         end
         if class == 'GuiService' then
             if prop.TouchControlsEnabled == nil then prop.TouchControlsEnabled = true end
@@ -434,6 +448,8 @@ function Logger.new(deps, options)
             __metatable = 'locked',
             __tostring = function() return properties[obj].Name end,
             __index = function(_, key)
+                -- Sound.IsLoaded is a property; DataModel:IsLoaded is a method.
+                if objects[obj] == 'Sound' and key == 'IsLoaded' then return properties[obj].IsLoaded end
                 local method = methods[key]
                 if method then
                     local allowed = restrictedMethods[key]
@@ -482,6 +498,10 @@ function Logger.new(deps, options)
                             parentSize.Y * position.Y.Scale + position.Y.Offset)
                             - Vector2.new(absoluteSize.X * anchor.X, absoluteSize.Y * anchor.Y)
                     end
+                end
+                if objects[obj] == 'Sound' and (key == 'IsPlaying' or key == 'IsPaused') then
+                    if key == 'IsPlaying' then return properties[obj].Playing end
+                    return not properties[obj].Playing
                 end
                 if attachment and attachment.keys[key] and objects[obj] == 'Attachment' then
                     return attachment.get(obj, key)
@@ -562,7 +582,9 @@ function Logger.new(deps, options)
                         if methods.IsA(obj, class) then error(key .. ' is read only', 2) end
                     end
                 end
-                if (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
+                if (objects[obj] == 'Path' and key == 'Status')
+                    or (objects[obj] == 'Sound' and (key == 'TimeLength' or key == 'IsLoaded' or key == 'IsPlaying' or key == 'IsPaused'))
+                    or (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
                     or (objects[obj] == 'Workspace' and key == 'Terrain')
                     or (methods.IsA(obj, 'TweenBase') and (key == 'PlaybackState' or key == 'TweenInfo' or key == 'Instance'))
                     or (methods.IsA(obj, 'GuiObject') and (key == 'AbsoluteSize' or key == 'AbsolutePosition')) then
@@ -656,6 +678,10 @@ function Logger.new(deps, options)
                         error(key .. ' must be a BasePart or nil', 2)
                     end
                     if key == 'CollisionGroup' and methods.IsA(obj, 'BasePart') then groups.requireGroup(value) end
+                    if objects[obj] == 'Humanoid' and key == 'WalkToPart' and value ~= nil
+                        and (not objects[value] or not methods.IsA(value, 'BasePart')) then
+                        error('WalkToPart must be a BasePart or nil', 2)
+                    end
                     if objects[obj] == 'ObjectValue' and key == 'Value' and value ~= nil and not objects[value] then
                         error('Value must be an Instance or nil', 2)
                     end
@@ -684,6 +710,11 @@ function Logger.new(deps, options)
                         end
                     end
                     local requestedValue = value
+                    if objects[obj] == 'Sound' and key == 'TimePosition' then
+                        assert(type(value) == 'number' and value == value and value >= 0 and value < math.huge,
+                            'TimePosition must be a nonnegative finite number')
+                        soundStartPositions[obj] = value
+                    end
                     if (key == 'Transparency' and (methods.IsA(obj, 'BasePart') or methods.IsA(obj, 'Decal')))
                         or (methods.IsA(obj, 'GuiObject') and (key == 'BackgroundTransparency' or
                             ((objects[obj] == 'ImageLabel' or objects[obj] == 'ImageButton') and key == 'ImageTransparency') or
@@ -710,6 +741,10 @@ function Logger.new(deps, options)
                         value = math.clamp(value, 0, math.max(0, prop.MaxHealth))
                     end
                     if current == value then return end
+                    if objects[obj] == 'Humanoid' and (key == 'WalkToPoint' or key == 'WalkToPart') and humanoidWalks[obj] then
+                        scheduler.task.cancel(humanoidWalks[obj])
+                        humanoidWalks[obj] = nil
+                    end
                     properties[obj][key] = value
                     if objects[obj] == 'Camera' and key == 'CameraType' and deps.roblox.Enum
                         and current == deps.roblox.Enum.CameraType.Scriptable and value ~= current then
@@ -725,6 +760,12 @@ function Logger.new(deps, options)
                             local position = value.Position
                             coupledKey, coupledChanged = 'Position', position ~= prop.Position
                             prop.Position = position
+                        elseif key == 'AssemblyLinearVelocity' then
+                            coupledKey, coupledChanged = 'Velocity', value ~= prop.Velocity
+                            prop.Velocity = value
+                        elseif key == 'Velocity' then
+                            coupledKey, coupledChanged = 'AssemblyLinearVelocity', value ~= prop.AssemblyLinearVelocity
+                            prop.AssemblyLinearVelocity = value
                         end
                     end
                     emit(id .. '[' .. quote(key) .. '] = ' .. quote(requestedValue))
@@ -927,6 +968,10 @@ function Logger.new(deps, options)
     local function destroyRecursive(obj)
         if destroyed[obj] then return end
         destroyed[obj] = true
+        if humanoidWalks[obj] then
+            scheduler.task.cancel(humanoidWalks[obj])
+            humanoidWalks[obj] = nil
+        end
         if focusedTextBox == obj then
             focusedTextBox = nil
             if connections[obj].FocusLost then fireSignal(connections[obj].FocusLost, false) end
@@ -982,6 +1027,7 @@ function Logger.new(deps, options)
             modelPivots[copy] = modelPivots[original]
             modelScales[copy] = modelScales[original]
             cameraRolls[copy] = cameraRolls[original]
+            soundStartPositions[copy] = soundStartPositions[original]
             if rotationCurves and objects[original] == 'RotationCurve' then rotationCurves.copy(original, copy) end
             attributes[copy] = table.clone(attributes[original])
             tags[copy] = table.clone(tags[original])
@@ -1061,14 +1107,42 @@ function Logger.new(deps, options)
         return tween.smoothDamp(current, target, velocity, smoothTime, maxSpeed, dt)
     end
     function methods:Play()
-        assert(methods.IsA(self, 'TweenBase') and tween, 'Play is unavailable')
+        assert(objects[self] == 'Sound' or (methods.IsA(self, 'TweenBase') and tween), 'Play is unavailable')
         emit(names[self] .. ':Play()')
+        if objects[self] == 'Sound' then
+            -- Logical transport only: assets are never loaded or rendered.
+            self.TimePosition = soundStartPositions[self] or 0
+            self.Playing = true
+            if connections[self].Played then fireSignal(connections[self].Played) end
+            return
+        end
+        assert(methods.IsA(self, 'TweenBase') and tween, 'Play is unavailable')
         tween.play(self)
     end
     function methods:Pause()
-        assert(methods.IsA(self, 'TweenBase') and tween, 'Pause is unavailable')
+        assert(objects[self] == 'Sound' or (methods.IsA(self, 'TweenBase') and tween), 'Pause is unavailable')
         emit(names[self] .. ':Pause()')
+        if objects[self] == 'Sound' then
+            if not self.Playing then return end
+            self.Playing = false
+            if connections[self].Paused then fireSignal(connections[self].Paused) end
+            return
+        end
+        assert(methods.IsA(self, 'TweenBase') and tween, 'Pause is unavailable')
         tween.pause(self)
+    end
+    function methods:Stop()
+        assert(objects[self] == 'Sound', 'Stop is only available on Sound')
+        emit(names[self] .. ':Stop()')
+        self.Playing = false
+        self.TimePosition = 0
+        if connections[self].Stopped then fireSignal(connections[self].Stopped) end
+    end
+    function methods:Resume()
+        assert(objects[self] == 'Sound', 'Resume is only available on Sound')
+        emit(names[self] .. ':Resume()')
+        self.Playing = true
+        if connections[self].Resumed then fireSignal(connections[self].Resumed) end
     end
     function methods:Cancel()
         assert(methods.IsA(self, 'TweenBase') and tween, 'Cancel is unavailable')
@@ -1552,6 +1626,22 @@ function Logger.new(deps, options)
     local function validateLogService(self)
         assert(objects[self] == 'LogService' and logging, 'LogService is unavailable')
     end
+    function methods:CreatePath(parameters)
+        assert(objects[self] == 'PathfindingService', 'CreatePath requires PathfindingService')
+        assert(parameters == nil or type(parameters) == 'table', 'agent parameters must be a table')
+        local path = make('Path')
+        emit('local ' .. names[path] .. ' = ' .. names[self] .. ':CreatePath(' .. args(parameters) .. ')')
+        return path
+    end
+    function methods:GetWaypoints()
+        assert(objects[self] == 'Path', 'GetWaypoints requires Path')
+        emit(names[self] .. ':GetWaypoints()')
+        return {}
+    end
+    function methods:ComputeAsync(start, finish)
+        assert(objects[self] == 'Path' and environment.typeof(start) == 'Vector3' and environment.typeof(finish) == 'Vector3', 'ComputeAsync requires two Vector3 positions')
+        error('Path:ComputeAsync is unsupported: navigation mesh generation is not implemented', 2)
+    end
     function methods:GetLogHistory()
         validateLogService(self)
         return logging.snapshot()
@@ -1578,6 +1668,28 @@ function Logger.new(deps, options)
         assert(type(message) == 'string' and (context == nil or type(context) == 'table'), 'invalid log arguments')
         emit(names[self] .. ':Log(' .. args(kind, message, context) .. ')')
         logging.structured(kind, message, context)
+    end
+    function methods:GenerateGUID(wrapped)
+        assert(objects[self] == 'HttpService', 'GenerateGUID is only available on HttpService')
+        if wrapped == nil then wrapped = true end
+        assert(type(wrapped) == 'boolean', 'wrapInCurlyBraces must be boolean')
+        assert(deps.roblox.UniqueId and deps.roblox.UniqueId.new, 'UUID entropy source is unavailable')
+        -- UniqueId's random field is a nonnegative i64, so its leading bit is
+        -- always zero. Discard its first nibble, timestamp and counter; three
+        -- independent IDs supply 128 unbiased random bits before UUID masking.
+        local first = tostring(deps.roblox.UniqueId.new())
+        local second = tostring(deps.roblox.UniqueId.new())
+        local third = tostring(deps.roblox.UniqueId.new())
+        for _, text in ipairs({first, second, third}) do
+            assert(#text == 32 and string.match(text, '^%x+$'), 'invalid UUID entropy source')
+        end
+        local hex = string.lower(string.sub(first, 2, 16) .. string.sub(second, 2, 16) .. string.sub(third, 2, 3))
+        local variant = tonumber(string.sub(hex, 17, 17), 16)
+        hex = string.sub(hex, 1, 12) .. '4' .. string.sub(hex, 14, 16)
+            .. string.format('%x', bit32.bor(bit32.band(variant, 3), 8)) .. string.sub(hex, 18)
+        local guid = string.sub(hex, 1, 8) .. '-' .. string.sub(hex, 9, 12) .. '-' .. string.sub(hex, 13, 16)
+            .. '-' .. string.sub(hex, 17, 20) .. '-' .. string.sub(hex, 21, 32)
+        return wrapped and ('{' .. guid .. '}') or guid
     end
     function methods:JSONEncode(value)
         assert(objects[self] == 'HttpService' and deps.jsonEncode, 'JSON encoding unavailable')
@@ -1720,6 +1832,27 @@ function Logger.new(deps, options)
         emit(names[self] .. ':ChangeState(' .. quote(state) .. ')')
         if connections[self].StateChanged then fireSignal(connections[self].StateChanged, old, state) end
     end
+    function methods:MoveTo(location, part)
+        assert(objects[self] == 'Humanoid' and environment.typeof(location) == 'Vector3', 'MoveTo expects a Vector3')
+        assert(part == nil or (objects[part] and methods.IsA(part, 'BasePart')), 'MoveTo part must be a BasePart or nil')
+        if humanoidWalks[self] then scheduler.task.cancel(humanoidWalks[self]); humanoidWalks[self] = nil end
+        emit(names[self] .. ':MoveTo(' .. args(location, part) .. ')')
+        self.WalkToPoint, self.WalkToPart = location, part
+        local offset = part and part.CFrame:PointToObjectSpace(location) or nil
+        local function reached()
+            local parent = parents[self]
+            local root = parent and methods.FindFirstChild(parent, 'HumanoidRootPart')
+            if not root or not methods.IsA(root, 'BasePart') then return false end
+            local target = part and part.CFrame:PointToWorldSpace(offset) or location
+            return (root.Position - target).Magnitude <= 1
+        end
+        -- No locomotion engine exists. Detect an already-reached goal, or
+        -- report a timeout instead of inventing motion or a successful path.
+        humanoidWalks[self] = scheduler.task.delay(reached() and 1/30 or 8, function()
+            humanoidWalks[self] = nil
+            if not destroyed[self] and connections[self].MoveToFinished then fireSignal(connections[self].MoveToFinished, reached()) end
+        end)
+    end
     function methods:TakeDamage(amount)
         assert(objects[self] == 'Humanoid', 'TakeDamage is only available on Humanoid')
         assert(type(amount) == 'number', 'damage must be a number')
@@ -1829,6 +1962,9 @@ function Logger.new(deps, options)
     scheduler = Scheduler.new({
         maxSteps = options.maxSchedulerSteps,
         onWait = function(duration) recordCall('task.wait', duration) end,
+        onAdvance = function(delta)
+            if ballistics and services.Workspace then ballistics.advance(services.Workspace, delta) end
+        end,
     })
     logging = LogService.new({enum=deps.roblox.Enum, clock=scheduler.clock,
         onMessage=function(message, kind)
@@ -1873,6 +2009,10 @@ function Logger.new(deps, options)
     end
     joints = Joints.new({objects=objects, properties=properties, parents=parents,
         isA=methods.IsA, getDescendants=methods.GetDescendants})
+    if deps.roblox.Vector3 and deps.roblox.CFrame then
+        ballistics = Ballistics.new(deps, {properties=properties, parents=parents,
+            isA=methods.IsA, getDescendants=methods.GetDescendants})
+    end
     if deps.roblox.Enum and deps.roblox.CFrame then
         rotationCurves = RotationCurve.new(deps, {mockTypes=mockTypes})
         environment.RotationCurveKey = rotationCurves.Key

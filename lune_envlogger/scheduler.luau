@@ -120,7 +120,10 @@ function Scheduler.new(config)
             local done = coroutine.status(root) == 'dead'
             local job = popNext(done and now or nil)
             if not job then break end
-            now = math.max(now, job.due)
+            local target = math.max(now, job.due)
+            local delta = target - now
+            now = target
+            if delta > 0 and config.onAdvance then config.onAdvance(delta) end
             resumeThread(job.thread, job.arguments)
         end
         local state = limitReached and 'scheduler_limit' or

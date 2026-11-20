@@ -271,6 +271,37 @@ assert(camera.FieldOfView == 120)
 camera.FieldOfView = -10
 assert(camera.FieldOfView == 1)
 assert(not pcall(function() workspace.CurrentCamera = part end))
+local oldGravity = workspace.Gravity
+workspace.Gravity = 10
+local fall = Instance.new('Part', workspace)
+fall.CanCollide = false
+fall.Position = Vector3.new(1000, 100, 0)
+fall.AssemblyLinearVelocity = Vector3.new(2, 0, 0)
+assert(fall.Velocity == fall.AssemblyLinearVelocity)
+local positionChanges = 0
+fall:GetPropertyChangedSignal('Position'):Connect(function() positionChanges += 1 end)
+local fixed = Instance.new('Part', workspace)
+fixed.Anchored = true
+fixed.CanCollide = false
+fixed.Position = Vector3.new(1010, 100, 0)
+local collide = Instance.new('Part', workspace)
+collide.CanCollide = true
+collide.Position = Vector3.new(1020, 100, 0)
+local joined = Instance.new('Part', workspace)
+joined.CanCollide = false
+joined.Position = Vector3.new(1030, 100, 0)
+local connection = Instance.new('WeldConstraint', joined)
+connection.Part0, connection.Part1 = joined, fixed
+task.wait(0.2)
+assert((fall.Position - Vector3.new(1000.4, 99.8, 0)).Magnitude < 0.001)
+assert((fall.AssemblyLinearVelocity - Vector3.new(2, -2, 0)).Magnitude < 0.001)
+assert(fall.Velocity == fall.AssemblyLinearVelocity and positionChanges == 0)
+assert(fixed.Position.Y == 100 and collide.Position.Y == 100 and joined.Position.Y == 100)
+fall.Anchored = true
+task.wait(0.2)
+assert(math.abs(fall.Position.Y - 99.8) < 0.001)
+fall:Destroy(); fixed:Destroy(); collide:Destroy(); joined:Destroy()
+workspace.Gravity = oldGravity
 local spatialFolder = Instance.new('Folder', workspace)
 local spatialPart = Instance.new('Part', spatialFolder)
 spatialPart.Size = Vector3.new(4, 2, 6)
@@ -532,7 +563,37 @@ assert(log:GetLogHistory()[5].messageType == Enum.MessageType.MessageError)
 log:ClearOutput()
 assert(#log:GetLogHistory() == 0)
 assert(not pcall(function() log:Log(Enum.Material.Plastic, 'bad') end))
+local sound = Instance.new('Sound')
+assert(sound.TimeLength == 0 and sound.IsLoaded == false and sound.IsPaused and not sound.IsPlaying)
+assert(not pcall(function() sound.TimeLength = 10 end))
+local soundEvents = {}
+sound.Played:Connect(function() table.insert(soundEvents, 'played') end)
+sound.Paused:Connect(function() table.insert(soundEvents, 'paused') end)
+sound.Resumed:Connect(function() table.insert(soundEvents, 'resumed') end)
+sound.Stopped:Connect(function() table.insert(soundEvents, 'stopped') end)
+sound.TimePosition = 3
+sound:Play()
+assert(sound.Playing and sound.IsPlaying and not sound.IsPaused and sound.TimePosition == 3)
+task.wait(0.1)
+assert(sound.TimePosition == 3 and sound.TimeLength == 0 and not sound.IsLoaded)
+sound:Pause()
+assert(not sound.Playing and sound.IsPaused and sound.TimePosition == 3)
+sound:Resume()
+assert(sound.Playing and sound.TimePosition == 3)
+sound:Stop()
+assert(not sound.Playing and sound.TimePosition == 0)
+assert(table.concat(soundEvents, ',') == 'played,paused,resumed,stopped')
+assert(not pcall(function() sound.TimePosition = -1 end))
 local http = game:GetService('HttpService')
+local guids = {}
+for i = 1, 1000 do
+    local guid = http:GenerateGUID(false)
+    assert(#guid == 36 and string.match(guid, '^%x%x%x%x%x%x%x%x%-%x%x%x%x%-4%x%x%x%-[89ab]%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$'))
+    assert(not guids[guid]); guids[guid] = true
+end
+local wrappedGuid = http:GenerateGUID()
+assert(#wrappedGuid == 38 and string.sub(wrappedGuid, 1, 1) == '{' and string.sub(wrappedGuid, -1) == '}')
+assert(not pcall(function() http:GenerateGUID(1) end))
 local decoded = http:JSONDecode(http:JSONEncode({text='hello', value=17, flag=true}))
 assert(decoded.text == 'hello' and decoded.value == 17 and decoded.flag)
 assert(not pcall(function() http:JSONDecode('not json') end))
@@ -577,6 +638,35 @@ assert(humanoid.Sit == false and humanoid.Jump == false and humanoid.PlatformSta
 assert(humanoid.CameraOffset == Vector3.zero and humanoid.WalkToPoint == Vector3.zero and humanoid.TargetPoint == Vector3.zero)
 humanoid.Sit = true
 assert(humanoid.Sit == true)
+local path = game:GetService('PathfindingService'):CreatePath({AgentRadius = 2})
+assert(path:IsA('Path') and path.Status == Enum.PathStatus.NoPath and #path:GetWaypoints() == 0)
+assert(not pcall(function() path.Status = Enum.PathStatus.Success end))
+assert(not pcall(function() path:ComputeAsync(Vector3.zero, Vector3.new(10, 0, 0)) end))
+assert(#path:GetWaypoints() == 0)
+local walkerModel = Instance.new('Model', workspace)
+local root = Instance.new('Part', walkerModel)
+root.Name = 'HumanoidRootPart'
+root.Anchored = true
+root.Position = Vector3.new(3000, 20, 0)
+local walker = Instance.new('Humanoid', walkerModel)
+local reached = nil
+walker.MoveToFinished:Connect(function(success) reached = success end)
+walker:MoveTo(root.Position)
+assert(walker.WalkToPoint == root.Position)
+task.wait(0.05)
+assert(reached == true)
+reached = nil
+walker:MoveTo(Vector3.new(3100, 20, 0))
+task.wait(8.1)
+assert(reached == false and root.Position == Vector3.new(3000, 20, 0))
+reached = nil
+walker:MoveTo(root.Position)
+walker.WalkToPoint = Vector3.new(3200, 20, 0)
+task.wait(0.05)
+assert(reached == nil)
+walker:MoveTo(Vector3.new(3100, 20, 0))
+walkerModel:Destroy()
+assert(not pcall(function() humanoid:MoveTo('bad') end))
 local animator = Instance.new('Animator', humanoid)
 assert(#humanoid:GetPlayingAnimationTracks() == 0 and #animator:GetPlayingAnimationTracks() == 0)
 local accessory1, accessory2 = Instance.new('Accessory', model), Instance.new('Accessory', model)
