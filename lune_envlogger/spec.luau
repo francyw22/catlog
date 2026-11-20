@@ -357,6 +357,20 @@ assert(not new().run([[game:GetService('HttpService'):GenerateGUID()]]).status:m
 local r2 = new().run([[local f = assert(loadstring("print('inside')")); f()]])
 assert(r2.status == 'finished' and #r2.chunks == 1)
 assert(table.find(r2.events, 'print("inside")'))
+do
+    local guarded = Logger.new({roblox={}, typeof=typeof, load=function(source, env)
+        if source == 'limit-fixture' then error('/private/host: exceeded limit 200') end
+        if source == 'other-fixture' then error('/private/host: unknown error') end
+        return loader(source, env)
+    end}).run([[
+        local f, err = loadstring('limit-fixture')
+        assert(f == nil and err:find('200') and not err:find('private'))
+        local g, other = loadstring('other-fixture')
+        assert(g == nil and other == 'invalid source')
+        assert(loadstring('return 42')() == 42)
+    ]])
+    assert(guarded.status == 'finished', guarded.error)
+end
 local r3 = new({maxEvents=2}).run([[print(1); print(2); print(3)]])
 assert(r3.status == 'event_limit')
 local caughtLimit = new({maxEvents=1}).run([[pcall(function() print(1); print(2) end)]])

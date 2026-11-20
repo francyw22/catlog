@@ -24,7 +24,11 @@ trap 'rmdir "$root" 2>/dev/null || true' EXIT
 # Require actual new namespaces: some user-space environments emulate unshare
 # without creating kernel isolation. A successful exit status alone is not enough.
 for ns in user mnt net pid; do
-    printf -v "parent_$ns" '%s' "$(stat -Lc '%d:%i' "/proc/self/ns/$ns")"
+    if ! identity=$(stat -Lc '%d:%i' "/proc/self/ns/$ns" 2>/dev/null); then
+        echo "CATLOG_ISOLATION_SETUP_FAILED: cannot inspect $ns namespace; execution refused" >&2
+        exit 1
+    fi
+    printf -v "parent_$ns" '%s' "$identity"
 done
 # The filesystem mounts vanish with the private mount namespace. Environment
 # variables, the original cwd and user home are not carried into the chroot.

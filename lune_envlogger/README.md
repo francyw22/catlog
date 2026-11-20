@@ -16,7 +16,7 @@ graph, mass for selected primitive shapes, oriented-box raycasts and overlap
 queries with collision-group filtering, camera projection with a configurable
 simulated viewport, simplified GUI layout and focus, headless input and action
 registry, a bounded LogService history, lighting clock, JSON, delayed debris,
-virtual-time property tweens, limited free-flight ballistics, logical sound transport,
+virtual-time property tweens, limited free-flight ballistics with approximate constant angular velocity, logical sound transport,
 UUID v4 generation, material override and variant lookup, sound listener state,
 player tool parenting, accessory and rig attachment joints, Path2D cubic
 sampling, local chat callbacks, localization table storage and simple key
@@ -90,7 +90,7 @@ marked as unsupported; callbacks are approximated in separate coroutines and
 their definitions are not included in the trace. Scheduling, inheritance,
 errors, properties and many Roblox services remain incomplete. Spatial queries
 use oriented bounding boxes even for meshes, spheres and wedges; they do not
-model terrain or Roblox collision geometry. Free-flight physics excludes collisions,
+model terrain or Roblox collision geometry. Free-flight physics excludes collisions, torque and angular acceleration,
 constraints and rotational dynamics. Sounds are not loaded or rendered. Humanoid
 Move and MoveTo do not simulate locomotion; camera-relative Move and path
 computation explicitly error. No connected gamepads or scrolling inertia are
