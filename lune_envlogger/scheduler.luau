@@ -39,7 +39,7 @@ function Scheduler.new(config)
         return table.remove(queue, chosen)
     end
     resumeThread = function(thread, arguments)
-        if cancelled[thread] or coroutine.status(thread) ~= 'suspended' then return end
+        if limitReached or cancelled[thread] or coroutine.status(thread) ~= 'suspended' then return end
         steps += 1
         if steps > maxSteps then limitReached = true; return end
         local result = table.pack(coroutine.resume(thread, table.unpack(arguments, 1, arguments.n)))
@@ -92,6 +92,8 @@ function Scheduler.new(config)
     end
     local scheduler = {task=task}
     function scheduler.clock() return now end
+    function scheduler.exhaust() limitReached = true end
+    function scheduler.limited() return limitReached end
     function scheduler.waitSignal() return coroutine.yield(SIGNAL) end
     function scheduler.resumeWaiter(thread, ...) resumeThread(thread, table.pack(...)) end
     function scheduler.resumeManual(thread, ...)

@@ -50,7 +50,10 @@ opposite it. Chat and localization lack delivery, filtering and cloud data;
 player locale defaults to simulated en-us, not the real user account. A mock
 user ID and name can be configured by the host; absent configuration, the user
 ID is unknown. Explicit prediction On errors because rollback is unavailable. Render
-callbacks run once per virtual clock advance rather than once per actual frame. A collision-group registry filters
+callbacks run once per virtual clock advance rather than once per actual frame.
+Optional fixed-step callbacks run at simulated frequencies with a finite callback
+budget, but see the end of each clock advance as their time; physics, rollback
+and synchronized-property restrictions are not implemented. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
 rendered menus. Query calls and returned results are not currently reconstructed
@@ -65,6 +68,8 @@ lune run lune_envlogger/run.luau /path/to/input.lua
 python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/lune
 # Optional simulated identity (never inferred from an actual Roblox account):
 lune run lune_envlogger/run.luau /path/to/input.lua --player-user-id=12345 --player-name=Fixture --locale-id=es-es
+# Optional simulated fixed-step callbacks (off by default):
+lune run lune_envlogger/run.luau /path/to/input.lua --fixed-simulation=true
 # Linux only: adds namespaces, an isolated temporary root and resource limits.
 # This is defense in depth, not a security guarantee.
 tools/run_lune_isolated.sh /path/to/input.lua

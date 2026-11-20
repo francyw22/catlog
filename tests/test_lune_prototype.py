@@ -1116,6 +1116,36 @@ assert(players:GetPlayerByUserId(12345) == player and players:GetPlayerByUserId(
             bad = subprocess.run(command + ['--player-user-id=0'], cwd=ROOT, capture_output=True, timeout=20)
             self.assertNotEqual(bad.returncode, 0)
 
+    def test_fixed_simulation_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        source = '''local run = game:GetService('RunService')
+local calls = {}
+local slow = run:BindToSimulation(function(dt) table.insert(calls, {'slow', dt}) end, Enum.StepFrequency.Hz10, 10)
+local fast = run:BindToSimulation(function(dt) table.insert(calls, {'fast', dt}) end, Enum.StepFrequency.Hz30, 20)
+assert(typeof(slow) == 'RBXScriptConnection' and slow.Connected)
+task.wait(0.2)
+assert(#calls == 8)
+assert(calls[3][1] == 'slow' and calls[4][1] == 'fast')
+assert(math.abs(calls[3][2] - 0.1) < 1e-6)
+slow:Disconnect()
+fast:Disconnect()
+task.wait(0.1)
+assert(#calls == 8 and not slow.Connected)
+assert(not pcall(function() run:BindToSimulation(function() end, Enum.Material.Plastic) end))
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'fixed.luau'
+            path.write_text(source, encoding='utf-8')
+            command = [binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path)]
+            proc = subprocess.run(command + ['--fixed-simulation=true'], cwd=ROOT, capture_output=True, timeout=20)
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+            result = json.loads(proc.stdout)
+            self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
+            disabled = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=20)
+            self.assertEqual(json.loads(disabled.stdout)['status'], 'script_error')
+
     def test_real_lune_tweens_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
         if not binary:

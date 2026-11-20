@@ -14,6 +14,7 @@ local RotationCurve = require('./rotation_curve')
 local Ballistics = require('./ballistics')
 local Path2D = require('./path2d')
 local TextMeasure = require('./text_measure')
+local FixedSimulation = require('./fixed_simulation')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -29,6 +30,7 @@ function Logger.new(deps, options)
     if options.localeId ~= nil then
         assert(type(options.localeId) == 'string' and #options.localeId > 0, 'localeId must be a nonempty string')
     end
+    assert(options.fixedSimulation == nil or type(options.fixedSimulation) == 'boolean', 'fixedSimulation must be boolean')
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
@@ -150,7 +152,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d
+    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d, fixedSimulation
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -277,7 +279,7 @@ function Logger.new(deps, options)
         SetImage={'ContextActionService'}, SetPosition={'ContextActionService'}, GetButton={'ContextActionService'},
         IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         IsRunning={'RunService'}, IsRunMode={'RunService'}, IsResimulating={'RunService'}, GetTeams={'Teams'},
-        BindToRenderStep={'RunService'}, UnbindFromRenderStep={'RunService'},
+        BindToRenderStep={'RunService'}, UnbindFromRenderStep={'RunService'}, BindToSimulation={'RunService'},
         SetPredictionMode={'RunService'}, GetPredictionStatus={'RunService'},
         GetCoreGuiEnabled={'StarterGui'}, SetCoreGuiEnabled={'StarterGui'}, GetCore={'StarterGui'}, SetCore={'StarterGui'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
@@ -2602,6 +2604,14 @@ function Logger.new(deps, options)
         assert(self == game, 'IsLoaded is only available on DataModel')
         return true
     end
+    function methods:BindToSimulation(callback, frequency, priority)
+        assert(objects[self] == 'RunService' and fixedSimulation, 'fixed simulation is not enabled by the host')
+        frequency = frequency or deps.roblox.Enum.StepFrequency.Hz30
+        if priority == nil then priority = 2000 end
+        local connection = fixedSimulation.bind(callback, frequency, priority)
+        emit('local ' .. names[self] .. '_simulation = ' .. names[self] .. ':BindToSimulation(' .. args(callback, frequency, priority) .. ')')
+        return connection
+    end
     function methods:SetPredictionMode(context, mode)
         assert(objects[self] == 'RunService' and objects[context] and not destroyed[context], 'SetPredictionMode expects a live Instance')
         inputEnum(mode, deps.roblox.Enum.PredictionMode)
@@ -2713,6 +2723,7 @@ function Logger.new(deps, options)
         onWait = function(duration) recordCall('task.wait', duration) end,
         onAdvance = function(delta)
             if ballistics and services.Workspace then ballistics.advance(services.Workspace, delta) end
+            if fixedSimulation then fixedSimulation.advance() end
             -- One simulated render step per virtual-clock advance, not a frame loop.
             local snapshot = {}
             for name, binding in pairs(renderBindings) do table.insert(snapshot, {name=name, binding=binding}) end
@@ -2759,6 +2770,12 @@ function Logger.new(deps, options)
         local detected = deps.typeof(value)
         if detected == 'vector' then return 'Vector3' end
         return detected
+    end
+    if options.fixedSimulation == true and deps.roblox.Enum then
+        fixedSimulation = FixedSimulation.new({enum=deps.roblox.Enum, typeof=environment.typeof,
+            clock=scheduler.clock, invoke=scheduler.invoke, limited=scheduler.limited, exhaust=scheduler.exhaust,
+            maxSteps=options.maxSchedulerSteps or 20000,
+            connection=function(callback) return signal():Connect(callback) end})
     end
     for _, key in ipairs({'Vector3','Vector2','CFrame','Color3','UDim','UDim2','Enum','BrickColor',
         'NumberRange','NumberSequence','NumberSequenceKeypoint','ColorSequence','ColorSequenceKeypoint',

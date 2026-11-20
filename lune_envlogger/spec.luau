@@ -9,6 +9,22 @@ end
 local function new(opts)
     return Logger.new({load=loader, roblox={}, typeof=typeof}, opts)
 end
+-- Independently exercise the fixed-step dispatch budget on both runtimes.
+do
+    local Fixed = require('./fixed_simulation')
+    local family = {}
+    local frequency = {Name='Hz60', EnumType=family}
+    local now, count, exhausted = 0, 0, false
+    local fixed = Fixed.new({enum={StepFrequency=family}, typeof=function() return 'EnumItem' end,
+        clock=function() return now end, maxSteps=3,
+        connection=function() return {Connected=true} end,
+        invoke=function(fn, dt) fn(dt) end,
+        limited=function() return exhausted end, exhaust=function() exhausted = true end})
+    fixed.bind(function() count += 1 end, frequency, 1)
+    now = 10
+    fixed.advance()
+    assert(count == 3 and exhausted)
+end
 local r = new().run([[
 local folder = Instance.new('Folder')
 folder.Name = 'test'
