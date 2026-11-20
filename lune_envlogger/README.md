@@ -13,9 +13,10 @@ instances, parenting, cloning, child destruction, descendant signals, timed chil
 waits, attribute validation, partial reflection-backed property validation,
 DataModel-scoped collection tags, selected services, coupled part transforms,
 model bounding boxes, pivots and limited part-only scaling, a joint-reference
-graph, mass for selected primitive shapes, oriented-box raycasts and overlap queries, camera projection
-with a configurable simulated viewport, simplified nested GUI
-layout, lighting clock, JSON, delayed debris, virtual-time property tweens,
+graph, mass for selected primitive shapes, oriented-box raycasts and overlap
+queries with collision-group filtering, camera projection with a configurable
+simulated viewport, simplified GUI layout and focus, headless input and action
+registry, lighting clock, JSON, delayed debris, virtual-time property tweens,
 selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
@@ -31,9 +32,11 @@ marked as unsupported; callbacks are approximated in separate coroutines and
 their definitions are not included in the trace. Scheduling, inheritance,
 errors, properties and many Roblox services remain incomplete. Spatial queries
 use oriented bounding boxes even for meshes, spheres and wedges; they do not
-model terrain or Roblox collision geometry. Non-default collision groups fail
-explicitly rather than returning a misleading result. Query calls and returned
-results are not currently reconstructed in emitted traces. Captured chunks
+model terrain or Roblox collision geometry. A collision-group registry filters
+queries, but does not implement physical collision simulation. Input and GUI
+are headless: there are no connected devices, input dispatch, touch buttons or
+rendered menus. Query calls and returned results are not currently reconstructed
+in emitted traces. Captured chunks
 are data seen at runtime, not necessarily the original program. A logger
 instance is single-use. No obfuscator original-source recovery is claimed.
 

@@ -8,12 +8,17 @@ local Spatial = require('./spatial')
 local Tween = require('./tween')
 local Joints = require('./joints')
 local Attachment = require('./attachment')
+local CollisionGroups = require('./collision_groups')
 
 function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local humanoidStateEnabled = {}
+    local focusedTextBox
+    local boundActions, actionOrder = {}, 0
+    local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
+    local cameraRolls, navigationGamepads, persistentPlayers = {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
@@ -217,21 +222,46 @@ function Logger.new(deps, options)
     local restrictedMethods = {
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, GetPlayerByUserId={'Players'}, GetPlayerFromCharacter={'Players'},
+        GetLastInputType={'UserInputService'}, GetKeysPressed={'UserInputService'},
+        GetMouseButtonsPressed={'UserInputService'}, IsKeyDown={'UserInputService'},
+        IsMouseButtonPressed={'UserInputService'}, GetConnectedGamepads={'UserInputService'},
+        GetGamepadConnected={'UserInputService'}, GetGamepadState={'UserInputService'},
+        IsGamepadButtonDown={'UserInputService'}, GetNavigationGamepads={'UserInputService'},
+        SetNavigationGamepad={'UserInputService'}, IsNavigationGamepad={'UserInputService'}, GetMouseLocation={'UserInputService'},
+        GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'},
+        CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
+        BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'},
+        UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
+        GetBoundActionInfo={'ContextActionService'}, GetAllBoundActionInfo={'ContextActionService'},
+        SetDescription={'ContextActionService'}, SetTitle={'ContextActionService'},
+        SetImage={'ContextActionService'}, SetPosition={'ContextActionService'}, GetButton={'ContextActionService'},
         IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
         Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
+        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'},
+        GetPlayingAnimationTracks={'Humanoid', 'Animator'}, GetGuiInset={'GuiService'},
+        GetInspectMenuEnabled={'GuiService'}, SetInspectMenuEnabled={'GuiService'},
+        GetEmotesMenuOpen={'GuiService'}, SetEmotesMenuOpen={'GuiService'},
+        GetGameplayPausedNotificationEnabled={'GuiService'}, SetGameplayPausedNotificationEnabled={'GuiService'},
+        IsTenFootInterface={'GuiService'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
-        GetScale={'Model'}, ScaleTo={'Model'},
+        GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
+        RemovePersistentPlayer={'Model'}, GetPersistentPlayers={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
         JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'}, AddItem={'Debris'},
-        GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'},
+        GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'}, GetConstraints={'Attachment'},
+        RegisterCollisionGroup={'PhysicsService'}, UnregisterCollisionGroup={'PhysicsService'},
+        RenameCollisionGroup={'PhysicsService'}, IsCollisionGroupRegistered={'PhysicsService'},
+        GetRegisteredCollisionGroups={'PhysicsService'}, GetMaxCollisionGroups={'PhysicsService'},
+        CollisionGroupsAreCollidable={'PhysicsService'}, CollisionGroupSetCollidable={'PhysicsService'},
         Raycast={'WorldRoot'}, GetPartBoundsInBox={'WorldRoot'},
         GetPartBoundsInRadius={'WorldRoot'}, GetPartsInPart={'WorldRoot'},
         WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'}, GetRenderCFrame={'Camera'},
+        GetRoll={'Camera'}, SetRoll={'Camera'},
         ViewportPointToRay={'Camera'}, ScreenPointToRay={'Camera'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
         GetInstanceAddedSignal={'CollectionService'}, GetInstanceRemovedSignal={'CollectionService'},
@@ -242,18 +272,31 @@ function Logger.new(deps, options)
         MouseButton2Up={'GuiButton'}, MouseEnter={'GuiObject'}, MouseLeave={'GuiObject'},
         InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
         OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
+        Focused={'TextBox'}, FocusLost={'TextBox'},
     }
     local attachment = deps.roblox.CFrame and deps.roblox.Vector3 and Attachment.new(deps.roblox, {
         properties=properties, parents=parents, objects=objects,
         isA=function(obj, class) return methods.IsA(obj, class) end,
         typeof=function(value) return environment.typeof(value) end,
     }) or nil
+    local groups = CollisionGroups.new({objects=objects, properties=properties,
+        isA=function(obj, class) return methods.IsA(obj, class) end,
+        onRename=function(a, b) emit(names[services.PhysicsService] .. ':RenameCollisionGroup(' .. args(a, b) .. ')') end,
+        onUnregister=function(name) emit(names[services.PhysicsService] .. ':UnregisterCollisionGroup(' .. quote(name) .. ')') end})
+    local function cameraAxisRatio(obj, key)
+        local viewport = properties[obj].ViewportSize
+        local width, height = viewport.X, viewport.Y
+        assert(width > 0 and height > 0, 'camera viewport must be positive')
+        if key == 'DiagonalFieldOfView' then return math.sqrt(width * width + height * height) / height end
+        return math.max(width, height) / height
+    end
     local createService
     local serviceNames = {
         Workspace=true, Players=true, ReplicatedStorage=true, ReplicatedFirst=true,
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
-        UserInputService=true, HttpService=true, CollectionService=true, TeleportService=true, Debris=true,
+        UserInputService=true, GuiService=true, ContextActionService=true, HttpService=true, CollectionService=true,
+        TeleportService=true, Debris=true, PhysicsService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -290,6 +333,7 @@ function Logger.new(deps, options)
                 if prop.Anchored == nil then prop.Anchored = false end
                 if prop.CanCollide == nil then prop.CanCollide = true end
                 if prop.CanQuery == nil then prop.CanQuery = true end
+                if prop.CollisionGroup == nil then prop.CollisionGroup = 'Default' end
                 if prop.Transparency == nil then prop.Transparency = 0 end
                 if prop.Material == nil and deps.roblox.Enum then prop.Material = deps.roblox.Enum.Material.Plastic end
                 if deps.roblox.Vector3 then
@@ -312,6 +356,25 @@ function Logger.new(deps, options)
             elseif class == 'CFrameValue' and deps.roblox.CFrame then prop.Value = deps.roblox.CFrame.new()
             elseif class == 'Color3Value' and deps.roblox.Color3 then prop.Value = deps.roblox.Color3.new(0, 0, 0) end
         end
+        if class == 'GuiService' then
+            if prop.TouchControlsEnabled == nil then prop.TouchControlsEnabled = true end
+            if prop.GuiNavigationEnabled == nil then prop.GuiNavigationEnabled = true end
+            if prop.AutoSelectGuiEnabled == nil then prop.AutoSelectGuiEnabled = true end
+        end
+        if class == 'UserInputService' then
+            if prop.MouseDeltaSensitivity == nil then prop.MouseDeltaSensitivity = 1 end
+            if prop.MouseIconEnabled == nil then prop.MouseIconEnabled = true end
+            if prop.MouseBehavior == nil and deps.roblox.Enum then prop.MouseBehavior = deps.roblox.Enum.MouseBehavior.Default end
+        end
+        if class == 'ScreenGui' and prop.IgnoreGuiInset == nil then prop.IgnoreGuiInset = false end
+        if class == 'BillboardGui' and prop.DistanceStep == nil then prop.DistanceStep = 0 end
+        if class == 'TextBox' then
+            if prop.CursorPosition == nil then prop.CursorPosition = -1 end
+            if prop.SelectionStart == nil then prop.SelectionStart = -1 end
+        end
+        if class == 'UICorner' and prop.CornerRadius == nil and deps.roblox.UDim then
+            prop.CornerRadius = deps.roblox.UDim.new(0, 8)
+        end
         if class == 'Workspace' and prop.Gravity == nil then prop.Gravity = 196.2 end
         if class == 'Lighting' and prop.ClockTime == nil then prop.ClockTime = 14 end
         if class == 'Camera' then
@@ -326,6 +389,15 @@ function Logger.new(deps, options)
             prop.NearPlaneZ = -0.5
         end
         if class == 'Humanoid' then
+            if prop.Sit == nil then prop.Sit = false end
+            if prop.Jump == nil then prop.Jump = false end
+            if prop.PlatformStand == nil then prop.PlatformStand = false end
+            if deps.roblox.Vector3 then
+                local zero = deps.roblox.Vector3.new(0, 0, 0)
+                if prop.CameraOffset == nil then prop.CameraOffset = zero end
+                if prop.WalkToPoint == nil then prop.WalkToPoint = zero end
+                if prop.TargetPoint == nil then prop.TargetPoint = zero end
+            end
             if deps.roblox.Enum then humanoidStates[obj] = deps.roblox.Enum.HumanoidStateType.Running end
             if prop.MaxHealth == nil then prop.MaxHealth = 100 end
             if prop.Health == nil then prop.Health = prop.MaxHealth end
@@ -394,6 +466,10 @@ function Logger.new(deps, options)
                 if attachment and attachment.keys[key] and objects[obj] == 'Attachment' then
                     return attachment.get(obj, key)
                 end
+                if objects[obj] == 'Camera' and (key == 'DiagonalFieldOfView' or key == 'MaxAxisFieldOfView') then
+                    local tangent = math.tan(math.rad(properties[obj].FieldOfView) / 2) * cameraAxisRatio(obj, key)
+                    return math.deg(2 * math.atan(tangent))
+                end
                 local value = properties[obj][key]
                 if value ~= nil then return value end
                 if objects[obj] == 'DataModel' and serviceNames[key] then
@@ -433,6 +509,22 @@ function Logger.new(deps, options)
             end,
             __newindex = function(_, key, value)
                 if key == 'ClassName' then error('ClassName is read only', 2) end
+                if objects[obj] == 'Camera' and (key == 'DiagonalFieldOfView' or key == 'MaxAxisFieldOfView') then
+                    assert(type(value) == 'number' and value == value and math.abs(value) < math.huge, 'field of view must be finite')
+                    local previous = prop.FieldOfView
+                    local tangent = math.tan(math.rad(math.clamp(value, 1, 120)) / 2) / cameraAxisRatio(obj, key)
+                    local vertical = math.clamp(math.deg(2 * math.atan(tangent)), 1, 120)
+                    if previous == vertical then return end
+                    prop.FieldOfView = vertical
+                    emit(id .. '[' .. quote(key) .. '] = ' .. quote(value))
+                    if connections[obj].Changed then fireSignal(connections[obj].Changed, key) end
+                    local changed = connections[obj]['property:' .. key]
+                    if changed then fireSignal(changed) end
+                    if connections[obj].Changed then fireSignal(connections[obj].Changed, 'FieldOfView') end
+                    changed = connections[obj]['property:FieldOfView']
+                    if changed then fireSignal(changed) end
+                    return
+                end
                 if attachment and attachment.keys[key] and objects[obj] == 'Attachment' then
                     local old = attachment.get(obj, key)
                     attachment.set(obj, key, value)
@@ -534,11 +626,16 @@ function Logger.new(deps, options)
                         and value ~= nil and type(value) ~= 'function' then
                         error('OnInvoke must be a function or nil', 2)
                     end
+                    if (key == 'Attachment0' or key == 'Attachment1') and methods.IsA(obj, 'Constraint')
+                        and value ~= nil and (not objects[value] or not methods.IsA(value, 'Attachment')) then
+                        error(key .. ' must be an Attachment or nil', 2)
+                    end
                     if (key == 'Part0' or key == 'Part1') and (methods.IsA(obj, 'JointInstance')
                         or methods.IsA(obj, 'WeldConstraint')) and value ~= nil
                         and (not objects[value] or not methods.IsA(value, 'BasePart')) then
                         error(key .. ' must be a BasePart or nil', 2)
                     end
+                    if key == 'CollisionGroup' and methods.IsA(obj, 'BasePart') then groups.requireGroup(value) end
                     if objects[obj] == 'ObjectValue' and key == 'Value' and value ~= nil and not objects[value] then
                         error('Value must be an Instance or nil', 2)
                     end
@@ -594,6 +691,10 @@ function Logger.new(deps, options)
                     end
                     if current == value then return end
                     properties[obj][key] = value
+                    if objects[obj] == 'Camera' and key == 'CameraType' and deps.roblox.Enum
+                        and current == deps.roblox.Enum.CameraType.Scriptable and value ~= current then
+                        cameraRolls[obj] = nil
+                    end
                     local coupledKey, coupledChanged
                     if deps.roblox.CFrame and methods.IsA(obj, 'BasePart') then
                         if key == 'Position' and prop.CFrame then
@@ -806,6 +907,10 @@ function Logger.new(deps, options)
     local function destroyRecursive(obj)
         if destroyed[obj] then return end
         destroyed[obj] = true
+        if focusedTextBox == obj then
+            focusedTextBox = nil
+            if connections[obj].FocusLost then fireSignal(connections[obj].FocusLost, false) end
+        end
         if tween then tween.onDestroy(obj) end
         if connections[obj].Destroying then fireSignal(connections[obj].Destroying) end
         for _, child in ipairs(table.clone(children[obj])) do destroyRecursive(child) end
@@ -856,6 +961,7 @@ function Logger.new(deps, options)
             end
             modelPivots[copy] = modelPivots[original]
             modelScales[copy] = modelScales[original]
+            cameraRolls[copy] = cameraRolls[original]
             attributes[copy] = table.clone(attributes[original])
             tags[copy] = table.clone(tags[original])
             local index = 0
@@ -1040,6 +1146,24 @@ function Logger.new(deps, options)
         assert(methods.IsA(self, 'Model') and environment.typeof(offset) == 'Vector3', 'TranslateBy expects a Vector3')
         methods.PivotTo(self, methods.GetPivot(self) + offset)
     end
+    function methods:AddPersistentPlayer(player)
+        assert(methods.IsA(self, 'Model') and objects[player] == 'Player' and not destroyed[player], 'expected a Player')
+        if not persistentPlayers[self] then persistentPlayers[self] = {} end
+        persistentPlayers[self][player] = true
+        emit(names[self] .. ':AddPersistentPlayer(' .. quote(player) .. ')')
+    end
+    function methods:RemovePersistentPlayer(player)
+        assert(methods.IsA(self, 'Model') and objects[player] == 'Player', 'expected a Player')
+        if persistentPlayers[self] then persistentPlayers[self][player] = nil end
+        emit(names[self] .. ':RemovePersistentPlayer(' .. quote(player) .. ')')
+    end
+    function methods:GetPersistentPlayers()
+        assert(methods.IsA(self, 'Model'), 'GetPersistentPlayers is only available on Model')
+        -- This mock has client semantics: only the local player is observable.
+        local player = services.Players and properties[services.Players].LocalPlayer
+        if player and not destroyed[player] and persistentPlayers[self] and persistentPlayers[self][player] then return {player} end
+        return {}
+    end
     function methods:GetScale()
         assert(methods.IsA(self, 'Model'), 'GetScale is only available on Model')
         return modelScales[self] or 1
@@ -1099,10 +1223,22 @@ function Logger.new(deps, options)
         local visible = depth > 0 and x >= 0 and x <= viewport.X and y >= 0 and y <= viewport.Y
         return deps.roblox.Vector3.new(x, y, depth), visible
     end
+    function methods:GetRoll()
+        assert(objects[self] == 'Camera', 'GetRoll is only available on Camera')
+        return cameraRolls[self] or 0
+    end
+    function methods:SetRoll(value)
+        assert(objects[self] == 'Camera' and type(value) == 'number' and value == value and math.abs(value) < math.huge,
+            'SetRoll expects a finite number')
+        assert(deps.roblox.Enum and self.CameraType == deps.roblox.Enum.CameraType.Scriptable,
+            'SetRoll is only simulated for Scriptable cameras')
+        cameraRolls[self] = value
+        emit(names[self] .. ':SetRoll(' .. quote(value) .. ')')
+    end
     function methods:GetRenderCFrame()
         assert(objects[self] == 'Camera', 'GetRenderCFrame is only available on Camera')
-        -- No VR head transform is simulated in this environment.
-        return self.CFrame
+        -- The explicitly simulated roll is applied after CFrame; VR is absent.
+        return self.CFrame * deps.roblox.CFrame.Angles(0, 0, cameraRolls[self] or 0)
     end
     function methods:WorldToScreenPoint(point)
         -- The mock has no GUI inset configured, so screen and viewport match.
@@ -1128,6 +1264,212 @@ function Logger.new(deps, options)
             'lifetime must be finite')
         emit(names[self] .. ':AddItem(' .. args(item, lifetime) .. ')')
         scheduler.task.delay(math.max(0, lifetime), function() item:Destroy() end)
+    end
+    function methods:GetConstraints()
+        assert(methods.IsA(self, 'Attachment'), 'GetConstraints is only available on Attachment')
+        local result = {}
+        for obj in pairs(objects) do
+            local prop = properties[obj]
+            if not destroyed[obj] and methods.IsA(obj, 'Constraint') and (prop.Attachment0 == self or prop.Attachment1 == self) then
+                table.insert(result, obj)
+            end
+        end
+        return result
+    end
+    function methods:GetAccessories()
+        assert(objects[self] == 'Humanoid', 'GetAccessories is only available on Humanoid')
+        local result, parent = {}, parents[self]
+        if parent then
+            for _, child in ipairs(children[parent]) do
+                if methods.IsA(child, 'Accessory') then table.insert(result, child) end
+            end
+        end
+        return result
+    end
+    function methods:RemoveAccessories()
+        assert(objects[self] == 'Humanoid', 'RemoveAccessories is only available on Humanoid')
+        emit(names[self] .. ':RemoveAccessories()')
+        for _, accessory in ipairs(methods.GetAccessories(self)) do destroyRecursive(accessory) end
+    end
+    function methods:GetPlayingAnimationTracks()
+        assert(objects[self] == 'Humanoid' or objects[self] == 'Animator', 'expected a Humanoid or Animator')
+        -- Animation loading and playback are not implemented: this mock cannot
+        -- create a playing track. The returned list is a fresh snapshot.
+        return {}
+    end
+    function methods:GetGuiInset()
+        assert(objects[self] == 'GuiService' and deps.roblox.Vector2, 'GuiService is unavailable')
+        -- The headless viewport has no system bars or configured inset.
+        return deps.roblox.Vector2.new(0, 0), deps.roblox.Vector2.new(0, 0)
+    end
+    local function guiService(self)
+        assert(objects[self] == 'GuiService', 'method is only available on GuiService')
+    end
+    local function setGuiState(self, field, method, value)
+        guiService(self); assert(type(value) == 'boolean', 'expected a boolean')
+        guiState[field] = value
+        emit(names[self] .. ':' .. method .. '(' .. quote(value) .. ')')
+    end
+    function methods:GetInspectMenuEnabled() guiService(self); return guiState.inspectEnabled end
+    function methods:SetInspectMenuEnabled(value) setGuiState(self, 'inspectEnabled', 'SetInspectMenuEnabled', value) end
+    function methods:GetEmotesMenuOpen() guiService(self); return guiState.emotesOpen end
+    function methods:SetEmotesMenuOpen(value) setGuiState(self, 'emotesOpen', 'SetEmotesMenuOpen', value) end
+    function methods:GetGameplayPausedNotificationEnabled() guiService(self); return guiState.pausedNotification end
+    function methods:SetGameplayPausedNotificationEnabled(value)
+        setGuiState(self, 'pausedNotification', 'SetGameplayPausedNotificationEnabled', value)
+    end
+    function methods:IsTenFootInterface() guiService(self); return false end -- headless non-console mode
+    local function inputService(self)
+        assert(objects[self] == 'UserInputService' and deps.roblox.Enum, 'UserInputService is unavailable')
+    end
+    local function inputEnum(value, family)
+        assert(environment.typeof(value) == 'EnumItem' and value.EnumType == family, 'invalid input enum')
+    end
+    local function gamepad(value)
+        inputEnum(value, deps.roblox.Enum.UserInputType)
+        assert(string.match(value.Name, '^Gamepad[1-8]$'), 'expected a gamepad input type')
+    end
+    -- This is an explicitly headless input environment: no host input is
+    -- sampled or injected. Returned collections are independent snapshots.
+    function methods:GetLastInputType() inputService(self); return deps.roblox.Enum.UserInputType.None end
+    function methods:GetKeysPressed() inputService(self); return {} end
+    function methods:GetMouseButtonsPressed() inputService(self); return {} end
+    function methods:GetConnectedGamepads() inputService(self); return {} end
+    function methods:IsKeyDown(key)
+        inputService(self); inputEnum(key, deps.roblox.Enum.KeyCode); return false
+    end
+    function methods:IsMouseButtonPressed(button)
+        inputService(self); inputEnum(button, deps.roblox.Enum.UserInputType)
+        assert(string.match(button.Name, '^MouseButton[1-3]$'), 'expected a mouse button')
+        return false
+    end
+    function methods:GetNavigationGamepads() inputService(self); return {} end -- no connected gamepads
+    function methods:SetNavigationGamepad(input, enabled)
+        inputService(self); gamepad(input); assert(type(enabled) == 'boolean', 'enabled must be a boolean')
+        navigationGamepads[input] = enabled
+        emit(names[self] .. ':SetNavigationGamepad(' .. args(input, enabled) .. ')')
+    end
+    function methods:IsNavigationGamepad(input) inputService(self); gamepad(input); return navigationGamepads[input] == true end
+    function methods:GetGamepadConnected(input) inputService(self); gamepad(input); return false end
+    function methods:GetGamepadState(input) inputService(self); gamepad(input); return {} end
+    function methods:IsGamepadButtonDown(input, key)
+        inputService(self); gamepad(input); inputEnum(key, deps.roblox.Enum.KeyCode); return false
+    end
+    function methods:GetMouseLocation() inputService(self); return deps.roblox.Vector2.new(0, 0) end
+    function methods:GetMouseDelta() inputService(self); return deps.roblox.Vector2.new(0, 0) end
+    function methods:GetFocusedTextBox() inputService(self); return focusedTextBox end
+    function methods:IsFocused()
+        assert(objects[self] == 'TextBox', 'IsFocused is only available on TextBox')
+        return focusedTextBox == self
+    end
+    function methods:CaptureFocus()
+        assert(objects[self] == 'TextBox' and not destroyed[self], 'CaptureFocus expects a live TextBox')
+        if focusedTextBox == self then return end
+        local old = focusedTextBox
+        focusedTextBox = self
+        emit(names[self] .. ':CaptureFocus()')
+        if old and connections[old].FocusLost then fireSignal(connections[old].FocusLost, false) end
+        if focusedTextBox == self and connections[self].Focused then fireSignal(connections[self].Focused) end
+    end
+    function methods:ReleaseFocus(enterPressed)
+        assert(objects[self] == 'TextBox', 'ReleaseFocus is only available on TextBox')
+        assert(enterPressed == nil or type(enterPressed) == 'boolean', 'enterPressed must be boolean')
+        if focusedTextBox ~= self then return end
+        focusedTextBox = nil
+        emit(names[self] .. ':ReleaseFocus(' .. (enterPressed == nil and '' or quote(enterPressed)) .. ')')
+        if connections[self].FocusLost then fireSignal(connections[self].FocusLost, enterPressed == true) end
+    end
+    local function actionService(self)
+        assert(objects[self] == 'ContextActionService' and deps.roblox.Enum, 'ContextActionService unavailable')
+    end
+    local function bindAction(self, name, callback, touch, priority, ...)
+        actionService(self)
+        assert(type(name) == 'string' and type(callback) == 'function' and type(touch) == 'boolean', 'invalid action binding')
+        assert(type(priority) == 'number' and priority == priority and math.abs(priority) < math.huge, 'invalid priority')
+        local inputs = table.pack(...)
+        for i = 1, inputs.n do
+            local value = inputs[i]
+            assert(environment.typeof(value) == 'EnumItem' and (value.EnumType == deps.roblox.Enum.KeyCode
+                or value.EnumType == deps.roblox.Enum.UserInputType), 'invalid action input')
+        end
+        inputs.n = nil
+        actionOrder += 1
+        boundActions[name] = {callback=callback, stackOrder=actionOrder, priorityLevel=priority,
+            createTouchButton=touch, inputTypes=inputs}
+    end
+    function methods:BindAction(name, callback, touch, ...)
+        bindAction(self, name, callback, touch, 2000, ...)
+        emit(names[self] .. ':BindAction(' .. args(name, callback, touch, ...) .. ')')
+    end
+    function methods:BindActionAtPriority(name, callback, touch, priority, ...)
+        bindAction(self, name, callback, touch, priority, ...)
+        emit(names[self] .. ':BindActionAtPriority(' .. args(name, callback, touch, priority, ...) .. ')')
+    end
+    function methods:UnbindAction(name)
+        actionService(self); assert(type(name) == 'string', 'action name must be a string')
+        boundActions[name] = nil
+        emit(names[self] .. ':UnbindAction(' .. quote(name) .. ')')
+    end
+    function methods:UnbindAllActions()
+        actionService(self); table.clear(boundActions)
+        emit(names[self] .. ':UnbindAllActions()')
+    end
+    function methods:GetBoundActionInfo(name)
+        actionService(self); assert(type(name) == 'string', 'action name must be a string')
+        local entry = boundActions[name]
+        if not entry then return nil end
+        local info = table.clone(entry)
+        info.callback = nil
+        info.inputTypes = table.clone(entry.inputTypes)
+        return info
+    end
+    function methods:GetAllBoundActionInfo()
+        actionService(self)
+        local result = {}
+        for name in pairs(boundActions) do result[name] = methods.GetBoundActionInfo(self, name) end
+        return result
+    end
+    function methods:SetDescription(name, value)
+        actionService(self); assert(type(name) == 'string' and type(value) == 'string', 'invalid description')
+        if boundActions[name] then boundActions[name].description = value end
+        emit(names[self] .. ':SetDescription(' .. args(name, value) .. ')')
+    end
+    function methods:GetButton(name)
+        actionService(self); assert(type(name) == 'string', 'action name must be a string')
+        return nil -- This headless environment has no touch buttons.
+    end
+    function methods:SetTitle(name, value)
+        actionService(self); assert(type(name) == 'string' and type(value) == 'string', 'invalid title')
+        emit(names[self] .. ':SetTitle(' .. args(name, value) .. ')')
+    end
+    function methods:SetImage(name, value)
+        actionService(self); assert(type(name) == 'string' and type(value) == 'string', 'invalid image')
+        emit(names[self] .. ':SetImage(' .. args(name, value) .. ')')
+    end
+    function methods:SetPosition(name, value)
+        actionService(self); assert(type(name) == 'string' and environment.typeof(value) == 'UDim2', 'invalid position')
+        emit(names[self] .. ':SetPosition(' .. args(name, value) .. ')')
+    end
+    local function physicsService(self)
+        assert(objects[self] == 'PhysicsService', 'method is only available on PhysicsService')
+    end
+    function methods:RegisterCollisionGroup(name)
+        physicsService(self); groups.register(name)
+        emit(names[self] .. ':RegisterCollisionGroup(' .. quote(name) .. ')')
+    end
+    function methods:UnregisterCollisionGroup(name)
+        physicsService(self); groups.unregister(name)
+    end
+    function methods:RenameCollisionGroup(oldName, newName)
+        physicsService(self); groups.rename(oldName, newName)
+    end
+    function methods:IsCollisionGroupRegistered(name) physicsService(self); return groups.registered(name) end
+    function methods:GetRegisteredCollisionGroups() physicsService(self); return groups.list() end
+    function methods:GetMaxCollisionGroups() physicsService(self); return 32 end
+    function methods:CollisionGroupsAreCollidable(a, b) physicsService(self); return groups.collidable(a, b) end
+    function methods:CollisionGroupSetCollidable(a, b, enabled)
+        physicsService(self); groups.setCollidable(a, b, enabled)
+        emit(names[self] .. ':CollisionGroupSetCollidable(' .. args(a, b, enabled) .. ')')
     end
     function methods:JSONEncode(value)
         assert(objects[self] == 'HttpService' and deps.jsonEncode, 'JSON encoding unavailable')
@@ -1425,6 +1767,7 @@ function Logger.new(deps, options)
         spatial = Spatial.new(deps, {
             objects=objects, properties=properties, parents=parents, mockTypes=mockTypes,
             isA=methods.IsA, getDescendants=methods.GetDescendants, typeof=environment.typeof,
+            collisionGroups=groups,
         })
         environment.RaycastParams = spatial.RaycastParams
         environment.OverlapParams = spatial.OverlapParams

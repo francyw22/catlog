@@ -1,6 +1,6 @@
 --!nocheck
 -- Partial spatial queries for the mock. Parts are treated as oriented boxes;
--- terrain, mesh collision geometry, collision groups and physics are not modeled.
+-- terrain, mesh collision geometry and physical simulation are not modeled.
 local Spatial = {}
 
 function Spatial.new(deps, api)
@@ -51,11 +51,14 @@ function Spatial.new(deps, api)
         if value == nil then return nil end
         assert(api.mockTypes[value] == kind and paramsState[value], 'invalid query parameters')
         local state = paramsState[value]
-        if state.CollisionGroup ~= 'Default' then error('custom collision groups are not implemented', 2) end
+        api.collisionGroups.requireGroup(state.CollisionGroup)
         return state
     end
     local function allowed(obj, state)
         local prop = api.properties[obj]
+        if not api.collisionGroups.collidable(state and state.CollisionGroup or 'Default', prop.CollisionGroup or 'Default') then
+            return false
+        end
         if state and state.RespectCanCollide then
             if prop.CanCollide == false then return false end
         elseif prop.CanQuery == false then return false end
