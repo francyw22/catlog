@@ -46,6 +46,16 @@ team:Destroy()
 assert(#teams:GetTeams() == 0)
 ]])
 assert(portableServices.status == 'finished', portableServices.error)
+local configuredPlayer = new({localPlayerUserId=12345, localPlayerName='TestPlayer'}).run([[
+local players = game:GetService('Players')
+assert(players.LocalPlayer.Name == 'TestPlayer' and players.LocalPlayer.UserId == 12345)
+assert(players:GetPlayerByUserId(12345) == players.LocalPlayer)
+assert(players:GetPlayerByUserId(0) == nil)
+]])
+assert(configuredPlayer.status == 'finished', configuredPlayer.error)
+assert(not pcall(function() new({localPlayerUserId=0}) end))
+assert(not pcall(function() new({localPlayerUserId=0/0}) end))
+assert(not pcall(function() new({localPlayerName=''}) end))
 local portableLog = new().run([[
 local log = game:GetService('LogService')
 local seen = 0

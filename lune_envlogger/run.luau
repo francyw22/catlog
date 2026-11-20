@@ -8,7 +8,17 @@ local roblox = require('@lune/roblox')
 local Logger = require('./logger')
 
 local path = process.args[1]
-if not path then error('usage: lune run lune_envlogger/run.luau <input>') end
+if not path then error('usage: lune run lune_envlogger/run.luau <input> [--player-user-id=N] [--player-name=NAME] [--locale-id=LOCALE]') end
+local options = {}
+for i = 2, #process.args do
+    local key, value = string.match(process.args[i], '^%-%-([%w-]+)=(.+)$')
+    if key == 'player-user-id' then
+        options.localPlayerUserId = tonumber(value)
+        assert(options.localPlayerUserId, 'player-user-id must be a number')
+    elseif key == 'player-name' then options.localPlayerName = value
+    elseif key == 'locale-id' then options.localeId = value
+    else error('unrecognized or empty option: ' .. process.args[i]) end
+end
 local source = fs.readFile(path)
 local logger = Logger.new({
     roblox = roblox,
@@ -23,7 +33,7 @@ local logger = Logger.new({
         setfenv(fn, env)
         return fn
     end,
-})
+}, options)
 local result = logger.run(source)
 -- Encode byte strings as hex so non-UTF8 input cannot corrupt the JSON protocol.
 local function hex(text)

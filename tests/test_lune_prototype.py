@@ -389,6 +389,12 @@ starter:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
 assert(starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and starter:GetCoreGuiEnabled(Enum.CoreGuiType.All))
 assert(changedCore[Enum.CoreGuiType.Chat] == true)
 assert(not pcall(function() starter:SetCoreGuiEnabled(Enum.Material.Plastic, true) end))
+starter:SetCore('ChatActive', false)
+assert(starter:GetCore('ChatActive') == false)
+starter:SetCore('ChatActive', true)
+assert(starter:GetCore('ChatActive') == true)
+assert(not pcall(function() starter:SetCore('ChatActive', 1) end))
+assert(not pcall(function() starter:SetCore('UnsupportedSetting', true) end))
 do
 local lighting = game:GetService('Lighting')
 local oldTime, oldLatitude = lighting.ClockTime, lighting.GeographicLatitude
@@ -508,6 +514,8 @@ local input = game:GetService('UserInputService')
 assert(input.MouseBehavior == Enum.MouseBehavior.Default and input.MouseDeltaSensitivity == 1 and input.MouseIconEnabled)
 input.MouseBehavior = Enum.MouseBehavior.LockCenter
 assert(input.MouseBehavior == Enum.MouseBehavior.LockCenter)
+assert(input:GetLastInputType() == Enum.UserInputType.None)
+input:RecenterUserHeadCFrame()
 assert(input:GetLastInputType() == Enum.UserInputType.None)
 assert(input:GetStringForKeyCode(Enum.KeyCode.A) == 'A')
 assert(input:GetStringForKeyCode(Enum.KeyCode.Five) == '5')
@@ -850,6 +858,17 @@ soundService:SetListener(Enum.ListenerType.Camera)
 kind, listener = soundService:GetListener()
 assert(kind == Enum.ListenerType.Camera and listener == nil)
 local runService = game:GetService('RunService')
+do
+local context = Instance.new('Part')
+assert(runService:GetPredictionStatus(context) == Enum.PredictionStatus.None)
+runService:SetPredictionMode(context, Enum.PredictionMode.Off)
+assert(runService:GetPredictionStatus(context) == Enum.PredictionStatus.None)
+runService:SetPredictionMode(context, Enum.PredictionMode.Automatic)
+assert(not pcall(function() runService:SetPredictionMode(context, Enum.PredictionMode.On) end))
+assert(not pcall(function() runService:SetPredictionMode(context, Enum.Material.Plastic) end))
+context:Destroy()
+assert(not pcall(function() runService:GetPredictionStatus(context) end))
+end
 local renderCalls = {}
 runService:BindToRenderStep('late', 200, function(dt) table.insert(renderCalls, {'late', dt}) end)
 runService:BindToRenderStep('early', 100, function(dt) table.insert(renderCalls, {'early', dt}) end)
@@ -1075,6 +1094,27 @@ print('lune smoke')
         events = [bytes.fromhex(v).decode() for v in result['events_hex']]
         self.assertIn('print("lune smoke")', events)
         self.assertTrue(any(':InsertKey(RotationCurveKey.new(' in event for event in events))
+
+    def test_configured_player_driver_when_available(self):
+        binary = os.environ.get('TEST_LUNE') or shutil.which('lune')
+        if not binary:
+            self.skipTest('Lune CLI not installed')
+        source = '''local players = game:GetService('Players')
+local player = players.LocalPlayer
+assert(player.UserId == 12345 and player.Name == 'Fixture' and player.LocaleId == 'es-es')
+assert(players:GetPlayerByUserId(12345) == player and players:GetPlayerByUserId(0) == nil)
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'player.luau'
+            path.write_text(source, encoding='utf-8')
+            command = [binary, 'run', str(ROOT / 'lune_envlogger/run.luau'), str(path)]
+            proc = subprocess.run(command + ['--player-user-id=12345', '--player-name=Fixture', '--locale-id=es-es'],
+                                  cwd=ROOT, capture_output=True, timeout=20)
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+            result = json.loads(proc.stdout)
+            self.assertEqual(result['status'], 'finished', bytes.fromhex(result['error_hex']).decode('utf-8', 'replace'))
+            bad = subprocess.run(command + ['--player-user-id=0'], cwd=ROOT, capture_output=True, timeout=20)
+            self.assertNotEqual(bad.returncode, 0)
 
     def test_real_lune_tweens_when_available(self):
         binary = os.environ.get('TEST_LUNE') or shutil.which('lune')

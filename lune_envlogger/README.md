@@ -47,7 +47,9 @@ sampling. Text measurement is not Roblox SourceSans: it uses DejaVu Sans
 advance widths without shaping or kerning and rejects other fonts. See
 `DEJAVU-LICENSE.txt`. The sun direction is approximate and the moon is assumed
 opposite it. Chat and localization lack delivery, filtering and cloud data;
-player locale defaults to simulated en-us, not the real user account. Render
+player locale defaults to simulated en-us, not the real user account. A mock
+user ID and name can be configured by the host; absent configuration, the user
+ID is unknown. Explicit prediction On errors because rollback is unavailable. Render
 callbacks run once per virtual clock advance rather than once per actual frame. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
@@ -61,6 +63,8 @@ With Lune 0.11.1 installed, in an isolated environment:
 ```sh
 lune run lune_envlogger/run.luau /path/to/input.lua
 python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/lune
+# Optional simulated identity (never inferred from an actual Roblox account):
+lune run lune_envlogger/run.luau /path/to/input.lua --player-user-id=12345 --player-name=Fixture --locale-id=es-es
 # Linux only: adds namespaces, an isolated temporary root and resource limits.
 # This is defense in depth, not a security guarantee.
 tools/run_lune_isolated.sh /path/to/input.lua

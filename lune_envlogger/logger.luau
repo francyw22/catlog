@@ -17,14 +17,28 @@ local TextMeasure = require('./text_measure')
 
 function Logger.new(deps, options)
     options = options or {}
+    if options.localPlayerUserId ~= nil then
+        assert(type(options.localPlayerUserId) == 'number' and options.localPlayerUserId > 0
+            and options.localPlayerUserId < math.huge and options.localPlayerUserId % 1 == 0,
+            'localPlayerUserId must be a positive finite integer')
+    end
+    if options.localPlayerName ~= nil then
+        assert(type(options.localPlayerName) == 'string' and #options.localPlayerName > 0,
+            'localPlayerName must be a nonempty string')
+    end
+    if options.localeId ~= nil then
+        assert(type(options.localeId) == 'string' and #options.localeId > 0, 'localeId must be a nonempty string')
+    end
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
     local listenerKind, listenerValue
     local boundActions, activationBindings, actionOrder = {}, {}, 0
-    local renderBindings, renderOrder = {}, 0
+    local renderBindings, renderOrder, predictionModes = {}, 0, {}
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
+    local coreValues = {ChatActive=true, PointsNotificationsActive=true, BadgesNotificationsActive=true,
+        AvatarContextMenuEnabled=false, ChatBarDisabled=false}
     local notifications, notificationSerial = {}, 0
     local chatCallbacks, bubbleSettings, localizationEntries, translatorSources = {}, {}, {}, {}
     local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled, soundStartPositions = {}, {}, {}, {}, {}
@@ -254,6 +268,7 @@ function Logger.new(deps, options)
         IsGamepadButtonDown={'UserInputService'}, GetNavigationGamepads={'UserInputService'},
         SetNavigationGamepad={'UserInputService'}, IsNavigationGamepad={'UserInputService'}, GetMouseLocation={'UserInputService'},
         GetMouseDelta={'UserInputService'}, GetFocusedTextBox={'UserInputService'}, GetStringForKeyCode={'UserInputService'},
+        RecenterUserHeadCFrame={'UserInputService'},
         CaptureFocus={'TextBox'}, ReleaseFocus={'TextBox'}, IsFocused={'TextBox'},
         BindAction={'ContextActionService'}, BindActionAtPriority={'ContextActionService'}, BindActivate={'ContextActionService'}, UnbindActivate={'ContextActionService'},
         UnbindAction={'ContextActionService'}, UnbindAllActions={'ContextActionService'},
@@ -263,7 +278,8 @@ function Logger.new(deps, options)
         IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         IsRunning={'RunService'}, IsRunMode={'RunService'}, IsResimulating={'RunService'}, GetTeams={'Teams'},
         BindToRenderStep={'RunService'}, UnbindFromRenderStep={'RunService'},
-        GetCoreGuiEnabled={'StarterGui'}, SetCoreGuiEnabled={'StarterGui'},
+        SetPredictionMode={'RunService'}, GetPredictionStatus={'RunService'},
+        GetCoreGuiEnabled={'StarterGui'}, SetCoreGuiEnabled={'StarterGui'}, GetCore={'StarterGui'}, SetCore={'StarterGui'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
         Play={'TweenBase', 'Sound'}, Pause={'TweenBase', 'Sound'}, Cancel={'TweenBase'},
         Stop={'Sound'}, Resume={'Sound'},
@@ -568,7 +584,8 @@ function Logger.new(deps, options)
                 end
                 if objects[obj] == 'Players' and key == 'LocalPlayer' then
                     local player = make('Player')
-                    properties[player].Name = 'Player'
+                    properties[player].Name = options.localPlayerName or 'Player'
+                    properties[player].UserId = options.localPlayerUserId
                     -- A configured mock locale, not the real account's settings.
                     properties[player].LocaleId = options.localeId or 'en-us'
                     properties[obj].LocalPlayer = player
@@ -1020,6 +1037,7 @@ function Logger.new(deps, options)
         if destroyed[obj] then return end
         destroyed[obj] = true
         humanoidMoveInputs[obj] = nil
+        predictionModes[obj] = nil
         localizationEntries[obj] = nil
         translatorSources[obj] = nil
         local guiServiceInstance = services.GuiService
@@ -1783,6 +1801,19 @@ function Logger.new(deps, options)
         assert(objects[self] == 'StarterGui' and deps.roblox.Enum and environment.typeof(kind) == 'EnumItem'
             and kind.EnumType == deps.roblox.Enum.CoreGuiType, 'expected CoreGuiType')
     end
+    function methods:GetCore(name)
+        assert(objects[self] == 'StarterGui' and type(name) == 'string', 'GetCore requires a string')
+        local value = coreValues[name]
+        if value == nil then error('this core setting is not registered in the mock', 2) end
+        return value
+    end
+    function methods:SetCore(name, value)
+        assert(objects[self] == 'StarterGui' and type(name) == 'string', 'SetCore requires a string')
+        if coreValues[name] == nil then error('this core setting is not registered in the mock', 2) end
+        assert(type(value) == 'boolean', 'core setting must be boolean')
+        coreValues[name] = value
+        emit(names[self] .. ':SetCore(' .. args(name, value) .. ')')
+    end
     function methods:GetCoreGuiEnabled(kind)
         validateCoreGui(self, kind)
         if kind == deps.roblox.Enum.CoreGuiType.All then
@@ -1856,6 +1887,11 @@ function Logger.new(deps, options)
     end
     function methods:IsGamepadButtonDown(input, key)
         inputService(self); gamepad(input); inputEnum(key, deps.roblox.Enum.KeyCode); return false
+    end
+    function methods:RecenterUserHeadCFrame()
+        inputService(self)
+        -- Headless environment has no VR headset or tracked head pose to recenter.
+        emit(names[self] .. ':RecenterUserHeadCFrame()')
     end
     function methods:GetStringForKeyCode(key, abbreviated)
         inputService(self); inputEnum(key, deps.roblox.Enum.KeyCode)
@@ -2565,6 +2601,19 @@ function Logger.new(deps, options)
     function methods:IsLoaded()
         assert(self == game, 'IsLoaded is only available on DataModel')
         return true
+    end
+    function methods:SetPredictionMode(context, mode)
+        assert(objects[self] == 'RunService' and objects[context] and not destroyed[context], 'SetPredictionMode expects a live Instance')
+        inputEnum(mode, deps.roblox.Enum.PredictionMode)
+        if mode == deps.roblox.Enum.PredictionMode.On then
+            error('prediction and rollback are not implemented in the standalone mock', 2)
+        end
+        predictionModes[context] = mode
+        emit(names[self] .. ':SetPredictionMode(' .. args(context, mode) .. ')')
+    end
+    function methods:GetPredictionStatus(context)
+        assert(objects[self] == 'RunService' and objects[context] and not destroyed[context], 'GetPredictionStatus expects a live Instance')
+        return deps.roblox.Enum.PredictionStatus.None -- no server-authority replication or rollback
     end
     function methods:BindToRenderStep(name, priority, callback)
         assert(objects[self] == 'RunService', 'BindToRenderStep requires RunService')
