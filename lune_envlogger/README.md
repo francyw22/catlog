@@ -18,7 +18,8 @@ queries with collision-group filtering, camera projection with a configurable
 simulated viewport, simplified GUI layout and focus, headless input and action
 registry, a bounded LogService history, lighting clock, JSON, delayed debris,
 virtual-time property tweens, limited free-flight ballistics, logical sound transport,
-UUID v4 generation, constant and linear rotation curves,
+UUID v4 generation, material override and variant lookup, sound listener state,
+player tool parenting, constant and linear rotation curves,
 selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
@@ -38,7 +39,8 @@ model terrain or Roblox collision geometry. Free-flight physics excludes collisi
 constraints and rotational dynamics. Sounds are not loaded or rendered. Humanoid
 Move and MoveTo do not simulate locomotion; camera-relative Move and path
 computation explicitly error. No connected gamepads or scrolling inertia are
-simulated. A collision-group registry filters
+simulated. Tool equipment does not create grips or fire equip/activation events,
+and material variants do not render. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
 rendered menus. Query calls and returned results are not currently reconstructed

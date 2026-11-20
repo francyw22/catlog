@@ -33,7 +33,9 @@ not to the entire API or every edge case:
 | Terrain and gravity simulation | INCORRECT MOCK BEHAVIOR | Virtual-time analytic free flight is tested for isolated, unanchored, non-collidable parts. | No terrain voxels, contact, rotational dynamics, joints, forces or rigid-body solver; collidable and connected parts are excluded. Physical changes do not emit property notifications. |
 | `RotationCurve` | INCORRECT MOCK BEHAVIOR | Mutable key values, sorted storage, snapshots, replacement, removal and constant/linear rotation sampling have focused tests on real Lune; storage also has a dependency-injected portable Luau test. | Cubic interpolation explicitly errors; key-array trace serialization and exact edge cases need more work. Standalone Luau does not provide the required Roblox datatypes without injected dependencies. |
 | `Path2D`, pathfinding and text measurements | UNSUPPORTED | PathfindingService creates a Path with initial NoPath status and empty waypoints; ComputeAsync explicitly errors. | No geometric paths, navigation mesh, real path computation or font layout. |
-| Sound | INCORRECT MOCK BEHAVIOR | Logical play, pause, resume, stop and positions/signals are tested without audio. | No asset loading, duration discovery, rendering or time-driven audio playback. |
+| Sound | INCORRECT MOCK BEHAVIOR | Logical play, pause, resume, stop and positions/signals and listener selection are tested without audio. | No asset loading, duration discovery, rendering, spatialization or time-driven audio playback. |
+| MaterialService | INCORRECT MOCK BEHAVIOR | Override names are stored in reflected properties, and variant lookups search service descendants by name and base material. | No material rendering; duplicate variant precedence and full material coverage need validation. |
+| Humanoid tool equipment | INCORRECT MOCK BEHAVIOR | Equip/unequip reparents tools between a character and its player Backpack; local tool icon lookup is tested. | No grip joints, Tool activation, equip signals or physical tool simulation; NPC unequip has no Backpack. |
 | Network, marketplace and platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server, platform, input, asset and commerce behavior cannot be inferred from this standalone runtime. |
 | `require`, `script`, unrestricted `debug`, executor globals | UNSUPPORTED | Host `require`, host filesystem and unrestricted debug/environment access are deliberately excluded. | Providing host access would undermine the isolation boundary; no sandbox claim is made. |
 
@@ -41,9 +43,9 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**983 passed / 93 failed out of 1,076** on real Lune 0.11.1 after the changes
+**991 passed / 85 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 977/1,076. The completed run recorded 1,912 events, seven unsupported values, no callback errors and no pending tasks. The file and its expected results were
+Before this phase it reported 983/1,076. The completed run recorded 1,898 events, seven unsupported values, no callback errors and no pending tasks. The file and its expected results were
 not modified. The local Python suite contains 19 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.

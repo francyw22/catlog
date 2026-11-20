@@ -19,6 +19,7 @@ function Logger.new(deps, options)
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
+    local listenerKind, listenerValue
     local boundActions, actionOrder = {}, 0
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
     local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled, soundStartPositions = {}, {}, {}, {}, {}
@@ -261,7 +262,8 @@ function Logger.new(deps, options)
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid'},
         Move={'Humanoid'}, GetMoveVelocity={'Humanoid'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
-        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'},
+        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'}, EquipTool={'Humanoid'}, UnequipTools={'Humanoid'},
+        GetCurrentLocalToolIcon={'ContextActionService'},
         GetPlayingAnimationTracks={'Humanoid', 'Animator'}, GetGuiInset={'GuiService'},
         GetInspectMenuEnabled={'GuiService'}, SetInspectMenuEnabled={'GuiService'},
         GetEmotesMenuOpen={'GuiService'}, SetEmotesMenuOpen={'GuiService'},
@@ -272,6 +274,8 @@ function Logger.new(deps, options)
         GetKeyAtIndex={'RotationCurve'}, GetKeyIndicesAtTime={'RotationCurve'}, GetKeys={'RotationCurve'},
         GetValueAtTime={'RotationCurve'}, InsertKey={'RotationCurve'}, RemoveKeyAtIndex={'RotationCurve'}, SetKeys={'RotationCurve'},
         CreatePath={'PathfindingService'}, GetWaypoints={'Path'}, ComputeAsync={'Path'},
+        GetBaseMaterialOverride={'MaterialService'}, SetBaseMaterialOverride={'MaterialService'}, GetMaterialVariant={'MaterialService'},
+        GetListener={'SoundService'}, SetListener={'SoundService'},
         GetLogHistory={'LogService'}, ClearOutput={'LogService'}, Log={'LogService'},
         Output={'LogService'}, Info={'LogService'}, Warn={'LogService'}, Error={'LogService'},
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
@@ -324,7 +328,7 @@ function Logger.new(deps, options)
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
         UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -1416,6 +1420,31 @@ function Logger.new(deps, options)
         end
         return result
     end
+    local function playerBackpackForCharacter(character)
+        if not character or not services.Players then return nil end
+        for _, player in ipairs(methods.GetPlayers(services.Players)) do
+            if player.Character == character then return methods.FindFirstChildOfClass(player, 'Backpack') end
+        end
+        return nil
+    end
+    function methods:UnequipTools()
+        assert(objects[self] == 'Humanoid', 'UnequipTools requires a Humanoid')
+        local character = parents[self]
+        local backpack = playerBackpackForCharacter(character)
+        emit(names[self] .. ':UnequipTools()')
+        if not backpack then return end
+        for _, child in ipairs(table.clone(children[character])) do
+            if methods.IsA(child, 'Tool') then child.Parent = backpack end
+        end
+    end
+    function methods:EquipTool(tool)
+        assert(objects[self] == 'Humanoid' and objects[tool] and methods.IsA(tool, 'Tool'), 'EquipTool requires a Tool')
+        local character = parents[self]
+        assert(character and methods.IsA(character, 'Model'), 'Humanoid must belong to a Model')
+        emit(names[self] .. ':EquipTool(' .. quote(tool) .. ')')
+        methods.UnequipTools(self)
+        tool.Parent = character
+    end
     function methods:RemoveAccessories()
         assert(objects[self] == 'Humanoid', 'RemoveAccessories is only available on Humanoid')
         emit(names[self] .. ':RemoveAccessories()')
@@ -1606,6 +1635,18 @@ function Logger.new(deps, options)
         if boundActions[name] then boundActions[name].description = value end
         emit(names[self] .. ':SetDescription(' .. args(name, value) .. ')')
     end
+    function methods:GetCurrentLocalToolIcon()
+        actionService(self)
+        local players = services.Players
+        local player = players and properties[players].LocalPlayer
+        local character = player and properties[player].Character
+        if character and children[character] then
+            for _, item in ipairs(children[character]) do
+                if methods.IsA(item, 'Tool') then return item.TextureId end
+            end
+        end
+        return nil
+    end
     function methods:GetButton(name)
         actionService(self); assert(type(name) == 'string', 'action name must be a string')
         return nil -- This headless environment has no touch buttons.
@@ -1645,6 +1686,47 @@ function Logger.new(deps, options)
     end
     local function validateLogService(self)
         assert(objects[self] == 'LogService' and logging, 'LogService is unavailable')
+    end
+    local function materialOverrideProperty(self, material)
+        assert(objects[self] == 'MaterialService' and deps.roblox.Enum, 'MaterialService is unavailable')
+        inputEnum(material, deps.roblox.Enum.Material)
+        local key = material.Name .. 'Name'
+        assert(type(properties[self][key]) == 'string', 'material has no base override property')
+        return key
+    end
+    function methods:GetBaseMaterialOverride(material)
+        return properties[self][materialOverrideProperty(self, material)]
+    end
+    function methods:SetBaseMaterialOverride(material, name)
+        local key = materialOverrideProperty(self, material)
+        assert(type(name) == 'string', 'override name must be a string')
+        self[key] = name
+    end
+    function methods:GetMaterialVariant(material, name)
+        assert(objects[self] == 'MaterialService' and deps.roblox.Enum, 'MaterialService is unavailable')
+        inputEnum(material, deps.roblox.Enum.Material)
+        assert(type(name) == 'string', 'variant name must be a string')
+        for _, item in ipairs(methods.GetDescendants(self)) do
+            if objects[item] == 'MaterialVariant' and item.Name == name and item.BaseMaterial == material then return item end
+        end
+        return nil
+    end
+    function methods:GetListener()
+        assert(objects[self] == 'SoundService' and deps.roblox.Enum, 'SoundService is unavailable')
+        return listenerKind or deps.roblox.Enum.ListenerType.Camera, listenerValue
+    end
+    function methods:SetListener(kind, value)
+        assert(objects[self] == 'SoundService' and deps.roblox.Enum, 'SoundService is unavailable')
+        inputEnum(kind, deps.roblox.Enum.ListenerType)
+        if kind == deps.roblox.Enum.ListenerType.Camera then
+            assert(value == nil, 'Camera listener takes no value')
+        elseif kind == deps.roblox.Enum.ListenerType.CFrame then
+            assert(environment.typeof(value) == 'CFrame', 'CFrame listener requires a CFrame')
+        elseif kind == deps.roblox.Enum.ListenerType.ObjectPosition or kind == deps.roblox.Enum.ListenerType.ObjectCFrame then
+            assert(objects[value] and methods.IsA(value, 'BasePart'), 'object listener requires a BasePart')
+        else error('unsupported listener type', 2) end
+        listenerKind, listenerValue = kind, value
+        emit(names[self] .. ':SetListener(' .. args(kind, value) .. ')')
     end
     function methods:CreatePath(parameters)
         assert(objects[self] == 'PathfindingService', 'CreatePath requires PathfindingService')
