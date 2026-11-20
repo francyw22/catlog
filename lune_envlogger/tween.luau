@@ -75,6 +75,39 @@ function Tween.new(deps, api)
         if alpha < 0.5 then return easeIn(alpha*2, style)/2 end
         return 1-easeIn((1-alpha)*2, style)/2
     end
+    local function smoothDamp(current, target, velocity, smoothTime, maxSpeed, dt)
+        local kind = api.typeof(current)
+        assert((kind == 'number' or kind == 'Vector2' or kind == 'Vector3')
+            and api.typeof(target) == kind and api.typeof(velocity) == kind, 'unsupported or mismatched SmoothDamp values')
+        assert(finite(smoothTime) and smoothTime >= 0, 'smoothTime must be a finite nonnegative number')
+        if maxSpeed == nil then maxSpeed = math.huge end
+        if dt == nil then dt = 1/30 end
+        assert(type(maxSpeed) == 'number' and maxSpeed == maxSpeed and maxSpeed >= 0, 'invalid maxSpeed')
+        assert(finite(dt) and dt >= 0, 'dt must be a finite nonnegative number')
+        smoothTime = math.max(0.0001, smoothTime)
+        local omega = 2 / smoothTime
+        local x = omega * dt
+        local decay = 1 / (1 + x + 0.48*x*x + 0.235*x*x*x)
+        local change = current - target
+        local maxChange = maxSpeed * smoothTime
+        if kind == 'number' then
+            change = math.clamp(change, -maxChange, maxChange)
+        else
+            local magnitude = change.Magnitude
+            if magnitude > maxChange then change = change * (maxChange / magnitude) end
+        end
+        local adjustedTarget = current - change
+        local temp = (velocity + change * omega) * dt
+        local nextVelocity = (velocity - temp * omega) * decay
+        local result = adjustedTarget + (change + temp) * decay
+        local originalDifference, overshoot = target - current, result - target
+        local projection = kind == 'number' and originalDifference * overshoot or originalDifference:Dot(overshoot)
+        if projection > 0 then
+            result = target
+            nextVelocity = kind == 'number' and 0 or velocity * 0
+        end
+        return result, nextVelocity
+    end
     local validTypes = {number=true, Vector2=true, Vector3=true, Color3=true, CFrame=true, UDim=true, UDim2=true}
     local function interpolate(a, b, alpha, kind)
         if kind == 'number' then return a + (b-a)*alpha end
@@ -220,7 +253,7 @@ function Tween.new(deps, api)
         end
     end
     return {TweenInfo={new=newInfo}, create=create, play=play, pause=pause, cancel=cancel,
-        getValue=getValue, onDestroy=function(obj) if states[obj] then cancel(obj) end end}
+        getValue=getValue, smoothDamp=smoothDamp, onDestroy=function(obj) if states[obj] then cancel(obj) end end}
 end
 
 return Tween

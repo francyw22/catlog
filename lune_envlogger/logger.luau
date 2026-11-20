@@ -11,7 +11,7 @@ local Joints = require('./joints')
 function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
-    local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates = {}, {}, {}, {}, {}, {}, {}
+    local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
@@ -215,11 +215,13 @@ function Logger.new(deps, options)
     local restrictedMethods = {
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
-        Create={'TweenService'}, GetValue={'TweenService'}, Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
+        Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
+        Play={'TweenBase'}, Pause={'TweenBase'}, Cancel={'TweenBase'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
         TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
+        GetScale={'Model'}, ScaleTo={'Model'},
         GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
         JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, AddItem={'Debris'},
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'},
@@ -385,6 +387,14 @@ function Logger.new(deps, options)
                 if objects[obj] == 'DataModel' and serviceNames[key] then
                     return createService(key, true)
                 end
+                if objects[obj] == 'Workspace' and key == 'Terrain' then
+                    local terrain = make('Terrain')
+                    properties[obj].Terrain = terrain
+                    parents[terrain] = obj
+                    table.insert(children[obj], terrain)
+                    emit('local ' .. names[terrain] .. ' = ' .. id .. '.Terrain')
+                    return terrain
+                end
                 if objects[obj] == 'Workspace' and key == 'CurrentCamera' and not connections[obj]['internal:cameraInitialized'] then
                     local camera = make('Camera')
                     properties[camera].Name = 'Camera'
@@ -418,6 +428,7 @@ function Logger.new(deps, options)
                     end
                 end
                 if (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
+                    or (objects[obj] == 'Workspace' and key == 'Terrain')
                     or (methods.IsA(obj, 'TweenBase') and (key == 'PlaybackState' or key == 'TweenInfo' or key == 'Instance'))
                     or (methods.IsA(obj, 'GuiObject') and (key == 'AbsoluteSize' or key == 'AbsolutePosition')) then
                     error(key .. ' is read only', 2)
@@ -818,6 +829,7 @@ function Logger.new(deps, options)
             for key, value in pairs(properties[original]) do properties[copy][key] = value end
             humanoidStates[copy] = humanoidStates[original]
             modelPivots[copy] = modelPivots[original]
+            modelScales[copy] = modelScales[original]
             attributes[copy] = table.clone(attributes[original])
             tags[copy] = table.clone(tags[original])
             local index = 0
@@ -890,6 +902,10 @@ function Logger.new(deps, options)
     function methods:GetValue(alpha, style, direction)
         assert(objects[self] == 'TweenService' and tween, 'TweenService is unavailable')
         return tween.getValue(alpha, style, direction)
+    end
+    function methods:SmoothDamp(current, target, velocity, smoothTime, maxSpeed, dt)
+        assert(objects[self] == 'TweenService' and tween, 'TweenService is unavailable')
+        return tween.smoothDamp(current, target, velocity, smoothTime, maxSpeed, dt)
     end
     function methods:Play()
         assert(methods.IsA(self, 'TweenBase') and tween, 'Play is unavailable')
@@ -997,6 +1013,45 @@ function Logger.new(deps, options)
     function methods:TranslateBy(offset)
         assert(methods.IsA(self, 'Model') and environment.typeof(offset) == 'Vector3', 'TranslateBy expects a Vector3')
         methods.PivotTo(self, methods.GetPivot(self) + offset)
+    end
+    function methods:GetScale()
+        assert(methods.IsA(self, 'Model'), 'GetScale is only available on Model')
+        return modelScales[self] or 1
+    end
+    function methods:ScaleTo(scale)
+        assert(methods.IsA(self, 'Model'), 'ScaleTo is only available on Model')
+        assert(type(scale) == 'number' and scale > 0 and scale == scale and scale < math.huge,
+            'scale must be a positive finite number')
+        local ratio = scale / (modelScales[self] or 1)
+        if ratio == 1 then return end
+        local descendants = methods.GetDescendants(self)
+        -- Scaling joints, meshes, attachments and nested models requires more
+        -- engine state than this model implements. Fail before mutating any
+        -- part instead of silently applying only part of the operation.
+        for _, obj in ipairs(descendants) do
+            if methods.IsA(obj, 'Attachment') or methods.IsA(obj, 'JointInstance')
+                or methods.IsA(obj, 'WeldConstraint') or methods.IsA(obj, 'Constraint')
+                or methods.IsA(obj, 'DataModelMesh') or methods.IsA(obj, 'Model') then
+                error('ScaleTo does not support this model hierarchy yet', 2)
+            end
+        end
+        local pivot = methods.GetPivot(self)
+        local center = pivot.Position
+        local updates = {}
+        for _, obj in ipairs(descendants) do
+            if methods.IsA(obj, 'BasePart') then
+                local prop = properties[obj]
+                local position = center + (prop.CFrame.Position - center) * ratio
+                table.insert(updates, {obj=obj, size=prop.Size * ratio, frame=prop.CFrame.Rotation + position})
+            end
+        end
+        emit(names[self] .. ':ScaleTo(' .. quote(scale) .. ')')
+        modelScales[self] = scale
+        modelPivots[self] = pivot
+        for _, update in ipairs(updates) do
+            update.obj.Size = update.size
+            update.obj.CFrame = update.frame
+        end
     end
     function methods:GetMinutesAfterMidnight()
         assert(objects[self] == 'Lighting', 'GetMinutesAfterMidnight is only available on Lighting')

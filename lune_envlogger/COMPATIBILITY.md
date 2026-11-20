@@ -19,13 +19,13 @@ not to the entire API or every edge case:
 | `RBXScriptSignal`, connection, scheduler | INCORRECT MOCK BEHAVIOR | `Connect`, `Once`, `Disconnect`, `Wait`, bounded tasks and callback isolation are tested. | Scheduling uses deterministic virtual time, not Roblox frame timing; coroutine and concurrent event semantics remain approximate. |
 | Roblox datatypes and `Enum` | INCORRECT MOCK BEHAVIOR | Lune's `@lune/roblox` provides many actual datatype and enum implementations; eunc and Lune smoke tests exercise a subset. | Not all Roblox datatypes exist in Lune; version gaps and serialization differences remain. `DateTime` and `Random` are not implemented here. |
 | `Workspace:Raycast`, spatial overlap and parameters | INCORRECT MOCK BEHAVIOR | Tests cover rotated box hits, filters, normals, distance, overlap and unsupported groups. | Treats geometry as oriented boxes; terrain, mesh collision and custom groups are not implemented. Queries are not reconstructed in output traces. |
-| `Model` pivots and bounding box | INCORRECT MOCK BEHAVIOR | Parts are transformed by relative `CFrame`; rotated part bounds are tested. | No full engine behavior for constraints, mesh geometry or all nested model pivot rules. |
+| `Model` pivots, bounding box and scaling | INCORRECT MOCK BEHAVIOR | Parts are transformed by relative `CFrame`; rotated bounds and simple part-only model scaling are tested. | Scaling explicitly rejects hierarchies with attachments, joints, constraints, meshes or nested models; other model behavior is also incomplete. |
 | Camera and GUI absolute layout | INCORRECT MOCK BEHAVIOR | Camera projection and nested rectangular GUI layout tested against configured viewport. | Viewport is simulated (default 800×600); no actual screen, inset, rendering or full layout engine. |
 | `HttpService` JSON, Lighting clock, Debris | PASS | JSON round trip, clock conversion and timed destruction tested. | Network requests remain disabled; other service features are incomplete. |
 | Humanoid health and state | INCORRECT MOCK BEHAVIOR | Health, damage, ForceField, state transitions and signals have tests. | Movement, physics, animation and real engine state machine are absent. |
-| `TweenInfo` / `TweenService` | INCORRECT MOCK BEHAVIOR | Virtual-time interpolation, easing, pause, cancel, repeat, reverse, completion events and conflicts have focused Lune tests. | Frame timing is simulated; exact Roblox easing, all datatypes, tween ownership and edge cases require further validation. Tween-driven changes may also appear as property writes in traces. |
+| `TweenInfo` / `TweenService` | INCORRECT MOCK BEHAVIOR | Virtual-time interpolation, easing, pause, cancel, repeat, reverse, completion events, conflicts and numeric/vector `SmoothDamp` have focused Lune tests. | Frame timing is simulated; exact Roblox easing, `SmoothDamp` for CFrame, tween ownership and edge cases require further validation. Tween-driven changes may also appear as property writes in traces. |
 | `BasePart:GetJoints`, `GetConnectedParts`, `GetMass` | INCORRECT MOCK BEHAVIOR | Tests cover weld connectivity, transitive traversal, reference changes, destruction, material density and basic part shapes. | The graph models active joint references, not a physics solver; mass is limited to `Part` block/ball/cylinder and `WedgePart`, not mesh or union geometry. |
-| Terrain and gravity simulation | FAIL | eunc reports missing terrain and no falling-part simulation. | No terrain, rigid-body or physics engine implemented. |
+| Terrain and gravity simulation | FAIL | `workspace.Terrain` is a stable mock Instance, but eunc reports no falling-part simulation. | No terrain voxels, rigid-body or physics engine implemented. |
 | `Path2D`, `RotationCurve`, pathfinding and text measurements | UNSUPPORTED | eunc reports missing constructors or service methods. | No geometric paths, curve engine, navigation mesh or font layout. |
 | Network, marketplace, user input and platform services | UNSUPPORTED | Network access is blocked; environment supplies only selected simulated services. | Real client/server, platform, input, asset and commerce behavior cannot be inferred from this standalone runtime. |
 | `require`, `script`, unrestricted `debug`, executor globals | UNSUPPORTED | Host `require`, host filesystem and unrestricted debug/environment access are deliberately excluded. | Providing host access would undermine the isolation boundary; no sandbox claim is made. |
@@ -34,9 +34,9 @@ not to the entire API or every edge case:
 
 The unmodified provided `eunc_v5.txt` (SHA-256
 `6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`) reported
-**856 passed / 220 failed out of 1,076** on real Lune 0.11.1 after the changes
+**862 passed / 214 failed out of 1,076** on real Lune 0.11.1 after the changes
 in this phase; this is the script's own report, not a complete conformance test.
-Before this phase it reported 849/1,076. The file and its expected results were
+Before this phase it reported 856/1,076. The file and its expected results were
 not modified. The local Python suite contains 18 tests; the exact number skipped
 when Luau is unavailable is reported with the run rather than treated as a pass.
 See `CORPUS.md` for the independent obfuscator corpus results.
