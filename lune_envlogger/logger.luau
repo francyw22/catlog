@@ -12,6 +12,7 @@ local CollisionGroups = require('./collision_groups')
 local LogService = require('./log_service')
 local RotationCurve = require('./rotation_curve')
 local Ballistics = require('./ballistics')
+local Path2D = require('./path2d')
 
 function Logger.new(deps, options)
     options = options or {}
@@ -21,7 +22,10 @@ function Logger.new(deps, options)
     local focusedTextBox
     local listenerKind, listenerValue
     local boundActions, actionOrder = {}, 0
+    local renderBindings, renderOrder = {}, 0
     local guiState = {inspectEnabled=true, emotesOpen=false, pausedNotification=true}
+    local notifications, notificationSerial = {}, 0
+    local chatCallbacks, bubbleSettings, localizationEntries = {}, {}, {}
     local cameraRolls, navigationGamepads, persistentPlayers, coreGuiEnabled, soundStartPositions = {}, {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
@@ -81,6 +85,9 @@ function Logger.new(deps, options)
         end
         if kind == 'boolean' then return tostring(value) end
         if names[value] then return names[value] end
+        if mockTypes[value] == 'Path2DControlPoint' then
+            return 'Path2DControlPoint.new(' .. quote(value.Position) .. ', ' .. quote(value.LeftTangent) .. ', ' .. quote(value.RightTangent) .. ')'
+        end
         if mockTypes[value] == 'RotationCurveKey' then
             local constructor = 'RotationCurveKey.new(' .. quote(value.Time) .. ', ' .. quote(value.Value) .. ', '
                 .. quote(value.Interpolation) .. ')'
@@ -128,7 +135,7 @@ function Logger.new(deps, options)
         return table.concat(out, ', ')
     end
     local signalState, connectionState = {}, {}
-    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics
+    local scheduler, spatial, tween, joints, logging, rotationCurves, ballistics, paths2d
     local function disconnect(connection)
         local state = connectionState[connection]
         if state then state.connected = false end
@@ -254,33 +261,42 @@ function Logger.new(deps, options)
         SetImage={'ContextActionService'}, SetPosition={'ContextActionService'}, GetButton={'ContextActionService'},
         IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         IsRunning={'RunService'}, IsRunMode={'RunService'}, IsResimulating={'RunService'}, GetTeams={'Teams'},
+        BindToRenderStep={'RunService'}, UnbindFromRenderStep={'RunService'},
         GetCoreGuiEnabled={'StarterGui'}, SetCoreGuiEnabled={'StarterGui'},
         Create={'TweenService'}, GetValue={'TweenService'}, SmoothDamp={'TweenService'},
         Play={'TweenBase', 'Sound'}, Pause={'TweenBase', 'Sound'}, Cancel={'TweenBase'},
         Stop={'Sound'}, Resume={'Sound'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
-        TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid'},
-        Move={'Humanoid'}, GetMoveVelocity={'Humanoid'},
+        TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'}, MoveTo={'Humanoid', 'Model'},
+        Move={'Humanoid'}, GetMoveVelocity={'Humanoid'}, GetLimb={'Humanoid'}, GetBodyPartR15={'Humanoid'}, GetRelativeVelocityAtFloor={'Humanoid'},
+        PGSIsEnabled={'Workspace'}, UnjoinFromOutsiders={'Workspace'},
         GetStateEnabled={'Humanoid'}, SetStateEnabled={'Humanoid'},
-        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'}, AddAccessory={'Humanoid'}, EquipTool={'Humanoid'}, UnequipTools={'Humanoid'},
+        GetAccessories={'Humanoid'}, RemoveAccessories={'Humanoid'}, AddAccessory={'Humanoid'}, EquipTool={'Humanoid'}, UnequipTools={'Humanoid'}, BuildRigFromAttachments={'Humanoid'},
         GetCurrentLocalToolIcon={'ContextActionService'},
         GetPlayingAnimationTracks={'Humanoid', 'Animator'}, GetGuiInset={'GuiService'},
-        GetInspectMenuEnabled={'GuiService'}, SetInspectMenuEnabled={'GuiService'},
+        GetInspectMenuEnabled={'GuiService'}, SetInspectMenuEnabled={'GuiService'}, CloseInspectMenu={'GuiService'}, GetInsetArea={'GuiService'},
+        SendNotification={'GuiService'}, DismissNotification={'GuiService'}, Select={'GuiService'},
         GetEmotesMenuOpen={'GuiService'}, SetEmotesMenuOpen={'GuiService'},
         GetGameplayPausedNotificationEnabled={'GuiService'}, SetGameplayPausedNotificationEnabled={'GuiService'},
         IsTenFootInterface={'GuiService'},
         Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
         GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
+        GetControlPoint={'Path2D'}, GetControlPoints={'Path2D'}, SetControlPoints={'Path2D'},
+        InsertControlPoint={'Path2D'}, UpdateControlPoint={'Path2D'}, RemoveControlPoint={'Path2D'},
+        GetMaxControlPoints={'Path2D'}, GetPositionOnCurve={'Path2D'}, GetTangentOnCurve={'Path2D'},
         GetKeyAtIndex={'RotationCurve'}, GetKeyIndicesAtTime={'RotationCurve'}, GetKeys={'RotationCurve'},
         GetValueAtTime={'RotationCurve'}, InsertKey={'RotationCurve'}, RemoveKeyAtIndex={'RotationCurve'}, SetKeys={'RotationCurve'},
         CreatePath={'PathfindingService'}, GetWaypoints={'Path'}, ComputeAsync={'Path'},
         GetBaseMaterialOverride={'MaterialService'}, SetBaseMaterialOverride={'MaterialService'}, GetMaterialVariant={'MaterialService'},
         GetListener={'SoundService'}, SetListener={'SoundService'},
+        RegisterChatCallback={'Chat'}, InvokeChatCallback={'Chat'}, SetBubbleChatSettings={'Chat'}, Chat={'Chat'},
+        GetEntries={'LocalizationTable'}, SetEntries={'LocalizationTable'},
+        GetTableEntries={'LocalizationService'}, GetCorescriptLocalizations={'LocalizationService'},
         GetLogHistory={'LogService'}, ClearOutput={'LogService'}, Log={'LogService'},
         Output={'LogService'}, Info={'LogService'}, Warn={'LogService'}, Error={'LogService'},
         GetScale={'Model'}, ScaleTo={'Model'}, AddPersistentPlayer={'Model'},
         RemovePersistentPlayer={'Model'}, GetPersistentPlayers={'Model'},
-        GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
+        GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'}, GetMoonPhase={'Lighting'},
         JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, UrlEncode={'HttpService'},
         GenerateGUID={'HttpService'}, AddItem={'Debris'},
         GetJoints={'BasePart'}, GetConnectedParts={'BasePart'}, GetMass={'BasePart'}, GetConstraints={'Attachment'},
@@ -290,7 +306,7 @@ function Logger.new(deps, options)
         CollisionGroupsAreCollidable={'PhysicsService'}, CollisionGroupSetCollidable={'PhysicsService'},
         Raycast={'WorldRoot'}, GetPartBoundsInBox={'WorldRoot'},
         GetPartBoundsInRadius={'WorldRoot'}, GetPartsInPart={'WorldRoot'},
-        WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'}, GetRenderCFrame={'Camera'},
+        WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'}, GetRenderCFrame={'Camera'}, GetPartsObscuringTarget={'Camera'}, ZoomToExtents={'Camera'},
         GetRoll={'Camera'}, SetRoll={'Camera'},
         ViewportPointToRay={'Camera'}, ScreenPointToRay={'Camera'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
@@ -302,7 +318,8 @@ function Logger.new(deps, options)
         MouseButton2Up={'GuiButton'}, MouseEnter={'GuiObject'}, MouseLeave={'GuiObject'},
         InputBegan={'GuiObject'}, InputChanged={'GuiObject'}, InputEnded={'GuiObject'},
         OnClientEvent={'RemoteEvent', 'UnreliableRemoteEvent'}, OnServerEvent={'RemoteEvent', 'UnreliableRemoteEvent'},
-        Focused={'TextBox'}, FocusLost={'TextBox'}, MessageOut={'LogService'},
+        Focused={'TextBox'}, FocusLost={'TextBox'}, MessageOut={'LogService'}, ControlPointChanged={'Path2D'}, Chatted={'Chat'},
+        SelectionGained={'GuiObject'}, SelectionLost={'GuiObject'},
         CoreGuiChangedSignal={'StarterGui'}, MoveToFinished={'Humanoid'}, Blocked={'Path'}, Unblocked={'Path'}, Played={'Sound'}, Paused={'Sound'},
         Resumed={'Sound'}, Stopped={'Sound'}, Ended={'Sound'}, Loaded={'Sound'},
     }
@@ -328,7 +345,7 @@ function Logger.new(deps, options)
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
         UserInputService=true, GuiService=true, ContextActionService=true, LogService=true, HttpService=true, CollectionService=true,
-        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true,
+        TeleportService=true, Debris=true, PhysicsService=true, Teams=true, PathfindingService=true, MaterialService=true, Chat=true, LocalizationService=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -458,7 +475,7 @@ function Logger.new(deps, options)
                 -- Sound.IsLoaded is a property; DataModel:IsLoaded is a method.
                 if objects[obj] == 'Sound' and key == 'IsLoaded' then return properties[obj].IsLoaded end
                 local method = methods[key]
-                if method then
+                if method and not (objects[obj] == 'DataModel' and serviceNames[key]) then
                     local allowed = restrictedMethods[key]
                     if not allowed then return method end
                     for _, class in ipairs(allowed) do
@@ -547,6 +564,10 @@ function Logger.new(deps, options)
                     parents[player] = obj
                     table.insert(children[obj], player)
                     emit('local ' .. names[player] .. ' = ' .. id .. '.LocalPlayer')
+                    local playerGui = make('PlayerGui')
+                    parents[playerGui] = player
+                    table.insert(children[player], playerGui)
+                    emit('local ' .. names[playerGui] .. ' = ' .. names[player] .. ':WaitForChild("PlayerGui")')
                     return player
                 end
                 for _, child in ipairs(children[obj]) do
@@ -686,6 +707,10 @@ function Logger.new(deps, options)
                         error(key .. ' must be a BasePart or nil', 2)
                     end
                     if key == 'CollisionGroup' and methods.IsA(obj, 'BasePart') then groups.requireGroup(value) end
+                    if objects[obj] == 'GuiService' and key == 'SelectedObject' and value ~= nil
+                        and (not objects[value] or not methods.IsA(value, 'GuiObject')) then
+                        error('SelectedObject must be a GuiObject or nil', 2)
+                    end
                     if objects[obj] == 'Humanoid' and key == 'WalkToPart' and value ~= nil
                         and (not objects[value] or not methods.IsA(value, 'BasePart')) then
                         error('WalkToPart must be a BasePart or nil', 2)
@@ -754,6 +779,10 @@ function Logger.new(deps, options)
                         humanoidWalks[obj] = nil
                     end
                     properties[obj][key] = value
+                    if objects[obj] == 'GuiService' and key == 'SelectedObject' then
+                        if current and connections[current].SelectionLost then fireSignal(connections[current].SelectionLost) end
+                        if value and properties[obj][key] == value and connections[value].SelectionGained then fireSignal(connections[value].SelectionGained) end
+                    end
                     if objects[obj] == 'Camera' and key == 'CameraType' and deps.roblox.Enum
                         and current == deps.roblox.Enum.CameraType.Scriptable and value ~= current then
                         cameraRolls[obj] = nil
@@ -977,6 +1006,11 @@ function Logger.new(deps, options)
         if destroyed[obj] then return end
         destroyed[obj] = true
         humanoidMoveInputs[obj] = nil
+        localizationEntries[obj] = nil
+        local guiServiceInstance = services.GuiService
+        if guiServiceInstance and properties[guiServiceInstance].SelectedObject == obj then
+            guiServiceInstance.SelectedObject = nil
+        end
         if humanoidWalks[obj] then
             scheduler.task.cancel(humanoidWalks[obj])
             humanoidWalks[obj] = nil
@@ -1038,6 +1072,14 @@ function Logger.new(deps, options)
             cameraRolls[copy] = cameraRolls[original]
             soundStartPositions[copy] = soundStartPositions[original]
             if rotationCurves and objects[original] == 'RotationCurve' then rotationCurves.copy(original, copy) end
+            if paths2d and objects[original] == 'Path2D' then paths2d.copy(original, copy) end
+            if objects[original] == 'LocalizationTable' and localizationEntries[original] then
+                local entries = {}
+                for i, entry in ipairs(localizationEntries[original]) do
+                    entries[i] = table.clone(entry); entries[i].Values = table.clone(entry.Values)
+                end
+                localizationEntries[copy] = entries
+            end
             attributes[copy] = table.clone(attributes[original])
             tags[copy] = table.clone(tags[original])
             local index = 0
@@ -1307,6 +1349,10 @@ function Logger.new(deps, options)
             update.obj.CFrame = update.frame
         end
     end
+    function methods:GetMoonPhase()
+        assert(objects[self] == 'Lighting', 'GetMoonPhase requires Lighting')
+        return 0.75 -- Roblox documents this as a fixed, non-configurable phase.
+    end
     function methods:GetMinutesAfterMidnight()
         assert(objects[self] == 'Lighting', 'GetMinutesAfterMidnight is only available on Lighting')
         return properties[self].ClockTime * 60
@@ -1339,6 +1385,48 @@ function Logger.new(deps, options)
         cameraRolls[self] = value
         emit(names[self] .. ':SetRoll(' .. quote(value) .. ')')
     end
+    function methods:ZoomToExtents(boxFrame, boxSize)
+        assert(objects[self] == 'Camera' and environment.typeof(boxFrame) == 'CFrame' and environment.typeof(boxSize) == 'Vector3', 'ZoomToExtents expects CFrame and Vector3')
+        assert(boxSize.X >= 0 and boxSize.Y >= 0 and boxSize.Z >= 0, 'bounding box size must be nonnegative')
+        local viewport = properties[self].ViewportSize
+        assert(viewport.X > 0 and viewport.Y > 0, 'camera viewport must be nonempty')
+        local rotation = properties[self].CFrame.Rotation
+        local tanY = math.tan(math.rad(properties[self].FieldOfView) / 2)
+        local tanX = tanY * viewport.X / viewport.Y
+        local distance = 0.01
+        for x = -1, 1, 2 do for y = -1, 1, 2 do for z = -1, 1, 2 do
+            local corner = boxFrame:PointToWorldSpace(deps.roblox.Vector3.new(x * boxSize.X / 2, y * boxSize.Y / 2, z * boxSize.Z / 2))
+            local localCorner = rotation:VectorToObjectSpace(corner - boxFrame.Position)
+            distance = math.max(distance, localCorner.Z + math.abs(localCorner.X) / tanX,
+                localCorner.Z + math.abs(localCorner.Y) / tanY, localCorner.Z + 0.01)
+        end end end
+        self.CFrame = deps.roblox.CFrame.new(boxFrame.Position) * rotation * deps.roblox.CFrame.new(0, 0, distance)
+        emit(names[self] .. ':ZoomToExtents(' .. args(boxFrame, boxSize) .. ')')
+    end
+    function methods:GetPartsObscuringTarget(castPoints, ignoreList)
+        assert(objects[self] == 'Camera' and spatial and type(castPoints) == 'table' and type(ignoreList) == 'table', 'expected cast points and ignore list')
+        for _, point in ipairs(castPoints) do assert(environment.typeof(point) == 'Vector3', 'cast points must be Vector3') end
+        for _, item in ipairs(ignoreList) do assert(objects[item], 'ignore list must contain Instances') end
+        local world = services.Workspace
+        local origin = properties[self].CFrame.Position
+        local found, result = {}, {}
+        for _, point in ipairs(castPoints) do
+            local direction = point - origin
+            if direction.Magnitude > 0 then
+                local params = environment.RaycastParams.new()
+                local ignored = table.clone(ignoreList)
+                for _ = 1, #methods.GetDescendants(world) + 1 do
+                    params.FilterDescendantsInstances = ignored
+                    local hit = spatial.raycast(world, origin, direction, params)
+                    if not hit then break end
+                    local item = hit.Instance
+                    table.insert(ignored, item)
+                    if not found[item] then found[item] = true; table.insert(result, item) end
+                end
+            end
+        end
+        return result
+    end
     function methods:GetRenderCFrame()
         assert(objects[self] == 'Camera', 'GetRenderCFrame is only available on Camera')
         -- The explicitly simulated roll is applied after CFrame; VR is absent.
@@ -1369,6 +1457,47 @@ function Logger.new(deps, options)
         emit(names[self] .. ':AddItem(' .. args(item, lifetime) .. ')')
         scheduler.task.delay(math.max(0, lifetime), function() item:Destroy() end)
     end
+    local function path2d(self)
+        assert(objects[self] == 'Path2D' and paths2d, 'Path2D is unavailable')
+    end
+    local function pointChanged(self)
+        if connections[self].ControlPointChanged then fireSignal(connections[self].ControlPointChanged) end
+    end
+    function methods:GetControlPoints() path2d(self); return paths2d.get(self) end
+    function methods:GetControlPoint(index)
+        path2d(self)
+        local points = paths2d.get(self)
+        assert(type(index) == 'number' and index % 1 == 0 and index >= 1 and index <= #points, 'invalid control point index')
+        return points[index]
+    end
+    function methods:GetMaxControlPoints() path2d(self); return 100 end
+    function methods:SetControlPoints(points)
+        path2d(self); paths2d.set(self, points)
+        local parts = {}
+        for i, value in ipairs(points) do parts[i] = quote(value) end
+        emit(names[self] .. ':SetControlPoints({' .. table.concat(parts, ', ') .. '})')
+        pointChanged(self)
+    end
+    function methods:InsertControlPoint(index, point)
+        path2d(self); paths2d.insert(self, index, point)
+        emit(names[self] .. ':InsertControlPoint(' .. args(index, point) .. ')'); pointChanged(self)
+    end
+    function methods:UpdateControlPoint(index, point)
+        path2d(self); paths2d.update(self, index, point)
+        emit(names[self] .. ':UpdateControlPoint(' .. args(index, point) .. ')'); pointChanged(self)
+    end
+    function methods:RemoveControlPoint(index)
+        path2d(self); paths2d.remove(self, index)
+        emit(names[self] .. ':RemoveControlPoint(' .. quote(index) .. ')'); pointChanged(self)
+    end
+    local function samplePath(self, t)
+        path2d(self)
+        local parent = parents[self]
+        local size = parent and methods.IsA(parent, 'GuiObject') and parent.AbsoluteSize or deps.roblox.Vector2.new(800, 600)
+        return paths2d.sample(self, t, size)
+    end
+    function methods:GetPositionOnCurve(t) local position = samplePath(self, t); return position end
+    function methods:GetTangentOnCurve(t) local _, tangent = samplePath(self, t); return tangent end
     local function rotationCurve(self)
         assert(objects[self] == 'RotationCurve' and rotationCurves, 'RotationCurve is unavailable')
     end
@@ -1419,6 +1548,49 @@ function Logger.new(deps, options)
             end
         end
         return result
+    end
+    function methods:BuildRigFromAttachments()
+        assert(objects[self] == 'Humanoid', 'BuildRigFromAttachments requires a Humanoid')
+        local character = parents[self]
+        assert(character and methods.IsA(character, 'Model'), 'Humanoid must belong to a Model')
+        local root = methods.FindFirstChild(character, 'HumanoidRootPart')
+        assert(root and methods.IsA(root, 'BasePart'), 'Humanoid root part is required')
+        local parts, visited, queue = {}, {[root]=true}, {root}
+        for _, item in ipairs(methods.GetDescendants(character)) do
+            if methods.IsA(item, 'BasePart') and parents[item] == character then table.insert(parts, item) end
+        end
+        emit(names[self] .. ':BuildRigFromAttachments()')
+        local i = 1
+        while i <= #queue do
+            local current = queue[i]; i += 1
+            for _, attach in ipairs(children[current]) do
+                if methods.IsA(attach, 'Attachment') and string.match(attach.Name, 'RigAttachment$') then
+                    for _, other in ipairs(parts) do
+                        if not visited[other] then
+                            local match = methods.FindFirstChild(other, attach.Name)
+                            if match and methods.IsA(match, 'Attachment') then
+                                local motor
+                                for _, existing in ipairs(children[current]) do
+                                    if methods.IsA(existing, 'Motor6D') and properties[existing].Part0 == current
+                                        and properties[existing].Part1 == other then motor = existing; break end
+                                end
+                                if not motor then
+                                    motor = make('Motor6D')
+                                    emit('local ' .. names[motor] .. ' = Instance.new("Motor6D")')
+                                    motor.Name = string.gsub(attach.Name, 'RigAttachment$', '')
+                                    motor.Part0, motor.Part1 = current, other
+                                    motor.Parent = current
+                                end
+                                motor.C0, motor.C1 = attach.CFrame, match.CFrame
+                                visited[other] = true
+                                table.insert(queue, other)
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
     function methods:AddAccessory(accessory)
         assert(objects[self] == 'Humanoid' and objects[accessory] and methods.IsA(accessory, 'Accessory'), 'AddAccessory requires an Accessory')
@@ -1497,6 +1669,78 @@ function Logger.new(deps, options)
         guiService(self); assert(type(value) == 'boolean', 'expected a boolean')
         guiState[field] = value
         emit(names[self] .. ':' .. method .. '(' .. quote(value) .. ')')
+    end
+    function methods:Select(selectionParent)
+        guiService(self); assert(objects[selectionParent], 'selectionParent must be an Instance')
+        local ancestor, playerGui = selectionParent, nil
+        while ancestor do
+            if methods.IsA(ancestor, 'PlayerGui') then playerGui = ancestor; break end
+            ancestor = parents[ancestor]
+        end
+        assert(playerGui, 'selectionParent must be a PlayerGui or descendant')
+        local best, bestOrder
+        local viewport = options.viewportSize or {800, 600}
+        for _, candidate in ipairs(methods.GetDescendants(selectionParent)) do
+            if methods.IsA(candidate, 'GuiObject') and candidate.Selectable then
+                local visible, node = true, candidate
+                while node and node ~= playerGui do
+                    if methods.IsA(node, 'GuiObject') and properties[node].Visible == false then visible = false; break end
+                    if methods.IsA(node, 'LayerCollector') and properties[node].Enabled == false then visible = false; break end
+                    node = parents[node]
+                end
+                local pos, size = candidate.AbsolutePosition, candidate.AbsoluteSize
+                local onScreen = pos and size and size.X > 0 and size.Y > 0 and pos.X < viewport[1]
+                    and pos.Y < viewport[2] and pos.X + size.X > 0 and pos.Y + size.Y > 0
+                local order = candidate.SelectionOrder or 0
+                if visible and onScreen and (bestOrder == nil or order < bestOrder) then best, bestOrder = candidate, order end
+            end
+        end
+        emit(names[self] .. ':Select(' .. quote(selectionParent) .. ')')
+        if best then self.SelectedObject = best end
+    end
+    function methods:SendNotification(info)
+        guiService(self); assert(type(info) == 'table', 'notificationInfo must be a table')
+        for _, key in ipairs({'Title', 'Text', 'Icon'}) do
+            assert(info[key] == nil or type(info[key]) == 'string', key .. ' must be a string')
+        end
+        for _, key in ipairs({'OnDisplay', 'OnDismiss'}) do
+            assert(info[key] == nil or type(info[key]) == 'function', key .. ' must be a function')
+        end
+        assert(info.Buttons == nil or type(info.Buttons) == 'table', 'Buttons must be an array')
+        if info.Buttons then
+            for _, button in ipairs(info.Buttons) do
+                assert(type(button) == 'table' and type(button.Text) == 'string'
+                    and environment.typeof(button.ButtonType) == 'EnumItem'
+                    and button.ButtonType.EnumType == deps.roblox.Enum.NotificationButtonType
+                    and type(button.OnActivated) == 'function', 'invalid notification button')
+            end
+        end
+        notificationSerial += 1
+        local id = 'mock-notification-' .. tostring(notificationSerial)
+        notifications[id] = {onDismiss=info.OnDismiss}
+        emit('local ' .. id:gsub('%-', '_') .. ' = ' .. names[self] .. ':SendNotification(' .. quote(info) .. ')')
+        if info.OnDisplay then scheduler.invoke(info.OnDisplay) end
+        return id
+    end
+    function methods:DismissNotification(id)
+        guiService(self); assert(type(id) == 'string', 'notificationId must be a string')
+        local entry = notifications[id]
+        emit(names[self] .. ':DismissNotification(' .. quote(id) .. ')')
+        if not entry then return false end
+        notifications[id] = nil
+        if entry.onDismiss then scheduler.invoke(entry.onDismiss) end
+        return true
+    end
+    function methods:CloseInspectMenu()
+        guiService(self)
+        -- No inspection menu is created in the headless client.
+        emit(names[self] .. ':CloseInspectMenu()')
+    end
+    function methods:GetInsetArea(inset)
+        guiService(self)
+        assert(deps.roblox.Enum and environment.typeof(inset) == 'EnumItem' and inset.EnumType == deps.roblox.Enum.ScreenInsets, 'expected ScreenInsets')
+        local viewport = options.viewportSize or {800, 600}
+        return deps.roblox.Rect.new(0, 0, viewport[1], viewport[2])
     end
     function methods:GetInspectMenuEnabled() guiService(self); return guiState.inspectEnabled end
     function methods:SetInspectMenuEnabled(value) setGuiState(self, 'inspectEnabled', 'SetInspectMenuEnabled', value) end
@@ -1715,6 +1959,97 @@ function Logger.new(deps, options)
     end
     local function validateLogService(self)
         assert(objects[self] == 'LogService' and logging, 'LogService is unavailable')
+    end
+    local function copyLocalizationEntries(entries)
+        assert(type(entries) == 'table', 'entries must be an array')
+        local result, keys = {}, {}
+        for i, entry in ipairs(entries) do
+            assert(type(entry) == 'table', 'entry must be a dictionary')
+            local copy = {}
+            for _, field in ipairs({'Key', 'Source', 'Context', 'Example'}) do
+                assert(entry[field] == nil or type(entry[field]) == 'string', 'entry fields must be strings')
+                copy[field] = entry[field] or ''
+            end
+            assert(not (copy.Key ~= '' and keys[copy.Key]), 'duplicate localization key')
+            if copy.Key ~= '' then keys[copy.Key] = true end
+            assert(entry.Values == nil or type(entry.Values) == 'table', 'Values must be a dictionary')
+            copy.Values = {}
+            for locale, value in pairs(entry.Values or {}) do
+                assert(type(locale) == 'string' and type(value) == 'string', 'translations must be strings')
+                copy.Values[locale] = value
+            end
+            result[i] = copy
+        end
+        return result
+    end
+    function methods:SetEntries(entries)
+        assert(objects[self] == 'LocalizationTable', 'SetEntries requires LocalizationTable')
+        localizationEntries[self] = copyLocalizationEntries(entries)
+        emit(names[self] .. ':SetEntries(' .. quote(entries) .. ')')
+    end
+    function methods:GetEntries()
+        assert(objects[self] == 'LocalizationTable', 'GetEntries requires LocalizationTable')
+        return copyLocalizationEntries(localizationEntries[self] or {})
+    end
+    function methods:GetCorescriptLocalizations()
+        assert(objects[self] == 'LocalizationService', 'GetCorescriptLocalizations requires LocalizationService')
+        return {} -- No CoreScripts or built-in localization tables are loaded.
+    end
+    function methods:GetTableEntries(instance)
+        assert(objects[self] == 'LocalizationService' and (instance == nil or objects[instance]), 'invalid localization instance')
+        local result, seen = {}, {}
+        local function append(tableObject)
+            if not seen[tableObject] then
+                seen[tableObject] = true
+                table.insert(result, methods.GetEntries(tableObject))
+            end
+        end
+        local current = instance
+        while current do
+            if methods.IsA(current, 'GuiBase2d') and properties[current].RootLocalizationTable then
+                local tableObject = properties[current].RootLocalizationTable
+                while tableObject and objects[tableObject] == 'LocalizationTable' do
+                    append(tableObject); tableObject = parents[tableObject]
+                end
+                break
+            end
+            current = parents[current]
+        end
+        local function addTree(node)
+            for _, child in ipairs(children[node]) do
+                if objects[child] == 'LocalizationTable' then addTree(child); append(child) end
+            end
+        end
+        addTree(self)
+        return result
+    end
+    function methods:RegisterChatCallback(kind, callback)
+        assert(objects[self] == 'Chat', 'RegisterChatCallback requires Chat')
+        inputEnum(kind, deps.roblox.Enum.ChatCallbackType)
+        assert(kind ~= deps.roblox.Enum.ChatCallbackType.OnServerReceivingMessage, 'server chat callback unavailable in client mode')
+        assert(type(callback) == 'function', 'callback must be a function')
+        chatCallbacks[kind] = callback
+        emit(names[self] .. ':RegisterChatCallback(' .. args(kind, callback) .. ')')
+    end
+    function methods:InvokeChatCallback(kind, ...)
+        assert(objects[self] == 'Chat', 'InvokeChatCallback requires Chat')
+        inputEnum(kind, deps.roblox.Enum.ChatCallbackType)
+        local callback = chatCallbacks[kind]
+        assert(callback, 'chat callback is not registered')
+        emit(names[self] .. ':InvokeChatCallback(' .. args(kind, ...) .. ')')
+        return callback(...)
+    end
+    function methods:SetBubbleChatSettings(settings)
+        assert(objects[self] == 'Chat' and type(settings) == 'table', 'expected bubble chat settings')
+        for key, value in pairs(settings) do bubbleSettings[key] = value end
+        emit(names[self] .. ':SetBubbleChatSettings(' .. quote(settings) .. ')')
+    end
+    function methods:Chat(part, message, color)
+        assert(objects[self] == 'Chat' and objects[part] and type(message) == 'string', 'Chat requires an Instance and message')
+        color = color or deps.roblox.Enum.ChatColor.Blue
+        inputEnum(color, deps.roblox.Enum.ChatColor)
+        emit(names[self] .. ':Chat(' .. args(part, message, color) .. ')')
+        if connections[self].Chatted then fireSignal(connections[self].Chatted, part, message, color) end
     end
     local function materialOverrideProperty(self, material)
         assert(objects[self] == 'MaterialService' and deps.roblox.Enum, 'MaterialService is unavailable')
@@ -1981,12 +2316,71 @@ function Logger.new(deps, options)
             if connections[self]['property:MoveDirection'] then fireSignal(connections[self]['property:MoveDirection']) end
         end
     end
+    local r15BodyParts = {Head=true, UpperTorso=true, LowerTorso=true, HumanoidRootPart=true,
+        LeftUpperArm=true, LeftLowerArm=true, LeftHand=true, RightUpperArm=true, RightLowerArm=true, RightHand=true,
+        LeftUpperLeg=true, LeftLowerLeg=true, LeftFoot=true, RightUpperLeg=true, RightLowerLeg=true, RightFoot=true}
+    function methods:GetBodyPartR15(part)
+        assert(objects[self] == 'Humanoid' and deps.roblox.Enum and objects[part] and methods.IsA(part, 'BasePart'), 'GetBodyPartR15 requires a BasePart')
+        if parents[self] == nil or parents[part] ~= parents[self] then return deps.roblox.Enum.BodyPartR15.Unknown end
+        local name = properties[part].Name
+        if name == 'HumanoidRootPart' then name = 'RootPart' end
+        return r15BodyParts[properties[part].Name] and deps.roblox.Enum.BodyPartR15[name] or deps.roblox.Enum.BodyPartR15.Unknown
+    end
+    function methods:GetLimb(part)
+        assert(objects[self] == 'Humanoid' and deps.roblox.Enum and objects[part] and methods.IsA(part, 'BasePart'), 'GetLimb requires a BasePart')
+        assert(parents[self] ~= nil and parents[part] == parents[self], 'part must belong to the humanoid character')
+        local name = properties[part].Name
+        local limb
+        if name == 'Head' then limb = 'Head'
+        elseif name == 'Torso' or name == 'UpperTorso' or name == 'LowerTorso' then limb = 'Torso'
+        elseif name == 'Left Arm' or name == 'LeftUpperArm' or name == 'LeftLowerArm' or name == 'LeftHand' then limb = 'LeftArm'
+        elseif name == 'Right Arm' or name == 'RightUpperArm' or name == 'RightLowerArm' or name == 'RightHand' then limb = 'RightArm'
+        elseif name == 'Left Leg' or name == 'LeftUpperLeg' or name == 'LeftLowerLeg' or name == 'LeftFoot' then limb = 'LeftLeg'
+        elseif name == 'Right Leg' or name == 'RightUpperLeg' or name == 'RightLowerLeg' or name == 'RightFoot' then limb = 'RightLeg'
+        else limb = 'Unknown' end
+        return deps.roblox.Enum.Limb[limb]
+    end
+    function methods:GetRelativeVelocityAtFloor()
+        assert(objects[self] == 'Humanoid', 'GetRelativeVelocityAtFloor requires a Humanoid')
+        local parent = parents[self]
+        local root = parent and methods.FindFirstChild(parent, 'HumanoidRootPart')
+        if root and methods.IsA(root, 'BasePart') then
+            error('relative floor velocity requires unsupported floor physics', 2)
+        end
+        return deps.roblox.Vector3.new(0, 0, 0)
+    end
     function methods:GetMoveVelocity()
         assert(objects[self] == 'Humanoid', 'GetMoveVelocity requires a Humanoid')
         return properties[self].MoveDirection * properties[self].WalkSpeed * (humanoidMoveInputs[self] or 0)
     end
     function methods:MoveTo(location, part)
-        assert(objects[self] == 'Humanoid' and environment.typeof(location) == 'Vector3', 'MoveTo expects a Vector3')
+        assert(environment.typeof(location) == 'Vector3', 'MoveTo expects a Vector3')
+        if methods.IsA(self, 'Model') then
+            assert(part == nil, 'Model:MoveTo takes one argument')
+            -- Obstacle avoidance requires engine collision geometry, including terrain.
+            -- Do not silently pretend to solve it when the model is in the world.
+            if services.Workspace and methods.IsDescendantOf(self, services.Workspace) then
+                error('Model:MoveTo obstacle avoidance is unavailable in Workspace', 2)
+            end
+            local root = properties[self].PrimaryPart
+            if not root then
+                for _, item in ipairs(methods.GetDescendants(self)) do
+                    if methods.IsA(item, 'BasePart') then root = item; break end
+                end
+            end
+            if root then
+                local old = properties[root].CFrame
+                local target = deps.roblox.CFrame.new(location)
+                local transform = target * old:Inverse()
+                for _, item in ipairs(methods.GetDescendants(self)) do
+                    if methods.IsA(item, 'BasePart') then item.CFrame = transform * properties[item].CFrame end
+                end
+                modelPivots[self] = target
+            end
+            emit(names[self] .. ':MoveTo(' .. quote(location) .. ')')
+            return
+        end
+        assert(objects[self] == 'Humanoid', 'MoveTo requires a Humanoid or Model')
         assert(part == nil or (objects[part] and methods.IsA(part, 'BasePart')), 'MoveTo part must be a BasePart or nil')
         if humanoidWalks[self] then scheduler.task.cancel(humanoidWalks[self]); humanoidWalks[self] = nil end
         emit(names[self] .. ':MoveTo(' .. args(location, part) .. ')')
@@ -2053,6 +2447,40 @@ function Logger.new(deps, options)
         assert(self == game, 'IsLoaded is only available on DataModel')
         return true
     end
+    function methods:BindToRenderStep(name, priority, callback)
+        assert(objects[self] == 'RunService', 'BindToRenderStep requires RunService')
+        assert(type(name) == 'string' and type(priority) == 'number' and priority == priority
+            and math.abs(priority) < math.huge and type(callback) == 'function', 'invalid render binding')
+        renderOrder += 1
+        renderBindings[name] = {callback=callback, priority=priority, order=renderOrder}
+        emit(names[self] .. ':BindToRenderStep(' .. args(name, priority, callback) .. ')')
+    end
+    function methods:UnbindFromRenderStep(name)
+        assert(objects[self] == 'RunService' and type(name) == 'string', 'UnbindFromRenderStep requires a name')
+        renderBindings[name] = nil
+        emit(names[self] .. ':UnbindFromRenderStep(' .. quote(name) .. ')')
+    end
+    function methods:UnjoinFromOutsiders(parts)
+        assert(objects[self] == 'Workspace' and type(parts) == 'table', 'UnjoinFromOutsiders expects a list of parts')
+        local selected, serialized = {}, {}
+        for i, part in ipairs(parts) do
+            assert(objects[part] and methods.IsA(part, 'BasePart'), 'list must contain BaseParts')
+            selected[part] = true; serialized[i] = quote(part)
+        end
+        local toDestroy = {}
+        for _, item in ipairs(methods.GetDescendants(self)) do
+            if methods.IsA(item, 'JointInstance') or methods.IsA(item, 'WeldConstraint') then
+                local a, b = properties[item].Part0, properties[item].Part1
+                if a and b and (not not selected[a]) ~= (not not selected[b]) then table.insert(toDestroy, item) end
+            end
+        end
+        emit(names[self] .. ':UnjoinFromOutsiders({' .. table.concat(serialized, ', ') .. '})')
+        for _, item in ipairs(toDestroy) do destroyRecursive(item) end
+    end
+    function methods:PGSIsEnabled()
+        assert(objects[self] == 'Workspace', 'PGSIsEnabled requires Workspace')
+        return false -- This implementation has no PGS solver.
+    end
     function methods:IsClient()
         assert(objects[self] == 'RunService', 'IsClient is only available on RunService')
         return true
@@ -2117,6 +2545,16 @@ function Logger.new(deps, options)
         onWait = function(duration) recordCall('task.wait', duration) end,
         onAdvance = function(delta)
             if ballistics and services.Workspace then ballistics.advance(services.Workspace, delta) end
+            -- One simulated render step per virtual-clock advance, not a frame loop.
+            local snapshot = {}
+            for name, binding in pairs(renderBindings) do table.insert(snapshot, {name=name, binding=binding}) end
+            table.sort(snapshot, function(a, b)
+                if a.binding.priority == b.binding.priority then return a.binding.order < b.binding.order end
+                return a.binding.priority < b.binding.priority
+            end)
+            for _, entry in ipairs(snapshot) do
+                if renderBindings[entry.name] == entry.binding then scheduler.invoke(entry.binding.callback, delta) end
+            end
         end,
     })
     logging = LogService.new({enum=deps.roblox.Enum, clock=scheduler.clock,
@@ -2165,6 +2603,10 @@ function Logger.new(deps, options)
     if deps.roblox.Vector3 and deps.roblox.CFrame then
         ballistics = Ballistics.new(deps, {properties=properties, parents=parents,
             isA=methods.IsA, getDescendants=methods.GetDescendants})
+    end
+    if deps.roblox.UDim2 and deps.roblox.Vector2 then
+        paths2d = Path2D.new(deps, {mockTypes=mockTypes, closed=function(obj) return properties[obj].Closed end})
+        environment.Path2DControlPoint = paths2d.Key
     end
     if deps.roblox.Enum and deps.roblox.CFrame then
         rotationCurves = RotationCurve.new(deps, {mockTypes=mockTypes})

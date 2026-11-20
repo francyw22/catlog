@@ -19,7 +19,8 @@ simulated viewport, simplified GUI layout and focus, headless input and action
 registry, a bounded LogService history, lighting clock, JSON, delayed debris,
 virtual-time property tweens, limited free-flight ballistics, logical sound transport,
 UUID v4 generation, material override and variant lookup, sound listener state,
-player tool parenting and accessory attachment welds, constant and linear rotation curves,
+player tool parenting, accessory and rig attachment joints, Path2D cubic
+sampling, local chat callbacks and localization table storage, constant and linear rotation curves,
 selected Humanoid state and health, client-player and scalar-property defaults,
 a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
@@ -40,7 +41,9 @@ constraints and rotational dynamics. Sounds are not loaded or rendered. Humanoid
 Move and MoveTo do not simulate locomotion; camera-relative Move and path
 computation explicitly error. No connected gamepads or scrolling inertia are
 simulated. Tool equipment does not create grips or fire equip/activation events,
-and material variants do not render. A collision-group registry filters
+and material variants do not render. Path2D has no rendering or arc-length
+sampling. Chat and localization lack delivery, filtering and cloud data. Render
+callbacks run once per virtual clock advance rather than once per actual frame. A collision-group registry filters
 queries, but does not implement physical collision simulation. Input and GUI
 are headless: there are no connected devices, input dispatch, touch buttons or
 rendered menus. Query calls and returned results are not currently reconstructed

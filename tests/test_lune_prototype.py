@@ -389,6 +389,76 @@ starter:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
 assert(starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and starter:GetCoreGuiEnabled(Enum.CoreGuiType.All))
 assert(changedCore[Enum.CoreGuiType.Chat] == true)
 assert(not pcall(function() starter:SetCoreGuiEnabled(Enum.Material.Plastic, true) end))
+assert(game:GetService('Lighting'):GetMoonPhase() == 0.75)
+local guiService = game:GetService('GuiService')
+local insetArea = guiService:GetInsetArea(Enum.ScreenInsets.None)
+assert(insetArea.Min == Vector2.zero and insetArea.Max == Vector2.new(800, 600))
+assert(not pcall(function() guiService:GetInsetArea(Enum.Material.Plastic) end))
+guiService:CloseInspectMenu()
+do
+local playerGui = game:GetService('Players').LocalPlayer:FindFirstChildOfClass('PlayerGui')
+assert(playerGui)
+local screen = Instance.new('ScreenGui', playerGui)
+local panel = Instance.new('Frame', screen)
+panel.Size = UDim2.fromOffset(300, 300)
+local high = Instance.new('TextButton', panel)
+high.Size = UDim2.fromOffset(50, 50)
+high.SelectionOrder = 5
+local low = Instance.new('TextButton', panel)
+low.Size = UDim2.fromOffset(50, 50)
+low.SelectionOrder = 2
+local gained, lost = 0, 0
+low.SelectionGained:Connect(function() gained += 1 end)
+low.SelectionLost:Connect(function() lost += 1 end)
+guiService:Select(panel)
+assert(guiService.SelectedObject == low and gained == 1)
+low.Visible = false
+guiService:Select(panel)
+assert(guiService.SelectedObject == high and lost == 1)
+assert(not pcall(function() guiService.SelectedObject = Instance.new('Part') end))
+guiService.SelectedObject = nil
+screen:Destroy()
+end
+local displayed, dismissed = 0, 0
+local notification = guiService:SendNotification({Title='Alert', Text='Example',
+    OnDisplay=function() displayed += 1 end, OnDismiss=function() dismissed += 1 end})
+assert(type(notification) == 'string' and notification ~= '' and displayed == 1)
+assert(guiService:DismissNotification(notification) and dismissed == 1)
+assert(not guiService:DismissNotification(notification) and dismissed == 1)
+assert(not pcall(function() guiService:SendNotification({Title=1}) end))
+do
+local localization = game:GetService('LocalizationService')
+assert(#localization:GetCorescriptLocalizations() == 0 and #localization:GetTableEntries(nil) == 0)
+local parentTable = Instance.new('LocalizationTable', localization)
+parentTable:SetEntries({{Key='greeting', Source='Hello', Values={es='Hola'}}})
+local childTable = Instance.new('LocalizationTable', parentTable)
+childTable:SetEntries({{Key='goodbye', Source='Bye', Values={es='Adiós'}}})
+local entries = localization:GetTableEntries(nil)
+assert(#entries == 2 and entries[1][1].Key == 'goodbye' and entries[2][1].Values.es == 'Hola')
+entries[2][1].Values.es = 'changed'
+assert(parentTable:GetEntries()[1].Values.es == 'Hola')
+local clone = parentTable:Clone()
+parentTable:SetEntries({})
+assert(clone:GetEntries()[1].Values.es == 'Hola')
+assert(not pcall(function() childTable:SetEntries({{Key='x'}, {Key='x'}}) end))
+parentTable:Destroy()
+end
+do
+local chat = game:GetService('Chat')
+assert(game.Chat == chat)
+local chatKind = Enum.ChatCallbackType.OnClientFormattingMessage
+assert(not pcall(function() chat:InvokeChatCallback(chatKind) end))
+chat:RegisterChatCallback(chatKind, function(message, extra) return message .. extra, 42 end)
+local formatted, second = chat:InvokeChatCallback(chatKind, 'hi', '!')
+assert(formatted == 'hi!' and second == 42)
+assert(not pcall(function() chat:RegisterChatCallback(Enum.ChatCallbackType.OnServerReceivingMessage, function() end) end))
+local chatted
+chat.Chatted:Connect(function(part, message, color) chatted = {part, message, color} end)
+local chatPart = Instance.new('Part')
+chat:Chat(chatPart, 'hello')
+assert(chatted[1] == chatPart and chatted[2] == 'hello' and chatted[3] == Enum.ChatColor.Blue)
+chat:SetBubbleChatSettings({TextSize=18})
+end
 local input = game:GetService('UserInputService')
 assert(input.MouseBehavior == Enum.MouseBehavior.Default and input.MouseDeltaSensitivity == 1 and input.MouseIconEnabled)
 input.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -659,6 +729,13 @@ local toolHumanoid = Instance.new('Humanoid', character)
 local head = Instance.new('Part', character)
 head.Name = 'Head'
 head.CFrame = CFrame.new(1, 4, 3)
+assert(toolHumanoid:GetLimb(head) == Enum.Limb.Head and toolHumanoid:GetBodyPartR15(head) == Enum.BodyPartR15.Head)
+local leftFoot = Instance.new('Part', character)
+leftFoot.Name = 'LeftFoot'
+assert(toolHumanoid:GetLimb(leftFoot) == Enum.Limb.LeftLeg and toolHumanoid:GetBodyPartR15(leftFoot) == Enum.BodyPartR15.LeftFoot)
+local outsider = Instance.new('Part')
+assert(toolHumanoid:GetBodyPartR15(outsider) == Enum.BodyPartR15.Unknown)
+assert(not pcall(function() toolHumanoid:GetLimb(outsider) end))
 local headAttach = Instance.new('Attachment', head)
 headAttach.Name = 'HatAttachment'
 headAttach.CFrame = CFrame.new(0, 1, 0)
@@ -718,17 +795,129 @@ assert(not pcall(function() soundService:SetListener(Enum.ListenerType.ObjectCFr
 soundService:SetListener(Enum.ListenerType.Camera)
 kind, listener = soundService:GetListener()
 assert(kind == Enum.ListenerType.Camera and listener == nil)
+local runService = game:GetService('RunService')
+local renderCalls = {}
+runService:BindToRenderStep('late', 200, function(dt) table.insert(renderCalls, {'late', dt}) end)
+runService:BindToRenderStep('early', 100, function(dt) table.insert(renderCalls, {'early', dt}) end)
+task.wait(0.1)
+assert(#renderCalls == 2 and renderCalls[1][1] == 'early' and renderCalls[2][1] == 'late')
+assert(math.abs(renderCalls[1][2] - 0.1) < 0.0001)
+runService:UnbindFromRenderStep('early')
+runService:UnbindFromRenderStep('late')
+runService:UnbindFromRenderStep('unknown')
+task.wait(0.1)
+assert(#renderCalls == 2)
+assert(not pcall(function() runService:BindToRenderStep('bad', 1, 'not a function') end))
+do
+local camera = Instance.new('Camera')
+camera.CFrame = CFrame.new(5000, 5000, 5000)
+local boxFrame = CFrame.new(5000, 5000, 4970) * CFrame.Angles(0, 0.4, 0)
+local boxSize = Vector3.new(8, 6, 4)
+camera:ZoomToExtents(boxFrame, boxSize)
+for x = -1, 1, 2 do for y = -1, 1, 2 do for z = -1, 1, 2 do
+    local vertex = boxFrame:PointToWorldSpace(Vector3.new(x*4, y*3, z*2))
+    local p, visible = camera:WorldToViewportPoint(vertex)
+    assert(visible and p.X >= -0.01 and p.X <= 800.01 and p.Y >= -0.01 and p.Y <= 600.01)
+end end end
+camera.CFrame = CFrame.new(5000, 5000, 5000)
+local obstacle1 = Instance.new('Part', workspace)
+obstacle1.Anchored = true
+obstacle1.CFrame = CFrame.new(5000, 5000, 4990)
+local obstacle2 = Instance.new('Part', workspace)
+obstacle2.Anchored = true
+obstacle2.CFrame = CFrame.new(5000, 5000, 4980)
+local hits = camera:GetPartsObscuringTarget({Vector3.new(5000, 5000, 4970)}, {})
+assert(#hits == 2 and table.find(hits, obstacle1) and table.find(hits, obstacle2))
+hits = camera:GetPartsObscuringTarget({Vector3.new(5000, 5000, 4970)}, {obstacle1})
+assert(#hits == 1 and hits[1] == obstacle2)
+assert(not pcall(function() camera:GetPartsObscuringTarget({'invalid'}, {}) end))
+obstacle1:Destroy(); obstacle2:Destroy()
+end
+local pathFrame = Instance.new('Frame')
+pathFrame.Size = UDim2.fromOffset(200, 200)
+local spline = Instance.new('Path2D', pathFrame)
+local changes = 0
+spline.ControlPointChanged:Connect(function() changes += 1 end)
+assert(not pcall(function() spline:GetPositionOnCurve(0) end))
+local a = Path2DControlPoint.new(UDim2.fromOffset(0, 100))
+local b = Path2DControlPoint.new(UDim2.fromOffset(200, 100))
+assert(typeof(a) == 'Path2DControlPoint')
+spline:SetControlPoints({a, b})
+assert(changes == 1 and #spline:GetControlPoints() == 2)
+assert(spline:GetPositionOnCurve(0).X.Offset == 0)
+assert(spline:GetPositionOnCurve(0.5).X.Offset == 100)
+assert(spline:GetPositionOnCurve(1).X.Offset == 200)
+assert(spline:GetTangentOnCurve(0.5).X > 0)
+spline:UpdateControlPoint(2, Path2DControlPoint.new(UDim2.fromOffset(300, 100)))
+assert(spline:GetControlPoint(2).Position.X.Offset == 300 and changes == 2)
+spline:InsertControlPoint(2, b)
+assert(#spline:GetControlPoints() == 3)
+spline:RemoveControlPoint(2)
+assert(#spline:GetControlPoints() == 2 and changes == 4)
+local splineCopy = spline:Clone()
+spline:RemoveControlPoint(1)
+assert(#splineCopy:GetControlPoints() == 2 and #spline:GetControlPoints() == 1)
+assert(not pcall(function() spline:UpdateControlPoint(5, a) end))
 local path = game:GetService('PathfindingService'):CreatePath({AgentRadius = 2})
 assert(path:IsA('Path') and path.Status == Enum.PathStatus.NoPath and #path:GetWaypoints() == 0)
 assert(not pcall(function() path.Status = Enum.PathStatus.Success end))
 assert(not pcall(function() path:ComputeAsync(Vector3.zero, Vector3.new(10, 0, 0)) end))
 assert(#path:GetWaypoints() == 0)
+do
+local rig = Instance.new('Model', workspace)
+local hum = Instance.new('Humanoid', rig)
+local rigRoot = Instance.new('Part', rig)
+rigRoot.Name = 'HumanoidRootPart'
+local torso = Instance.new('Part', rig)
+torso.Name = 'LowerTorso'
+local attach0 = Instance.new('Attachment', rigRoot)
+attach0.Name = 'RootRigAttachment'
+attach0.CFrame = CFrame.new(0, 1, 0)
+local attach1 = Instance.new('Attachment', torso)
+attach1.Name = 'RootRigAttachment'
+attach1.CFrame = CFrame.new(0, -1, 0)
+hum:BuildRigFromAttachments()
+local motor = rigRoot:FindFirstChild('Root')
+assert(motor and motor:IsA('Motor6D') and motor.Part0 == rigRoot and motor.Part1 == torso)
+assert(motor.C0 == attach0.CFrame and motor.C1 == attach1.CFrame)
+hum:BuildRigFromAttachments()
+assert(#rigRoot:GetChildren() == 2)
+rig:Destroy()
+end
+do
+local a = Instance.new('Part', workspace)
+local b = Instance.new('Part', workspace)
+local c = Instance.new('Part', workspace)
+local internal = Instance.new('WeldConstraint', a)
+internal.Part0, internal.Part1 = a, b
+local external = Instance.new('WeldConstraint', b)
+external.Part0, external.Part1 = b, c
+workspace:UnjoinFromOutsiders({a, b})
+assert(internal.Parent == a and external.Parent == nil)
+assert(not pcall(function() workspace:UnjoinFromOutsiders({a, 'invalid'}) end))
+a:Destroy(); b:Destroy(); c:Destroy()
+end
+local movingModel = Instance.new('Model')
+local movingRoot = Instance.new('Part', movingModel)
+movingRoot.CFrame = CFrame.new(3, 2, 1) * CFrame.Angles(0, math.pi / 2, 0)
+local movingChild = Instance.new('Part', movingModel)
+movingChild.CFrame = movingRoot.CFrame * CFrame.new(0, 0, 5)
+movingModel.PrimaryPart = movingRoot
+movingModel:MoveTo(Vector3.new(40, 10, 0))
+assert((movingRoot.Position - Vector3.new(40, 10, 0)).Magnitude < 0.0001)
+assert((movingChild.Position - Vector3.new(40, 10, 5)).Magnitude < 0.0001)
+movingModel.Parent = workspace
+assert(not pcall(function() movingModel:MoveTo(Vector3.zero) end))
+movingModel:Destroy()
 local walkerModel = Instance.new('Model', workspace)
 local root = Instance.new('Part', walkerModel)
 root.Name = 'HumanoidRootPart'
 root.Anchored = true
 root.Position = Vector3.new(3000, 20, 0)
 local walker = Instance.new('Humanoid', walkerModel)
+assert(not workspace:PGSIsEnabled())
+assert(Instance.new('Humanoid'):GetRelativeVelocityAtFloor() == Vector3.zero)
+assert(not pcall(function() walker:GetRelativeVelocityAtFloor() end))
 local moveChanges = 0
 walker:GetPropertyChangedSignal('MoveDirection'):Connect(function() moveChanges += 1 end)
 walker:Move(Vector3.new(0.3, 0, 0.4))
