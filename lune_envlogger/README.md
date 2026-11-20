@@ -55,7 +55,7 @@ python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/luau --
 
 `--portable` uses a Luau native-vector adapter for basic Vector3 support, but
 does **not** exercise Lune, reflection, or the Roblox datatype library. Lune
-itself could not be installed in the development sandbox because its release
-asset host was unreachable. CI separately runs Lune smoke tests and the pinned
-corpus in restricted containers. Those tests do not verify the security of this
-design or full Roblox compatibility. See `CORPUS.md` for results and limitations.
+is installed locally at `.lune/bin/lune` in this workspace; the ignored binary
+is not committed. CI separately runs Lune smoke tests and the pinned corpus in
+restricted containers. Those tests do not verify the security of this design
+or full Roblox compatibility. See `CORPUS.md` for results and limitations.

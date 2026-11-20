@@ -43,3 +43,15 @@ As a separate portable smoke test, the user-supplied `eunc_v5.txt` reported
 177 passes and 899 failures out of 1,076 checks (16.4%). This is the script's
 own report for this adapter, not a Roblox conformance certification. The
 original file was not added to the repository.
+
+The same unmodified eunc file (SHA-256
+`6395e309d2d2708827013d10022fc73c0f7a773a9c90318902752727b7f39f8d`)
+was subsequently run with the locally installed official Lune 0.11.1 driver.
+The script reported **796 passed, 280 failed out of 1,076 (74.0%)**. The driver
+reported `finished`, 2,148 events, seven unsupported values, zero callback
+errors and zero pending tasks. This is the script's own report, not an
+independent Roblox conformance certification. The process ran with a separate
+user, mount, PID and network namespace, an isolated temporary root and
+resource limits; these mitigations are not a guarantee that untrusted code is
+safe. Portable and Lune scores are not directly comparable: the latter includes
+the Lune Roblox datatype library and reflection data.
