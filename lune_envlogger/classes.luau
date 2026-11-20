@@ -15,7 +15,7 @@ return {
     StarterPlayer = 'Instance', StarterPack = 'Instance', StarterGui = 'Instance',
     Lighting = 'Instance', SoundService = 'Instance', RunService = 'Instance',
     TweenService = 'Instance', UserInputService = 'Instance', HttpService = 'Instance',
-    CollectionService = 'Instance', TeleportService = 'Instance',
+    CollectionService = 'Instance', TeleportService = 'Instance', Debris = 'Instance',
     GuiBase2d = 'Instance', LayerCollector = 'GuiBase2d', ScreenGui = 'LayerCollector',
     SurfaceGui = 'LayerCollector', BillboardGui = 'LayerCollector',
     GuiObject = 'GuiBase2d', Frame = 'GuiObject', ScrollingFrame = 'GuiObject',

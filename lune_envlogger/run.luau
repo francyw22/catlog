@@ -14,6 +14,8 @@ local logger = Logger.new({
     roblox = roblox,
     reflection = roblox.getReflectionDatabase(),
     typeof = typeof,
+    jsonEncode = function(value) return serde.encode('json', value) end,
+    jsonDecode = function(value) return serde.decode('json', value) end,
     load = function(text, env)
         local fn = luau.load(text, {environment=env, injectGlobals=false, debugName='Script'})
         -- luau.load copies the supplied environment; replace that copy so

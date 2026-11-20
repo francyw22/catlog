@@ -11,8 +11,10 @@ small model do not implement Roblox 1:1.
 The model implements a subset of the instance hierarchy, userdata-shaped
 instances, parenting, cloning, descendant signals, timed child waits, attributes,
 DataModel-scoped collection tags, selected services, coupled part transforms,
-model bounding boxes (using part geometry and primary-part orientation),
-client-player and scalar-property defaults, a virtual clock, `print`/`warn`,
+model bounding boxes and pivots, camera projection with a configurable simulated
+viewport, simplified nested GUI layout, lighting clock, JSON, delayed debris,
+selected Humanoid state and health, client-player and scalar-property defaults,
+a virtual clock, `print`/`warn`,
 and bounded `loadstring` capture. The Lune driver requests the bundled
 reflection database for class ancestry and defaults; the basic integration has
 been exercised with Lune 0.11.1 in CI, not comprehensively verified. Network access is not simulated: an
@@ -33,6 +35,9 @@ With Lune 0.11.1 installed, in an isolated environment:
 ```sh
 lune run lune_envlogger/run.luau /path/to/input.lua
 python tools/bench_lune_envlogger.py /path/to/samples --runtime /path/to/lune
+# Linux only: adds namespaces, an isolated temporary root and resource limits.
+# This is defense in depth, not a security guarantee.
+tools/run_lune_isolated.sh /path/to/input.lua
 ```
 
 The driver prints one JSON object: protocol `version`, status, hex-encoded

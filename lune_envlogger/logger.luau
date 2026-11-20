@@ -8,7 +8,7 @@ local Scheduler = require('./scheduler')
 function Logger.new(deps, options)
     options = options or {}
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
-    local names, connections, destroyed, mockTypes, tags = {}, {}, {}, {}, {}
+    local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates = {}, {}, {}, {}, {}, {}, {}
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
@@ -191,7 +191,13 @@ function Logger.new(deps, options)
         GetService={'DataModel'}, FindService={'DataModel'}, IsLoaded={'DataModel'}, HttpGet={'DataModel'},
         GetPlayers={'Players'}, IsClient={'RunService'}, IsServer={'RunService'}, IsStudio={'RunService'},
         Fire={'BindableEvent'}, FireServer={'RemoteEvent', 'UnreliableRemoteEvent'},
-        TakeDamage={'Humanoid'}, Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
+        TakeDamage={'Humanoid'}, GetState={'Humanoid'}, ChangeState={'Humanoid'},
+        Invoke={'BindableFunction'}, GetBoundingBox={'Model'},
+        GetExtentsSize={'Model'}, GetPivot={'PVInstance'}, PivotTo={'PVInstance'}, TranslateBy={'Model'},
+        GetMinutesAfterMidnight={'Lighting'}, SetMinutesAfterMidnight={'Lighting'},
+        JSONEncode={'HttpService'}, JSONDecode={'HttpService'}, AddItem={'Debris'},
+        WorldToViewportPoint={'Camera'}, WorldToScreenPoint={'Camera'},
+        ViewportPointToRay={'Camera'}, ScreenPointToRay={'Camera'},
         GetTagged={'CollectionService'}, GetAllTags={'CollectionService'},
         GetInstanceAddedSignal={'CollectionService'}, GetInstanceRemovedSignal={'CollectionService'},
     }
@@ -200,7 +206,7 @@ function Logger.new(deps, options)
         Workspace=true, Players=true, ReplicatedStorage=true, ReplicatedFirst=true,
         ServerStorage=true, ServerScriptService=true, StarterPlayer=true, StarterPack=true,
         StarterGui=true, Lighting=true, SoundService=true, RunService=true, TweenService=true,
-        UserInputService=true, HttpService=true, CollectionService=true, TeleportService=true,
+        UserInputService=true, HttpService=true, CollectionService=true, TeleportService=true, Debris=true,
     }
     local function make(class, explicit)
         serial += 1
@@ -258,7 +264,20 @@ function Logger.new(deps, options)
             elseif class == 'Color3Value' and deps.roblox.Color3 then prop.Value = deps.roblox.Color3.new(0, 0, 0) end
         end
         if class == 'Workspace' and prop.Gravity == nil then prop.Gravity = 196.2 end
+        if class == 'Lighting' and prop.ClockTime == nil then prop.ClockTime = 14 end
+        if class == 'Camera' then
+            if prop.FieldOfView == nil then prop.FieldOfView = 70 end
+            if prop.CFrame == nil and deps.roblox.CFrame then prop.CFrame = deps.roblox.CFrame.new() end
+            if prop.ViewportSize == nil and deps.roblox.Vector2 then
+                -- The mock has no client display; this explicit viewport is a
+                -- configurable simulation, not a claim about the real client.
+                local viewport = options.viewportSize or {800, 600}
+                prop.ViewportSize = deps.roblox.Vector2.new(viewport[1], viewport[2])
+            end
+            prop.NearPlaneZ = -0.5
+        end
         if class == 'Humanoid' then
+            if deps.roblox.Enum then humanoidStates[obj] = deps.roblox.Enum.HumanoidStateType.Running end
             if prop.MaxHealth == nil then prop.MaxHealth = 100 end
             if prop.Health == nil then prop.Health = prop.MaxHealth end
             if prop.WalkSpeed == nil then prop.WalkSpeed = 16 end
@@ -287,14 +306,45 @@ function Logger.new(deps, options)
                 if key == 'Changed' or key == 'AttributeChanged' or key == 'ChildAdded' or key == 'ChildRemoved'
                     or key == 'DescendantAdded' or key == 'DescendantRemoving' or key == 'Destroying' or key == 'AncestryChanged'
                     or (key == 'Event' and objects[obj] == 'BindableEvent')
-                    or (objects[obj] == 'Humanoid' and (key == 'HealthChanged' or key == 'Died')) then
+                    or (objects[obj] == 'Humanoid' and (key == 'HealthChanged' or key == 'Died' or key == 'StateChanged')) then
                     if not connections[obj][key] then connections[obj][key] = signal() end
                     return connections[obj][key]
+                end
+                if (key == 'AbsoluteSize' or key == 'AbsolutePosition') and methods.IsA(obj, 'GuiObject')
+                    and deps.roblox.Vector2 then
+                    local Vector2 = deps.roblox.Vector2
+                    local parent = parents[obj]
+                    local parentSize, parentPosition = Vector2.new(0, 0), Vector2.new(0, 0)
+                    if parent and methods.IsA(parent, 'GuiObject') then
+                        parentSize, parentPosition = parent.AbsoluteSize, parent.AbsolutePosition
+                    elseif parent and methods.IsA(parent, 'LayerCollector') then
+                        local viewport = options.viewportSize or {800, 600}
+                        parentSize = Vector2.new(viewport[1], viewport[2])
+                    end
+                    local size, position, anchor = properties[obj].Size, properties[obj].Position, properties[obj].AnchorPoint
+                    if size and position and anchor then
+                        local absoluteSize = Vector2.new(parentSize.X * size.X.Scale + size.X.Offset,
+                            parentSize.Y * size.Y.Scale + size.Y.Offset)
+                        if key == 'AbsoluteSize' then return absoluteSize end
+                        return parentPosition + Vector2.new(parentSize.X * position.X.Scale + position.X.Offset,
+                            parentSize.Y * position.Y.Scale + position.Y.Offset)
+                            - Vector2.new(absoluteSize.X * anchor.X, absoluteSize.Y * anchor.Y)
+                    end
                 end
                 local value = properties[obj][key]
                 if value ~= nil then return value end
                 if objects[obj] == 'DataModel' and serviceNames[key] then
                     return createService(key, true)
+                end
+                if objects[obj] == 'Workspace' and key == 'CurrentCamera' and not connections[obj]['internal:cameraInitialized'] then
+                    local camera = make('Camera')
+                    properties[camera].Name = 'Camera'
+                    properties[obj].CurrentCamera = camera
+                    parents[camera] = obj
+                    table.insert(children[obj], camera)
+                    connections[obj]['internal:cameraInitialized'] = true
+                    emit('local ' .. names[camera] .. ' = ' .. id .. '.CurrentCamera')
+                    return camera
                 end
                 if objects[obj] == 'Players' and key == 'LocalPlayer' then
                     local player = make('Player')
@@ -312,6 +362,19 @@ function Logger.new(deps, options)
             end,
             __newindex = function(_, key, value)
                 if key == 'ClassName' then error('ClassName is read only', 2) end
+                if (objects[obj] == 'Camera' and (key == 'NearPlaneZ' or key == 'ViewportSize'))
+                    or (methods.IsA(obj, 'GuiObject') and (key == 'AbsoluteSize' or key == 'AbsolutePosition')) then
+                    error(key .. ' is read only', 2)
+                end
+                if objects[obj] == 'Workspace' and key == 'CurrentCamera' then
+                    if value ~= nil and (not objects[value] or objects[value] ~= 'Camera') then
+                        error('CurrentCamera must be a Camera or nil', 2)
+                    end
+                    connections[obj]['internal:cameraInitialized'] = true
+                end
+                if objects[obj] == 'Camera' and key == 'CameraSubject' and value ~= nil and not objects[value] then
+                    error('CameraSubject must be an Instance or nil', 2)
+                end
                 if key == 'Parent' and destroyed[obj] and value ~= nil then
                     error('Parent is locked after Destroy', 2)
                 end
@@ -378,6 +441,22 @@ function Logger.new(deps, options)
                         end
                     end
                     local requestedValue = value
+                    if (key == 'Transparency' and (methods.IsA(obj, 'BasePart') or methods.IsA(obj, 'Decal')))
+                        or (methods.IsA(obj, 'GuiObject') and (key == 'BackgroundTransparency' or
+                            ((objects[obj] == 'ImageLabel' or objects[obj] == 'ImageButton') and key == 'ImageTransparency') or
+                            ((objects[obj] == 'TextLabel' or objects[obj] == 'TextButton' or objects[obj] == 'TextBox')
+                                and (key == 'TextTransparency' or key == 'TextStrokeTransparency')))) then
+                        value = math.clamp(value, 0, 1)
+                    end
+                    if objects[obj] == 'Camera' and key == 'FieldOfView' then
+                        value = math.clamp(value, 1, 120)
+                    end
+                    if objects[obj] == 'Lighting' and key == 'ClockTime' then
+                        if value ~= value or value == math.huge or value == -math.huge then
+                            error('ClockTime must be finite', 2)
+                        end
+                        value %= 24
+                    end
                     if objects[obj] == 'IntValue' and key == 'Value' then
                         if value ~= value or value == math.huge or value == -math.huge then
                             error('Value must be finite', 2)
@@ -618,6 +697,8 @@ function Logger.new(deps, options)
             local copy = make(objects[original], path)
             map[original] = copy
             properties[copy] = table.clone(properties[original])
+            humanoidStates[copy] = humanoidStates[original]
+            modelPivots[copy] = modelPivots[original]
             attributes[copy] = table.clone(attributes[original])
             tags[copy] = table.clone(tags[original])
             local index = 0
@@ -674,6 +755,99 @@ function Logger.new(deps, options)
         if not found then return CFrame.new(), Vector3.new(0, 0, 0) end
         local center = Vector3.new((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2)
         return orientation * CFrame.new(center), Vector3.new(maxX - minX, maxY - minY, maxZ - minZ)
+    end
+    function methods:GetExtentsSize()
+        local _, size = methods.GetBoundingBox(self)
+        return size
+    end
+    function methods:GetPivot()
+        assert(methods.IsA(self, 'PVInstance'), 'GetPivot is only available on PVInstance')
+        if methods.IsA(self, 'BasePart') then return properties[self].CFrame end
+        if methods.IsA(self, 'Model') then
+            local primary = properties[self].PrimaryPart
+            if primary then return properties[primary].CFrame end
+            if modelPivots[self] then return modelPivots[self] end
+            local frame = methods.GetBoundingBox(self)
+            return frame
+        end
+        error('pivot not implemented for this PVInstance', 2)
+    end
+    function methods:PivotTo(target)
+        assert(methods.IsA(self, 'PVInstance'), 'PivotTo is only available on PVInstance')
+        assert(environment.typeof(target) == 'CFrame', 'PivotTo expects a CFrame')
+        if methods.IsA(self, 'BasePart') then self.CFrame = target; return end
+        assert(methods.IsA(self, 'Model'), 'pivot not implemented for this PVInstance')
+        local old = methods.GetPivot(self)
+        local transform = target * old:Inverse()
+        local descendants = methods.GetDescendants(self)
+        -- Snapshot target transforms before invoking any change callbacks.
+        local changes = {}
+        for _, obj in ipairs(descendants) do
+            if methods.IsA(obj, 'BasePart') then
+                table.insert(changes, {obj, transform * properties[obj].CFrame})
+            elseif methods.IsA(obj, 'Model') and modelPivots[obj] then
+                modelPivots[obj] = transform * modelPivots[obj]
+            end
+        end
+        modelPivots[self] = target
+        for _, change in ipairs(changes) do change[1].CFrame = change[2] end
+    end
+    function methods:TranslateBy(offset)
+        assert(methods.IsA(self, 'Model') and environment.typeof(offset) == 'Vector3', 'TranslateBy expects a Vector3')
+        methods.PivotTo(self, methods.GetPivot(self) + offset)
+    end
+    function methods:GetMinutesAfterMidnight()
+        assert(objects[self] == 'Lighting', 'GetMinutesAfterMidnight is only available on Lighting')
+        return properties[self].ClockTime * 60
+    end
+    function methods:SetMinutesAfterMidnight(minutes)
+        assert(objects[self] == 'Lighting' and type(minutes) == 'number', 'minutes must be a number')
+        self.ClockTime = minutes / 60
+    end
+    function methods:WorldToViewportPoint(point)
+        assert(objects[self] == 'Camera' and environment.typeof(point) == 'Vector3', 'expected a Vector3')
+        local prop = properties[self]
+        local viewport, frame = prop.ViewportSize, prop.CFrame
+        local p = frame:PointToObjectSpace(point)
+        local depth = -p.Z
+        local focal = viewport.Y / (2 * math.tan(math.rad(prop.FieldOfView) / 2))
+        local divisor = depth == 0 and 1e-30 or depth
+        local x, y = viewport.X / 2 + p.X * focal / divisor, viewport.Y / 2 - p.Y * focal / divisor
+        local visible = depth > 0 and x >= 0 and x <= viewport.X and y >= 0 and y <= viewport.Y
+        return deps.roblox.Vector3.new(x, y, depth), visible
+    end
+    function methods:WorldToScreenPoint(point)
+        -- The mock has no GUI inset configured, so screen and viewport match.
+        return methods.WorldToViewportPoint(self, point)
+    end
+    function methods:ViewportPointToRay(x, y, depth)
+        assert(objects[self] == 'Camera' and type(x) == 'number' and type(y) == 'number', 'expected screen coordinates')
+        if depth ~= nil then assert(type(depth) == 'number', 'depth must be a number') end
+        local prop = properties[self]
+        local viewport, frame = prop.ViewportSize, prop.CFrame
+        local focal = viewport.Y / (2 * math.tan(math.rad(prop.FieldOfView) / 2))
+        local direction = frame:VectorToWorldSpace(deps.roblox.Vector3.new((x - viewport.X / 2) / focal,
+            -(y - viewport.Y / 2) / focal, -1)).Unit
+        return deps.roblox.Ray.new(frame.Position + direction * (depth or 0), direction)
+    end
+    function methods:ScreenPointToRay(x, y, depth)
+        return methods.ViewportPointToRay(self, x, y, depth)
+    end
+    function methods:AddItem(item, lifetime)
+        assert(objects[self] == 'Debris' and objects[item], 'AddItem expects an Instance')
+        if lifetime == nil then lifetime = 10 end
+        assert(type(lifetime) == 'number' and lifetime == lifetime and lifetime ~= math.huge and lifetime ~= -math.huge,
+            'lifetime must be finite')
+        emit(names[self] .. ':AddItem(' .. args(item, lifetime) .. ')')
+        scheduler.task.delay(math.max(0, lifetime), function() item:Destroy() end)
+    end
+    function methods:JSONEncode(value)
+        assert(objects[self] == 'HttpService' and deps.jsonEncode, 'JSON encoding unavailable')
+        return deps.jsonEncode(value)
+    end
+    function methods:JSONDecode(value)
+        assert(objects[self] == 'HttpService' and deps.jsonDecode and type(value) == 'string', 'invalid JSONDecode call')
+        return deps.jsonDecode(value)
     end
     function methods:GetPlayers()
         assert(objects[self] == 'Players', 'GetPlayers is only available on Players')
@@ -757,6 +931,19 @@ function Logger.new(deps, options)
             connections[self][key]:Wait()
         end
         return properties[self].OnInvoke(...)
+    end
+    function methods:GetState()
+        assert(objects[self] == 'Humanoid' and humanoidStates[self], 'Humanoid state is unavailable')
+        return humanoidStates[self]
+    end
+    function methods:ChangeState(state)
+        assert(objects[self] == 'Humanoid' and deps.roblox.Enum and environment.typeof(state) == 'EnumItem'
+            and state.EnumType == deps.roblox.Enum.HumanoidStateType, 'expected HumanoidStateType')
+        local old = humanoidStates[self]
+        if state == old then return end
+        humanoidStates[self] = state
+        emit(names[self] .. ':ChangeState(' .. quote(state) .. ')')
+        if connections[self].StateChanged then fireSignal(connections[self].StateChanged, old, state) end
     end
     function methods:TakeDamage(amount)
         assert(objects[self] == 'Humanoid', 'TakeDamage is only available on Humanoid')
