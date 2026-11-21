@@ -118,6 +118,9 @@ function Scheduler.new(config)
     function scheduler.run(fn)
         root = coroutine.create(fn)
         resumeThread(root, table.pack())
+        -- A fully synchronous script finishes inside that first resume and
+        -- never enters the loop below; flush its events here too.
+        if config.onStep then config.onStep() end
         while not limitReached do
             local done = coroutine.status(root) == 'dead'
             local job = popNext(done and now or nil)
@@ -135,6 +138,10 @@ function Scheduler.new(config)
             now = target
             if delta > 0 and config.onAdvance then config.onAdvance(delta) end
             if not split then resumeThread(job.thread, job.arguments) end
+            -- Between steps the host may mirror the trace so far to disk;
+            -- this is the only yield-safe point (never inside a script
+            -- coroutine, whose suspension state the loop just consumed).
+            if config.onStep then config.onStep() end
         end
         local state = limitReached and 'scheduler_limit' or
             (coroutine.status(root) ~= 'dead' and 'suspended' or (rootFailed and 'script_error' or 'finished'))

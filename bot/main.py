@@ -116,6 +116,10 @@ class CatLogBot(commands.Bot):
 
     # -- guards ------------------------------------------------------------
     def check_user(self, user_id: int) -> str | None:
+        # Trusted users (BOT_NO_RATELIMIT + the repo owner) skip the queue
+        # guards entirely; they still share the global concurrency cap.
+        if user_id in self.cfg.no_ratelimit_ids:
+            return None
         now = time.monotonic()
         if user_id in self.busy:
             return "You already have a job running. Wait for it to finish."

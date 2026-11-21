@@ -26,8 +26,45 @@ for i = 2, #process.args do
     elseif key == 'server-mode' then
         assert(value == 'true' or value == 'false', 'server-mode must be true or false')
         options.serverMode = value == 'true'
+    elseif key == 'events-file' then
+        assert(#value > 0, 'events-file must be a nonempty path')
     else error('unrecognized or empty option: ' .. process.args[i]) end
 end
+
+-- Incremental event mirror: the engine names a sidecar file next to the
+-- input with --events-file=<path>; every emitted trace line is appended
+-- there (one hex line per event, flushed per write) so a logger that dies
+-- mid-run still leaves everything it observed on disk. The final JSON
+-- protocol on stdout stays the source of truth for status and chunks;
+-- the sidecar is only the crash-recovery path.
+local eventsFile
+local mirror = function(_text) end
+for i = 2, #process.args do
+    local target = string.match(process.args[i], '^%-%-events%-file=(.+)$')
+    if target then
+        eventsFile = target
+        break
+    end
+end
+if eventsFile then
+    local function hex(text)
+        return (string.gsub(text, '.', function(c) return string.format('%02x', string.byte(c)) end))
+    end
+    -- Append one batch of already-hex-encoded events (newline-separated),
+    -- then a trailing newline. Lune file writes yield, so the mirror only
+    -- runs between scheduler steps — the logger flushes the batch there.
+    local write = function(batch)
+        local existing = ''
+        local okRead, current = pcall(fs.readFile, eventsFile)
+        if okRead and type(current) == 'string' then existing = current end
+        pcall(fs.writeFile, eventsFile, existing .. batch .. '\n')
+    end
+    -- Start from an empty file so a previous run's mirror can never leak
+    -- into this one (the engine also unlinks it, but be defensive).
+    pcall(fs.writeFile, eventsFile, '')
+    mirror = function(batch) pcall(write, batch) end
+end
+
 local source = fs.readFile(path)
 local logger = Logger.new({
     roblox = roblox,
@@ -42,6 +79,7 @@ local logger = Logger.new({
         setfenv(fn, env)
         return fn
     end,
+    onEvent = mirror,
 }, options)
 local result = logger.run(source)
 -- Encode byte strings as hex so non-UTF8 input cannot corrupt the JSON protocol.

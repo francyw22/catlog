@@ -83,6 +83,13 @@ function Logger.new(deps, options)
     end
     local events, objects, properties, children, parents, attributes = {}, {}, {}, {}, {}, {}
     local names, connections, destroyed, mockTypes, tags, modelPivots, humanoidStates, modelScales = {}, {}, {}, {}, {}, {}, {}, {}
+    -- Optional host hook called for every emitted event (used by the driver
+    -- to mirror the trace to disk incrementally; crash recovery). The hook
+    -- runs between scheduler steps — never inside a script coroutine —
+    -- because Lune file writes yield, and a yield inside the traced script
+    -- corrupts the scheduler's run state.
+    local onEvent = type(deps.onEvent) == 'function' and deps.onEvent or nil
+    local pendingMirror = {}
     local secrets = Secrets.new(mockTypes)
     local humanoidStateEnabled, humanoidWalks, humanoidMoveInputs = {}, {}, {}
     local focusedTextBox
@@ -98,6 +105,7 @@ function Logger.new(deps, options)
     local serial, limit, eventBytes = 0, options.maxEvents or 10000, 0
     local unsupportedValues, subscriptions = 0, 0
     local environment, limitExceeded = nil, false
+    local os_time, format_date  -- deterministic civil-time helpers, defined with the os mock
     local classCache = {}
     local function classInfo(class)
         if not deps.reflection then return nil end
@@ -140,6 +148,7 @@ function Logger.new(deps, options)
         end
         eventBytes += #text
         table.insert(events, text)
+        if onEvent then table.insert(pendingMirror, text) end
     end
     local function quote(value)
         local kind = type(value)
@@ -3042,6 +3051,19 @@ function Logger.new(deps, options)
     scheduler = Scheduler.new({
         maxSteps = options.maxSchedulerSteps,
         onWait = function(duration) recordCall('task.wait', duration) end,
+        onStep = function()
+            -- Flush mirrored events between scheduler steps; a file write
+            -- yields, which is only safe here, outside every script thread.
+            if not onEvent or #pendingMirror == 0 then return end
+            local lines = {}
+            for i, text in ipairs(pendingMirror) do
+                lines[i] = (string.gsub(text, '.',
+                    function(c) return string.format('%02x', string.byte(c)) end))
+            end
+            pendingMirror = {}
+            local ok = pcall(onEvent, table.concat(lines, '\n'))
+            if not ok then onEvent = nil end  -- a broken mirror must never kill the trace
+        end,
         nextBoundary = function() return fixedSimulation and fixedSimulation.nextTime() end,
         onAdvance = function(delta)
             if ballistics and services.Workspace then ballistics.advance(services.Workspace, delta) end
@@ -3082,7 +3104,31 @@ function Logger.new(deps, options)
         setmetatable=setmetatable, getmetatable=getmetatable,
         math=math, string=string, table=table, coroutine=scriptCoroutine, bit32=bit32,
         utf8=utf8, buffer=buffer, task=fakeTask,
-        os={clock=scheduler.clock}, game=game, Instance=instance,
+        -- Roblox exposes os.time/date/diff.time and clock; time derives from
+        -- the server epoch + virtual clock (never the host wall clock), date
+        -- formats that timestamp, and difftime stays a pure subtraction.
+        os=setmetatable({
+            clock=scheduler.clock,
+            time=function(t)
+                if type(t) == 'table' and t.year then
+                    -- Same fields as Roblox's os.time table form; the epoch is
+                    -- fixed so the result stays deterministic.
+                    local year, month = t.year or 1970, t.month or 1
+                    local day, hour = t.day or 1, t.hour or 0
+                    local min, sec = t.min or 0, t.sec or 0
+                    local isdst = t.isdst
+                    local base = {year=year, month=month, day=day, hour=hour,
+                                  min=min, sec=sec, isdst=isdst}
+                    return (os_time(base))
+                end
+                return (options.serverEpoch or 0) + scheduler.clock()
+            end,
+            date=function(format, instant)
+                local stamp = instant or (options.serverEpoch or 0) + scheduler.clock()
+                return format_date(format, stamp)
+            end,
+            difftime=function(a, b) return a - b end,
+        }, {__index=function(_t, key) error(("attempt to index os.%s (not available in Roblox)"):format(tostring(key)), 2) end}), game=game, Instance=instance,
         print=function(...) recordCall('print', ...); logging.ordinary('print', ...) end,
         warn=function(...) recordCall('warn', ...); logging.ordinary('warn', ...) end,
     }
@@ -3245,6 +3291,73 @@ function Logger.new(deps, options)
         error('unable to dump given function', 2)
     end
     local chunks, chunkBytes = {}, 0
+    -- Deterministic civil-time helpers for the os.time/os.date mocks: pure
+    -- Luau so no host clock or locale can leak into a trace. The reference
+    -- is the Unix epoch; every conversion is the textbook algorithm.
+    local function daysFromCivil(y, m, d)
+        y = m <= 2 and y - 1 or y
+        local era = math.floor(y / 400)
+        local yoe = y - era * 400
+        local mp = (m + 9) % 12
+        local doy = math.floor((153 * mp + 2) / 5) + d - 1
+        local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+        return era * 146097 + doe - 719468
+    end
+    local function civilFromDays(z)
+        z = z + 719468
+        local era = math.floor(z / 146097)
+        local doe = z - era * 146097
+        local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524)
+                                - math.floor(doe / 146096)) / 365)
+        local y = yoe + era * 400
+        local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+        local mp = math.floor((5 * doy + 2) / 153)
+        local d = doy - math.floor((153 * mp + 2) / 5) + 1
+        local m = mp < 10 and mp + 3 or mp - 9
+        return (m <= 2 and y + 1 or y), m, d
+    end
+    os_time = function(t)
+        -- os.time table form: fields year/month/day/hour/min/sec/isdst.
+        local days = daysFromCivil(t.year or 1970, t.month or 1, t.day or 1)
+        return days * 86400 + (t.hour or 0) * 3600 + (t.min or 0) * 60 + (t.sec or 0)
+    end
+    local WEEKDAYS = {'Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'}
+    local MONTHS = {'January','February','March','April','May','June','July',
+        'August','September','October','November','December'}
+    format_date = function(format, stamp)
+        if format == nil or format == '*t' then
+            local days = math.floor(stamp / 86400)
+            local rem = stamp % 86400
+            local y, m, d = civilFromDays(days)
+            return {year=y, month=m, day=d, hour=math.floor(rem / 3600),
+                min=math.floor((rem % 3600) / 60), sec=rem % 60,
+                weekday=(days + 4) % 7 + 1, -- 1970-01-01 was a Thursday
+                monthname=MONTHS[m], dayname=WEEKDAYS[(days + 4) % 7 + 1]}
+        end
+        if format == '!*t' then return format_date('*t', stamp) end
+        local days = math.floor(stamp / 86400)
+        local rem = stamp % 86400
+        local y, m, d = civilFromDays(days)
+        local hour, min, sec = math.floor(rem / 3600), math.floor((rem % 3600) / 60), rem % 60
+        local wd = (days + 4) % 7 + 1
+        return (string.gsub(format, '%%[a-zA-Z%%]', function(c)
+            local key = string.sub(c, 2, 2)
+            local map = {
+                Y=string.format('%04d', y), y=string.format('%02d', y % 100),
+                m=string.format('%02d', m), d=string.format('%02d', d),
+                H=string.format('%02d', hour), M=string.format('%02d', min),
+                S=string.format('%02d', math.floor(sec)),
+                A=WEEKDAYS[wd], a=WEEKDAYS[wd]:sub(1, 3),
+                B=MONTHS[m], b=MONTHS[m]:sub(1, 3),
+                p=hour < 12 and 'AM' or 'PM',
+                I=string.format('%02d', hour % 12 == 0 and 12 or hour % 12),
+                j=string.format('%03d', days - daysFromCivil(y, 1, 1) + 1),
+                w=tostring(wd - 1), x='', X='', c='',
+            }
+            if key == '%' then return '%' end
+            return map[key] or c
+        end))
+    end
     -- Roblox rejects a function with more than 200 locals at compile time
     -- ("Out of local registers when trying to allocate <name>: exceeded
     -- limit 200"); open-source Luau accepts hundreds, so sanity checks that

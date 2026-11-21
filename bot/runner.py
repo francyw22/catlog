@@ -128,13 +128,17 @@ async def run_job(source: bytes, *, timeout: int = 180, recover: bool = True,
             # stderr belongs in the log, never in a Discord embed
             LOG.log(logging.WARNING if proc.returncode else logging.DEBUG,
                     "engine stderr: %s", _redact_for_log(err.decode("utf-8", "replace")))
-        if proc.returncode:
+        if not output_path.is_file():
+            if proc.returncode:
+                return JobResult(False, reason or "the engine could not complete the run",
+                                 None, "", [], time.monotonic() - started)
+        data = output_path.read_bytes() if output_path.is_file() else b""
+        # A crashed runtime is no longer an empty result: the engine mirrors
+        # events to disk as they happen and writes whatever survived, so a
+        # partial trace is delivered here instead of a bare failure.
+        if proc.returncode and not data.strip():
             return JobResult(False, reason or "the engine could not complete the run",
                              None, "", [], time.monotonic() - started)
-        if not output_path.is_file():
-            return JobResult(False, reason or "the engine stopped before writing a result",
-                             None, "", [], time.monotonic() - started)
-        data = output_path.read_bytes()
         if len(data) > max_output:
             return JobResult(False,
                              f"output is larger than the {max_output // (1024 * 1024)} MB limit",
@@ -207,6 +211,8 @@ def _failure_reason(stderr: str) -> str:
                 "constant decode took too long": "constant decoding exceeded its time limit",
             }
             return known.get(detail, "execution exceeded a tracing limit; trace is incomplete")
+        if line.startswith("run status: aborted: the runtime died during the run"):
+            return "the runtime crashed mid-run; the trace recovered so far is attached"
         if line.startswith("run status: the obfuscator anti-tamper triggered"):
             return "the script's anti-tamper check stopped execution"
         if line == "isolated Lune runner setup failed; check namespaces and mounts":

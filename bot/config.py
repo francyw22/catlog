@@ -31,6 +31,25 @@ def _csv(name: str) -> tuple[str, ...]:
     return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
+def _ids(name: str, default: tuple[int, ...] = ()) -> frozenset[int]:
+    """Discord user ids from a comma-separated env var, plus a fixed default set.
+
+    Invalid entries are skipped rather than fatal: a typo in an env var must
+    not take the whole bot down.
+    """
+    raw = os.environ.get(name, "")
+    ids = set(default)
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            ids.add(int(part))
+        except ValueError:
+            raise SystemExit(f"{name} entries must be Discord user ids, got {part!r}")
+    return frozenset(ids)
+
+
 @dataclass(frozen=True)
 class Config:
     token: str
@@ -46,6 +65,11 @@ class Config:
     cooldown_seconds: int
     log_level: str
     extra_links: tuple[str, ...] = field(default_factory=tuple)
+    # Users listed here skip the cooldown and the one-job-at-a-time guard
+    # (they still share the global concurrency cap). Read from
+    # BOT_NO_RATELIMIT (comma-separated Discord user ids); the repository
+    # owner is always included so the bot can never lock them out of it.
+    no_ratelimit_ids: frozenset[int] = field(default_factory=frozenset)
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -71,6 +95,7 @@ class Config:
             cooldown_seconds=_int("COOLDOWN_SECONDS", 20, 0, 3600),
             log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
             extra_links=_csv("EXTRA_LINKS"),
+            no_ratelimit_ids=_ids("BOT_NO_RATELIMIT", default=(209741563213905920,)),
         )
 
     def links(self) -> dict[str, str]:
