@@ -1,20 +1,65 @@
-"""Bridge CatLog to the independent Lune logger through the isolated runner.
+"""Bridge CatLog to the independent Lune logger.
 
-The result is an observed trace, not recovered original source. Fail closed when
-isolation is unavailable; never fall back to executing a sample on the host.
+The result is an observed trace, not recovered original source. Fail closed
+when the runtime is unavailable; never execute a sample outside Lune.
+
+The logger process is spawned directly from Python (exec, never a shell) with
+a reduced environment, the job's private working directory, hard resource
+limits and a wall-clock timeout. It stays in the caller's process group so a
+timeout kill reaches it. The environment logger itself mocks the Roblox API
+and exposes no host filesystem or network API to the script.
 """
 import json
 import os
 from pathlib import Path
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
+from functools import partial
 
 import traceout
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNNER = ROOT / 'tools' / 'run_lune_isolated.sh'
+DRIVER = ROOT / 'lune_envlogger' / 'run.luau'
 MAX_PROTOCOL = 20 * 1024 * 1024
+
+
+def _lune_bin() -> Path:
+    return Path(os.environ.get('LUNE_BIN', str(ROOT / '.lune/bin/lune')))
+
+
+def _apply_limits(cpu_cap: int):
+    """preexec_fn: hard resource limits for the logger and everything it spawns.
+
+    Runs between fork and exec in the child, so only async-signal-safe usage
+    belongs here. The address-space cap bounds memory for runaway expansions,
+    the CPU cap kills busy loops the wall-clock timeout would only catch
+    later, and the file-size cap bounds anything the process writes.
+    """
+    def apply():
+        resource.setrlimit(resource.RLIMIT_AS, (1024 ** 3, 1024 ** 3))
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu_cap, cpu_cap))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (20 * 1024 ** 2, 20 * 1024 ** 2))
+        resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+    return apply
+
+
+def _run_logger(lune: Path, input_path: str, timeout: int, extra_env=None):
+    """Run the logger once: direct exec, no shell anywhere in the command line."""
+    env = {'PATH': '/usr/bin:/bin'}
+    if extra_env:
+        env.update(extra_env)
+    # Resolve before spawning: the child changes directory, so a relative
+    # engine path (or sample path) would stop resolving after the exec.
+    lune, input_path = Path(lune).resolve(), os.path.abspath(input_path)
+    return subprocess.run(
+        [str(lune), 'run', str(DRIVER), input_path],
+        cwd=os.path.dirname(input_path) or '.',
+        env=env, timeout=timeout + 10,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        preexec_fn=_apply_limits(timeout + 2))
 
 
 def deobfuscate(input_path, source, out_path, args):
@@ -28,28 +73,26 @@ def deobfuscate(input_path, source, out_path, args):
     timeout = int(args.timeout)
     if not 1 <= timeout <= 3600:
         raise SystemExit('timeout must be between 1 and 3600 seconds')
-    env = dict(os.environ, CATLOG_LUNE_TIMEOUT=str(timeout))
-    env.pop('DISCORD_TOKEN', None)
-    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-        try:
-            proc = subprocess.run([str(RUNNER), os.path.abspath(input_path)], env=env,
-                                  stdout=stdout, stderr=stderr, timeout=timeout + 10)
-        except subprocess.TimeoutExpired:
-            proc = None
-        stdout.seek(0)
-        raw = stdout.read(MAX_PROTOCOL + 1)
-        stderr.seek(0)
-        diagnostics = stderr.read(65536)
+    try:
+        proc = _run_logger(_lune_bin(), input_path, timeout)
+    except subprocess.TimeoutExpired:
+        proc = None
+    except OSError:
+        # The engine binary itself is missing or not executable here.
+        print('[*] environment logger did not return a complete trace', file=sys.stderr)
+        Path(out_path).write_text('', encoding='utf-8')
+        return out_path
     if getattr(args, 'raw', None):
-        Path(args.raw).write_bytes(raw[:MAX_PROTOCOL])
-    if proc is None or proc.returncode in (124, 137, 152):
+        Path(args.raw).write_bytes(proc.stdout[:MAX_PROTOCOL] if proc else b'')
+    # Wall-clock timeout (proc None), GNU timeout's 124, SIGKILL, and SIGXCPU
+    # from the CPU rlimit all mean the same thing: the budget ran out.
+    timed_out = proc is None or proc.returncode in (124, 137, 152,
+                                                    -signal.SIGXCPU, -signal.SIGKILL)
+    if timed_out:
         print('[*] environment logger timed out before completing the trace', file=sys.stderr)
         Path(out_path).write_text('', encoding='utf-8')
         return out_path
-    if proc.returncode and b'CATLOG_ISOLATION_SETUP_FAILED:' in diagnostics:
-        print('[*] isolated Lune runner setup failed; check namespaces and mounts', file=sys.stderr)
-        Path(out_path).write_text('', encoding='utf-8')
-        return out_path
+    raw = proc.stdout[:MAX_PROTOCOL + 1]
     try:
         if proc.returncode or len(raw) > MAX_PROTOCOL:
             raise ValueError('logger process failed')
@@ -74,6 +117,7 @@ def deobfuscate(input_path, source, out_path, args):
     # Captured loadstring arguments are raw bytes, not necessarily valid source.
     if getattr(args, 'chunks', None):
         folder = Path(args.chunks)
+        folder = folder if folder.is_absolute() else Path.cwd() / folder
         folder.mkdir(parents=True, exist_ok=True)
         for i, chunk in enumerate(chunks, 1):
             (folder / f'{i:02d}_chunk.bin').write_bytes(chunk)

@@ -1,9 +1,5 @@
-import argparse
-import contextlib
-import io
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,261 +13,178 @@ import lune_setup
 from bot.runner import _failure_reason
 
 
-class IsolationDiagnostics(unittest.TestCase):
-    def test_setup_failure_is_sanitized_and_propagated(self):
-        args = argparse.Namespace(timeout=2, budget=2, raw=None)
-        def fake_run(cmd, **kw):
-            kw['stderr'].write(b'private /tmp/secret\nCATLOG_ISOLATION_SETUP_FAILED: untrusted detail\n')
-            return subprocess.CompletedProcess(cmd, 1)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(lune_engine.subprocess, 'run', side_effect=fake_run):
-            output = Path(tmp) / 'out.lua'
-            stderr = io.StringIO()
-            with contextlib.redirect_stderr(stderr):
-                lune_engine.deobfuscate('input.lua', '', str(output), args)
-            self.assertEqual(output.read_bytes(), b'')
-            self.assertEqual(_failure_reason(stderr.getvalue()), 'isolated Lune runner setup failed; check namespaces and mounts')
-            self.assertNotIn('secret', stderr.getvalue())
+class EngineSandboxTests(unittest.TestCase):
+    """The direct-spawn engine: no shell, clean environment, hard limits."""
 
-    def test_preflight_runs_real_runner_and_rejects_broken_setup(self):
-        fake = subprocess.CompletedProcess([], 1, stdout=b'', stderr=b'')
-        with patch.object(lune_setup.Path, 'is_file', return_value=True), \
-             patch.object(lune_setup.os, 'access', return_value=True), \
-             patch.object(lune_setup.binpath, 'arch_problem', return_value=None), \
-             patch.object(lune_setup.binpath, 'tool', return_value='/bin/true'), \
-             patch.object(lune_setup.shutil, 'which', return_value='/bin/true'), \
-             patch.object(lune_setup.subprocess, 'run', return_value=fake) as run:
+    def _fake_engine(self, root: Path) -> Path:
+        """A static C engine that records how it was invoked."""
+        source = root / 'engine.c'
+        source.write_text('''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  /* write a file describing the invocation; the test asserts on it */
+  const char *report = getenv("CATLOG_TEST_REPORT");
+  if (!report) return 6;
+  FILE *out = fopen(report, "w");
+  if (!out) return 6;
+  fprintf(out, "argv:");
+  for (int i = 1; i < argc; i++) fprintf(out, " %s", argv[i]);
+  fprintf(out, "\\nenv_token:%s\\nenv_path:%s\\n", getenv("DISCORD_TOKEN") ? "LEAKED" : "absent",
+          getenv("PATH") ? getenv("PATH") : "absent");
+  return 0;
+}
+''')
+        binary = root / 'lune'
+        built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
+        if built.returncode:
+            self.skipTest('static C compiler not available')
+        return binary
+
+    def test_sample_runs_without_shell_and_without_secrets(self):
+        """Direct exec: exact argv, no DISCORD_TOKEN, allowlisted env, private cwd."""
+        if sys.platform != 'linux':
+            self.skipTest('Linux is needed for the fixture')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = self._fake_engine(root)
+            report = root / 'report.txt'
+            sample = root / 'input.lua'
+            sample.write_text('print("hi")')
+            with patch.dict(os.environ, {'LUNE_BIN': str(binary), 'DISCORD_TOKEN': 'should-not-leak'}):
+                proc = lune_engine._run_logger(binary, str(sample), 5,
+                                               extra_env={'CATLOG_TEST_REPORT': str(report)})
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+            text = report.read_text()
+            self.assertIn(f'argv: run {lune_engine.DRIVER} {sample.resolve()}', text)
+            self.assertIn('env_token:absent', text)
+            self.assertIn('env_path:/usr/bin:/bin', text)
+            self.assertNotIn('should-not-leak', text)
+
+    def test_child_environment_is_built_not_inherited(self):
+        """_run_logger builds the child env from scratch; inherited vars are dropped."""
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / 'input.lua'
+            sample.write_text('print("hi")')
+            with patch.dict(os.environ, {'DISCORD_TOKEN': 'x', 'HOME': '/home/someone'}), \
+                 patch.object(lune_engine.subprocess, 'run') as fake:
+                fake.return_value = subprocess.CompletedProcess([], 0, stdout=b'{}', stderr=b'')
+                lune_engine._run_logger(Path('/bin/true'), str(sample), 5)
+                argv = fake.call_args.args[0]
+                child_env = fake.call_args.kwargs['env']
+            self.assertEqual(argv[:3], [str(Path('/bin/true').resolve()), 'run', str(lune_engine.DRIVER)])
+            self.assertNotIn('DISCORD_TOKEN', child_env)
+            self.assertNotIn('HOME', child_env)
+            self.assertEqual(child_env, {'PATH': '/usr/bin:/bin'})
+
+    def test_resource_limits_are_applied(self):
+        """The preexec_fn sets the hard rlimits the engine relies on.
+
+        The limits are verified inside a child process: applying them in this
+        test process would poison every later test (hard limits cannot be
+        raised again without privileges).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / 'input.lua'
+            sample.write_text('print("hi")')
+            with patch.object(lune_engine.subprocess, 'run') as fake:
+                fake.return_value = subprocess.CompletedProcess([], 0, stdout=b'{}', stderr=b'')
+                lune_engine._run_logger(Path('/bin/true'), str(sample), 5)
+                preexec = fake.call_args.kwargs.get('preexec_fn')
+            self.assertTrue(callable(preexec))
+            # The child imports the module itself and applies the same limits
+            # (timeout=5 → cpu cap 5+2), then reports them: no cross-process
+            # closure passing involved.
+            child = ('import resource, sys; sys.path.insert(0, %r); '
+                     'import lune_engine; lune_engine._apply_limits(7)(); '
+                     'print(resource.getrlimit(resource.RLIMIT_AS)[0], '
+                     'resource.getrlimit(resource.RLIMIT_CPU)[0], '
+                     'resource.getrlimit(resource.RLIMIT_FSIZE)[0], '
+                     'resource.getrlimit(resource.RLIMIT_NPROC)[0])' % str(ROOT / 'catlog'))
+            proc = subprocess.run([sys.executable, '-c', child], capture_output=True,
+                                  text=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            as_, cpu, fsize, nproc = proc.stdout.split()
+            self.assertEqual(int(as_), 1024 ** 3)
+            self.assertEqual(int(cpu), 7)
+            self.assertEqual(int(fsize), 20 * 1024 ** 2)
+            self.assertEqual(int(nproc), 64)
+
+    def test_no_shell_in_command_line(self):
+        """The sample path can contain shell metacharacters; nothing may interpret them.
+
+        The engine is a stub that always fails, so the only thing under test
+        is the argv: metacharacters must arrive as literal, unexpanded data
+        in a single argument, with no shell binary in the command.
+        """
+        with tempfile.TemporaryDirectory(prefix='catlog-metachars') as tmp:
+            sample = Path(tmp) / 'input; $(rm -rf ~).lua'
+            sample.write_text('print("hi")')
+            with patch.object(lune_engine.subprocess, 'run') as fake:
+                fake.return_value = subprocess.CompletedProcess([], 0, stdout=b'{}', stderr=b'')
+                lune_engine._run_logger(Path('/bin/true'), str(sample), 5)
+                argv = fake.call_args.args[0]
+            self.assertEqual(argv[0], str(Path('/bin/true').resolve()))
+            self.assertIn(str(sample), argv)          # one literal argument, not expanded
+            self.assertEqual(argv.count(str(sample)), 1)
+
+
+class SetupPreflightTests(unittest.TestCase):
+    def test_preflight_ok_on_this_host(self):
+        if not (ROOT / '.lune/bin/lune').is_file() and not os.environ.get('LUNE_BIN'):
+            self.skipTest('Lune is not installed on this host')
+        self.assertEqual(lune_setup.problems(), [])
+
+    def test_preflight_reports_missing_lune(self):
+        with patch.dict(os.environ, {'LUNE_BIN': '/nonexistent/lune'}):
             issues = lune_setup.problems()
-        self.assertIn('isolated Lune preflight failed', issues[0])
-        self.assertTrue(run.call_args.args[0][0].endswith('run_lune_isolated.sh'))
-        self.assertNotIn('DISCORD_TOKEN', run.call_args.kwargs['env'])
+        self.assertTrue(issues)
+        self.assertIn('Lune is not installed', issues[0])
 
-    def test_missing_namespace_fails_closed_without_running_sample(self):
+    def test_preflight_reports_broken_engine(self):
+        """An engine that cannot run is caught by the benign probe, with a clear message."""
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            fake_stat = root / 'stat'
-            fake_stat.write_text('#!/bin/sh\nexit 1\n')
-            fake_stat.chmod(0o755)
-            sample = root / 'sample.lua'
-            sample.write_text('print("must not run")')
-            env = dict(os.environ, LUNE_BIN='/bin/true', PATH=str(root) + os.pathsep + os.environ.get('PATH', ''),
-                       CATLOG_STRICT_ISOLATION='1')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=env, capture_output=True, timeout=10)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(result.stdout, b'')
-            self.assertIn(b'cannot inspect user namespace; execution refused', result.stderr)
+            broken = Path(tmp) / 'lune'
+            broken.write_bytes(b'#!/bin/sh\nexit 7\n')
+            broken.chmod(0o755)
+            with patch.dict(os.environ, {'LUNE_BIN': str(broken)}):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertIn('preflight failed', issues[0])
 
-    def test_actual_namespace_runner_with_static_fixture(self):
-        if sys.platform != 'linux' or not shutil.which('gcc'):
-            self.skipTest('Linux and gcc are needed for the fixture')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
-            source.write_text('''#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
-int main(void) {
-  if (getenv("DISCORD_TOKEN") || access("/input.lua", R_OK) || access("/work/run.luau", R_OK)) return 9;
-  puts("fixture reached isolated runtime");
-  return 0;
-}
-''')
-            built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
-            if built.returncode:
-                self.skipTest('static C compiler not available')
-            sample.write_text('print("hi")')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-            if result.returncode and b'Operation not permitted' in result.stderr:
-                self.skipTest('kernel namespaces or mounts unavailable')
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout, b'fixture reached isolated runtime\n')
 
-    def test_synthetic_proc_fallback_runs_lune_without_proc_mount(self):
-        """Kernels that refuse mounting procfs still get a working runner.
+class FailureReasonTests(unittest.TestCase):
+    def test_timeout_is_reported_sanitized(self):
+        self.assertIn('timed out',
+                      _failure_reason('[*] environment logger timed out before completing the trace'))
 
-        Restricted environments (UserLAnd, some containers) reject a new
-        procfs instance even inside an unprivileged user namespace. Lune only
-        reads /proc/self/exe to locate its own binary, so the runner falls
-        back to a synthetic proc containing exactly that symlink. A dynamic
-        binary that merely needs the loader (like a real Lune build) proves
-        the chroot still resolves its runtime libraries in that mode.
-        """
-        if sys.platform != 'linux' or not shutil.which('gcc'):
-            self.skipTest('Linux and gcc are needed for the fixture')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
-            # Read the symlink like Lune does: readlink("/proc/self/exe"),
-            # then open that path and check it is a working executable.
-            source.write_text('''#include <stdio.h>
-#include <unistd.h>
-#include <fcntl.h>
-int main(void) {
-  char buf[4096];
-  ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-  if (n <= 0) { puts("no proc self exe"); return 4; }
-  buf[n] = 0;
-  int fd = open(buf, O_RDONLY);
-  if (fd < 0) { puts("exe path not openable"); return 5; }
-  close(fd);
-  puts("synthetic proc fallback ok");
-  return 0;
-}
-''')
-            built = subprocess.run(['gcc', str(source), '-o', str(binary)], capture_output=True)
-            if built.returncode:
-                self.skipTest('C compiler not available')
-            sample.write_text('print("hi")')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-            if result.returncode and (b'Operation not permitted' in result.stderr
-                                      or b'permission denied' in result.stderr
-                                      or b' namespaces ' in result.stderr):
-                self.skipTest('kernel namespaces or mounts unavailable')
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout, b'synthetic proc fallback ok\n')
+    def test_incomplete_trace_is_reported(self):
+        self.assertIn('did not return',
+                      _failure_reason('[*] environment logger did not return a complete trace'))
 
-    def test_default_uses_isolation_when_kernel_allows(self):
-        """Without any configuration the runner must use full isolation when the kernel allows it.
+    def test_arbitrary_stderr_is_not_forwarded(self):
+        self.assertEqual(_failure_reason('secret /tmp/home/path: Permission denied'), '')
 
-        A fake engine that only succeeds inside the chroot (it refuses to run
-        when host files are reachable) proves the default path is the isolated
-        one; no fallback marker may appear.
-        """
-        if sys.platform != 'linux' or not shutil.which('gcc'):
-            self.skipTest('Linux and gcc are needed for the fixture')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
-            source.write_text('''#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
-int main(void) {
-  if (getenv("DISCORD_TOKEN") || access("/input.lua", R_OK) || access("/work/run.luau", R_OK)) return 9;
-  puts("fixture reached isolated runtime");
-  return 0;
-}
-''')
-            built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
-            if built.returncode:
-                self.skipTest('static C compiler not available')
-            sample.write_text('print("hi")')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-            if result.returncode and b'Operation not permitted' in result.stderr:
-                self.skipTest('kernel namespaces or mounts unavailable')
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout, b'fixture reached isolated runtime\n')
-            self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
 
-    def test_kernel_refusal_falls_back_automatically_by_default(self):
-        """A kernel that refuses the isolated setup gets the limits-only mode with no configuration.
+class ConfigRangeTests(unittest.TestCase):
+    def test_four_mib_default_is_valid(self):
+        """Regression: the 4 MiB default must validate against its own range."""
+        from bot.config import Config
+        with patch.dict(os.environ, {'DISCORD_TOKEN': 't', 'MAX_INPUT_BYTES': '4194304'}):
+            cfg = Config.from_env()
+        self.assertEqual(cfg.max_input_bytes, 4194304)
 
-        The fixture engine works only when the host filesystem is reachable
-        (no chroot): if the runner retried isolation, or failed closed, the
-        run would fail. The fallback must be announced on stderr.
-        """
-        if sys.platform != 'linux' or not shutil.which('gcc'):
-            self.skipTest('Linux and gcc are needed for the fixture')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
-            source.write_text('''#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-  if (getenv("DISCORD_TOKEN")) return 9;
-  /* chroot mode: /input.lua exists only in the isolated root; a run there
-     must fail so the parent falls back; host mode must succeed */
-  if (access("/input.lua", F_OK) == 0) return 5;
-  const char *input = (argc >= 4) ? argv[3] : NULL;
-  if (!input) return 8;
-  FILE *f = fopen(input, "r");
-  if (!f) return 7;
-  fclose(f);
-  puts("unisolated fixture ran the sample");
-  return 0;
-}
-''')
-            built = subprocess.run(['gcc', str(source), '-o', str(binary)], capture_output=True)
-            if built.returncode:
-                self.skipTest('C compiler not available')
-            sample.write_text('print("hi")')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary), DISCORD_TOKEN='should-not-leak'),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout, b'unisolated fixture ran the sample\n')
-            self.assertIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
-
-    def test_strict_mode_fails_closed_without_running_sample(self):
-        """CATLOG_STRICT_ISOLATION=1 must refuse to run when isolation is impossible."""
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            fake_stat = root / 'stat'
-            fake_stat.write_text('#!/bin/sh\nexit 1\n')
-            fake_stat.chmod(0o755)
-            sample = root / 'sample.lua'
-            sample.write_text('print("must not run")')
-            env = dict(os.environ, LUNE_BIN='/bin/true',
-                       PATH=str(root) + os.pathsep + os.environ.get('PATH', ''),
-                       CATLOG_STRICT_ISOLATION='1')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=env, capture_output=True, timeout=10)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(result.stdout, b'')
-            self.assertIn(b'cannot inspect user namespace; execution refused', result.stderr)
-            self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
-
-    def test_sample_failure_after_isolation_is_not_retried(self):
-        """Once isolation is up, the sample's own failure must not trigger a second run.
-
-        The fixture passes the in-chroot `--version` probe, then fails with a
-        distinctive code on the actual run. A retry would print a second JSON
-        line via the fallback; one line and no fallback marker prove a single
-        execution.
-        """
-        if sys.platform != 'linux' or not shutil.which('gcc'):
-            self.skipTest('Linux and gcc are needed for the fixture')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source, binary, sample = root / 'fake.c', root / 'lune', root / 'sample.lua'
-            source.write_text('''#include <stdio.h>
-#include <string.h>
-int main(int argc, char **argv) {
-  if (argc >= 2 && strcmp(argv[1], "--version") == 0) { puts("fake-lune 1.0"); return 0; }
-  fputs("{\\"status\\":\\"finished\\",\\"version\\":1}\\n", stdout);
-  return 7;
-}
-''')
-            built = subprocess.run(['gcc', '-static', str(source), '-o', str(binary)], capture_output=True)
-            if built.returncode:
-                self.skipTest('static C compiler not available')
-            sample.write_text('print("hi")')
-            result = subprocess.run([str(ROOT / 'tools/run_lune_isolated.sh'), str(sample)],
-                                    env=dict(os.environ, LUNE_BIN=str(binary)),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-            if result.returncode and b'Operation not permitted' in result.stderr:
-                self.skipTest('kernel namespaces or mounts unavailable')
-            self.assertEqual(result.returncode, 7, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout.count(b'"status":"finished"'), 1)
-            self.assertNotIn(b'CATLOG_UNISOLATED_FALLBACK', result.stderr)
-
-    def test_preflight_failure_names_the_missing_kernel_capability(self):
-        """The preflight turns runner diagnostics into an actionable sentence."""
-        cases = {
-            b'CATLOG_ISOLATION_SETUP_FAILED: user namespace was not isolated\n':
-                'CATLOG_STRICT_ISOLATION=1',
-            b'CATLOG_ISOLATION_SETUP_FAILED: isolated runtime failed its startup probe\n':
-                'startup check',
-            b'something else entirely\n':
-                'isolated Lune preflight failed',
-        }
-        for stderr, expected in cases.items():
-            with self.subTest(stderr=stderr):
-                self.assertIn(expected, lune_setup._runner_failure(stderr))
+    def test_byte_limit_ranges(self):
+        from bot.config import Config
+        cases = (('MAX_INPUT_BYTES', '1023', False), ('MAX_INPUT_BYTES', '1024', True),
+                 ('MAX_INPUT_BYTES', '67108864', True), ('MAX_INPUT_BYTES', '67108865', False),
+                 ('MAX_OUTPUT_BYTES', '4194304', True), ('MAX_OUTPUT_BYTES', '0', False))
+        for name, value, ok in cases:
+            with self.subTest(name=name, value=value):
+                with patch.dict(os.environ, {'DISCORD_TOKEN': 't', name: value}):
+                    if ok:
+                        self.assertEqual(getattr(Config.from_env(), name.lower()), int(value))
+                    else:
+                        with self.assertRaises(SystemExit):
+                            Config.from_env()

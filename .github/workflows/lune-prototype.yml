@@ -9,7 +9,6 @@ on:
       - 'bot/**'
       - 'run.py'
       - 'requirements.txt'
-      - 'tools/run_lune_isolated.sh'
       - 'tools/ci_lune_corpus.py'
       - '.github/workflows/lune-prototype.yml'
 

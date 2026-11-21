@@ -55,52 +55,31 @@ with no host credentials, sensitive mounts or network access for jobs.
 
 ### Troubleshooting ARM64 / UserLAnd
 
-On ARM64, `/lib64` may be absent; the isolated runner does not require it.
-`unshare ... /bin/true` returning zero does not prove that mounts, chroot, the
-runtime loader, or even genuinely new namespaces work. CatLog startup probes
-the actual isolated runner with a fixed benign script. To diagnose manually:
+On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog
+startup probes the actual engine with a fixed benign script, so a broken
+loader or a wrong-architecture binary is caught at boot, not mid-command.
+To diagnose manually:
 
 ```bash
 printf 'print("hola")\n' > /tmp/catlog-smoke.lua
-tools/run_lune_isolated.sh /tmp/catlog-smoke.lua
+python3 catlog/deob.py /tmp/catlog-smoke.lua -o /tmp/catlog-smoke-out.lua --timeout 20
 ```
 
-A successful result is JSON with status `finished`. If setup fails, the fixed
-diagnostic identifies isolation setup instead of exposing paths or script errors
-to Discord. Restricted environments (UserLAnd/PRoot, some containers) may refuse
-to mount a new procfs instance even when user namespaces and bind mounts work.
-There the runner falls back to a synthetic proc filesystem: Lune only reads
-`/proc/self/exe` to locate its own binary, so the chroot gets exactly that
-symlink and nothing else — no host PIDs and no host proc files.
+A successful result is a trace file and `run status: finished`. Failed runs
+report a fixed diagnostic instead of exposing paths or script errors to
+Discord.
 
-**Isolation policy: always the most protective mode this kernel allows.** The
-runner tries full isolation first (namespaces, tmpfs chroot, read-only binds,
-rlimits, hard timeout). If the kernel itself refuses the namespaces or mounts —
-common under UserLAnd/PRoot on Android — it automatically retries once with the
-reduced-safety mode: resource limits (`prlimit`), a hard timeout, a clean
-environment and a private work directory, but **no namespaces, chroot or private
-filesystem**. No configuration is needed; on a host with real namespaces nothing
-changes. The fallback only triggers when the kernel refused the setup itself,
-never after the sample already started running: the setup writes a marker
-outside the chroot that the sample cannot reach, and the parent only retries
-when that marker is absent. Every fallback run prints
-`CATLOG_UNISOLATED_FALLBACK` to the log, and startup prints a warning when the
-host can only offer the reduced mode.
-
-To refuse the reduced-safety mode instead — for a multi-user host where a
-fail-closed bot is better than a less isolated one — set:
-
-```dotenv
-CATLOG_STRICT_ISOLATION=1
-```
-
-Then `.l` fails closed when the kernel does not provide real namespaces.
-`CATLOG_FORCE_UNISOLATED=1` does the opposite: it skips the isolated attempt
-entirely (useful when the failed attempt is slow). The environment logger still
-mocks the Roblox API and exposes no host filesystem API to the script, but the
-reduced mode is one accident away from the host: prefer a real Linux VM or
-ARM64 host with namespaces for anything exposed to strangers. The namespace
-checks and chroot are defense in depth, not a validated sandbox.
+**Runtime model.** The bot spawns the Lune logger directly from Python (no
+shell in the command line, so input can never become shell code) with a
+reduced environment, the job's private working directory, hard resource
+limits (address space, CPU, process count, file size) and a wall-clock
+timeout. The environment logger mocks the Roblox API and exposes no host
+filesystem or network API to the script. On a host with unprivileged
+namespaces you can add your own outer sandbox (systemd-nspawn, Docker, a VM)
+if you serve strangers; on restricted hosts like UserLAnd/PRoot everything
+above works as-is with no configuration. The limits and the mock are defense
+in depth, not a validated sandbox: keep the bot on a locked-down host without
+credentials you care about.
 
 **Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent: ON.**
 A prefix bot cannot see `.l` without it. The bot asks for that intent and nothing
@@ -137,8 +116,7 @@ See the compatibility matrix for limits and known behavioral differences.
 | piece | what it does |
 |---|---|
 | `lune_envlogger/` | Lune runtime, partial Roblox mock and observed-operation recorder |
-| `tools/run_lune_isolated.sh` | Linux namespace/chroot runner and resource limits |
-| `catlog/lune_engine.py` | converts the bounded driver protocol to a trace and captures loadstring chunks |
+| `catlog/lune_engine.py` | spawns the bounded Lune logger with resource limits and converts its protocol to a trace |
 | `catlog/traceout.py` | formats the trace |
 | `catlog/redact.py` | comment cleaning and compile checking for bot output |
 | `bot/` | Discord front end using the same CatLog CLI |

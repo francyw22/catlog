@@ -1,7 +1,7 @@
 # Experimental Lune environment logger
 
 This independent Lune logger is used by both the CatLog CLI and bot through
-`tools/run_lune_isolated.sh`. It is incomplete, is **not a validated security
+`catlog/lune_engine.py`. It is incomplete, is **not a validated security
 sandbox**, and must not be exposed to untrusted scripts on a privileged or
 sensitive host. Deploy inside an additional disposable isolated environment
 with no credentials, network access, host mounts or sensitive files. A Luau
@@ -129,10 +129,9 @@ lune run lune_envlogger/run.luau /path/to/input.lua --player-user-id=12345 --pla
 lune run lune_envlogger/run.luau /path/to/input.lua --fixed-simulation=true
 # Simulated server clock, not a connection or synchronization:
 lune run lune_envlogger/run.luau /path/to/input.lua --server-epoch=1700000000
-# Linux only: adds namespaces, an isolated temporary root and resource limits.
-# Options are forwarded as separate arguments, not shell-interpolated.
-# This is defense in depth, not a security guarantee.
-tools/run_lune_isolated.sh /path/to/input.lua --player-user-id=12345 --player-name=Fixture
+# The CatLog CLI and bot spawn this driver directly from Python with hard
+# resource limits and a wall-clock timeout; options are separate arguments,
+# never shell-interpolated. This is defense in depth, not a security guarantee.
 ```
 
 The driver prints one JSON object: protocol `version`, status, hex-encoded

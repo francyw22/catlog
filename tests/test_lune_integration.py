@@ -80,8 +80,7 @@ class ProtocolTests(unittest.TestCase):
                 'chunks_hex': [b'not necessarily source'.hex()], 'status': 'finished',
                 'error_hex': '', 'callback_errors': 1, 'pending_tasks': 0}
         def fake_run(cmd, **kwargs):
-            kwargs['stdout'].write(json.dumps(data).encode())
-            return subprocess.CompletedProcess(cmd, 0)
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data).encode(), stderr=b'')
         with tempfile.TemporaryDirectory() as tmp, patch.object(self.bridge.subprocess, 'run', side_effect=fake_run):
             output = Path(tmp) / 'result.lua'
             stderr = io.StringIO()
@@ -97,8 +96,7 @@ class ProtocolTests(unittest.TestCase):
         import io
         args = argparse.Namespace(timeout=2, budget=2, raw=None)
         def fake_run(cmd, **kwargs):
-            kwargs['stdout'].write(b'{bad json')
-            return subprocess.CompletedProcess(cmd, 0)
+            return subprocess.CompletedProcess(cmd, 0, stdout=b'{bad json', stderr=b'')
         with tempfile.TemporaryDirectory() as tmp, patch.object(self.bridge.subprocess, 'run', side_effect=fake_run):
             output = Path(tmp) / 'result.lua'
             stderr = io.StringIO()
