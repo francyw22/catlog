@@ -98,21 +98,93 @@ int main(int argc, char **argv) {
             self.assertTrue(callable(preexec))
             # The child imports the module itself and applies the same limits
             # (timeout=5 → cpu cap 5+2), then reports them: no cross-process
-            # closure passing involved.
+            # closure passing involved. On Android (Termux) the module skips
+            # RLIMIT_AS and RLIMIT_NPROC — Bionic's allocator aborts under
+            # the address-space cap and per-uid limits make NPROC moot — so
+            # the child also reports which of the two variants it applied.
             child = ('import resource, sys; sys.path.insert(0, %r); '
-                     'import lune_engine; lune_engine._apply_limits(7)(); '
+                     'import lune_engine; '
+                     'android = lune_engine._apply_limits(7).__wrapped_android__; '
+                     'lune_engine._apply_limits(7)(); '
                      'print(resource.getrlimit(resource.RLIMIT_AS)[0], '
                      'resource.getrlimit(resource.RLIMIT_CPU)[0], '
                      'resource.getrlimit(resource.RLIMIT_FSIZE)[0], '
-                     'resource.getrlimit(resource.RLIMIT_NPROC)[0])' % str(ROOT / 'catlog'))
+                     'resource.getrlimit(resource.RLIMIT_NPROC)[0], android)'
+                     % str(ROOT / 'catlog'))
             proc = subprocess.run([sys.executable, '-c', child], capture_output=True,
                                   text=True, timeout=10)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            as_, cpu, fsize, nproc = proc.stdout.split()
-            self.assertEqual(int(as_), 1024 ** 3)
-            self.assertEqual(int(cpu), 7)
-            self.assertEqual(int(fsize), 20 * 1024 ** 2)
-            self.assertEqual(int(nproc), 64)
+            as_, cpu, fsize, nproc, android = proc.stdout.split()
+            android = android == 'True'
+            if android:
+                # Termux: only CPU and FSIZE are capped; AS/NPROC keep the
+                # kernel defaults (a huge AS value here means "not set").
+                self.assertGreater(int(as_), 1024 ** 3)
+                self.assertEqual(int(cpu), 7)
+                self.assertEqual(int(fsize), 20 * 1024 ** 2)
+                self.assertGreater(int(nproc), 64)
+            else:
+                self.assertEqual(int(as_), 1024 ** 3)
+                self.assertEqual(int(cpu), 7)
+                self.assertEqual(int(fsize), 20 * 1024 ** 2)
+                self.assertEqual(int(nproc), 64)
+
+    def test_android_variant_skips_as_and_nproc_limits(self):
+        """On Android the engine must NOT set RLIMIT_AS/RLIMIT_NPROC.
+
+        Bionic reserves more address space than glibc, so the 1 GiB AS cap
+        aborts the Lune binary at startup on Termux — the very failure mode
+        this variant exists to avoid. The Android detection is patched in a
+        child process (where the limits are applied) so this test stays
+        meaningful on any host.
+        """
+        child = ('import resource, sys; sys.path.insert(0, %r); '
+                 'import lune_engine; '
+                 'lune_engine._IS_ANDROID = True; '
+                 'limits = lune_engine._apply_limits(7); '
+                 'assert limits.__wrapped_android__ is True; '
+                 'limits(); '
+                 'print(resource.getrlimit(resource.RLIMIT_CPU)[0], '
+                 'resource.getrlimit(resource.RLIMIT_FSIZE)[0], '
+                 'resource.getrlimit(resource.RLIMIT_AS)[0] in (-1, resource.RLIM_INFINITY), '
+                 'resource.getrlimit(resource.RLIMIT_NPROC)[0] > 64)'
+                 % str(ROOT / 'catlog'))
+        proc = subprocess.run([sys.executable, '-c', child], capture_output=True,
+                              text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cpu, fsize, as_untouched, nproc_untouched = proc.stdout.split()
+        self.assertEqual(int(cpu), 7)
+        self.assertEqual(int(fsize), 20 * 1024 ** 2)
+        self.assertTrue(as_untouched == 'True',
+                        'RLIMIT_AS was capped on the Android variant')
+        self.assertTrue(nproc_untouched == 'True',
+                        'RLIMIT_NPROC was capped on the Android variant')
+
+    def test_non_android_variant_sets_all_four_limits(self):
+        """Off Android all four rlimits are applied — the pre-Termux behavior.
+
+        Runs in a child process because hard limits cannot be raised again
+        in the applying process.
+        """
+        child = ('import resource, sys; sys.path.insert(0, %r); '
+                 'import lune_engine; '
+                 'lune_engine._IS_ANDROID = False; '
+                 'limits = lune_engine._apply_limits(7); '
+                 'assert limits.__wrapped_android__ is False; '
+                 'limits(); '
+                 'print(resource.getrlimit(resource.RLIMIT_CPU)[0], '
+                 'resource.getrlimit(resource.RLIMIT_FSIZE)[0], '
+                 'resource.getrlimit(resource.RLIMIT_AS)[0], '
+                 'resource.getrlimit(resource.RLIMIT_NPROC)[0])'
+                 % str(ROOT / 'catlog'))
+        proc = subprocess.run([sys.executable, '-c', child], capture_output=True,
+                              text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cpu, fsize, as_, nproc = proc.stdout.split()
+        self.assertEqual(int(cpu), 7)
+        self.assertEqual(int(fsize), 20 * 1024 ** 2)
+        self.assertEqual(int(as_), 1024 ** 3)
+        self.assertEqual(int(nproc), 64)
 
     def test_no_shell_in_command_line(self):
         """The sample path can contain shell metacharacters; nothing may interpret them.

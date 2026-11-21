@@ -87,6 +87,25 @@ handles both before the long compile:
 A run that dies at the link is not wasted: the script reuses cargo's build
 directory from the failed attempt, so the retry relinks in minutes.
 
+### Resource limits on Android
+
+The engine applies its rlimits with one platform difference: on Android
+(detected via `/system/bin/sh`) it sets `RLIMIT_CPU` and `RLIMIT_FSIZE` but
+**not** `RLIMIT_AS` or `RLIMIT_NPROC`. Bionic's allocator reserves more
+address space than glibc, so a 1 GiB address-space cap aborts the Lune
+binary during startup — before the first Luau opcode — which looks exactly
+like a broken build (the preflight reports the runtime as failed). On
+Android the memory budget is carried by the CPU cap, the file-size cap, the
+wall-clock timeout and the 20 MB protocol limit instead; `RLIMIT_NPROC` is
+redundant there because each app uid already sees only its own processes.
+On every other Linux host all four limits apply as before.
+
+If the bot on your phone still prints a message telling you to set
+`CATLOG_ALLOW_UNISOLATED=1` or complaining about namespaces, your checkout
+predates the current architecture: the shell runner with `unshare`/chroot is
+gone, the engine is spawned directly from Python with the limits above, and
+nothing requires namespaces anymore. `git pull` and restart.
+
 ### Troubleshooting ARM64 / UserLAnd
 
 On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog

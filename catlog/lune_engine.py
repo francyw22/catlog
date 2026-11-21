@@ -24,6 +24,10 @@ import traceout
 ROOT = Path(__file__).resolve().parent.parent
 DRIVER = ROOT / 'lune_envlogger' / 'run.luau'
 MAX_PROTOCOL = 20 * 1024 * 1024
+# Android/Bionic host (Termux). /system/bin/sh exists only on Android; the
+# flag drives the platform-specific part of _apply_limits and is patchable
+# in tests.
+_IS_ANDROID = Path('/system/bin/sh').is_file()
 
 
 def _lune_bin() -> Path:
@@ -35,14 +39,27 @@ def _apply_limits(cpu_cap: int):
 
     Runs between fork and exec in the child, so only async-signal-safe usage
     belongs here. The address-space cap bounds memory for runaway expansions,
+    RLIMIT_AS
     the CPU cap kills busy loops the wall-clock timeout would only catch
     later, and the file-size cap bounds anything the process writes.
+
+    RLIMIT_AS is set only on non-Android Linux. Bionic's allocator reserves
+    address space the cap cannot foresee, so a 1 GiB RLIMIT_AS aborts the
+    engine at startup on Termux before the first Luau opcode runs; there the
+    memory budget is carried by the CPU cap, the file-size cap, the wall-clock
+    timeout and the protocol size limit instead. NPROC is likewise a no-op on
+    Android (each app uid sees only its own processes; getrlimit returns a
+    value already at/above the kernel's per-uid max).
     """
+    android = _IS_ANDROID
     def apply():
-        resource.setrlimit(resource.RLIMIT_AS, (1024 ** 3, 1024 ** 3))
+        if not android:
+            resource.setrlimit(resource.RLIMIT_AS, (1024 ** 3, 1024 ** 3))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_cap, cpu_cap))
         resource.setrlimit(resource.RLIMIT_FSIZE, (20 * 1024 ** 2, 20 * 1024 ** 2))
-        resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+        if not android:
+            resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+    apply.__wrapped_android__ = android
     return apply
 
 
