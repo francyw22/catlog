@@ -20,7 +20,9 @@ def problems():
 
     The engine runs samples directly under Lune with hard resource limits and
     a wall-clock timeout (no namespaces, chroot or unshare involved), so the
-    only real prerequisites are the binaries themselves.
+    only real prerequisite is the Lune binary itself. luau-compile is optional:
+    the bot uses it to double-check its comment-cleaned output, and skips that
+    check when the tool is absent — it never blocks `.l`.
     """
     issues = []
     lune = _lune_path()
@@ -29,10 +31,8 @@ def problems():
     elif binpath.arch_problem(str(lune)):
         issues.append('Lune is ' + binpath.arch_problem(str(lune)))
     compiler = binpath.tool('luau-compile')
-    if not os.path.isfile(compiler) or not os.access(compiler, os.X_OK):
-        issues.append('luau-compile is not installed or executable')
-    elif binpath.arch_problem(compiler):
-        issues.append('luau-compile is ' + binpath.arch_problem(compiler))
+    compiler_ok = (os.path.isfile(compiler) and os.access(compiler, os.X_OK)
+                   and not binpath.arch_problem(compiler))
     driver = ROOT / 'lune_envlogger' / 'run.luau'
     if not driver.is_file():
         issues.append('the environment logger driver is missing from this checkout')
@@ -59,6 +59,9 @@ def problems():
             return ['the Lune runtime did not produce a usable trace in the preflight run']
     except (ValueError, TypeError):
         return ['the Lune runtime did not produce a usable trace in the preflight run']
+    if not compiler_ok:
+        print('note: luau-compile not found; .l works, but the output '
+              'syntax check is skipped', file=sys.stderr)
     return []
 
 

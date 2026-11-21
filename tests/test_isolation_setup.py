@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
             text = report.read_text()
             self.assertIn(f'argv: run {lune_engine.DRIVER} {sample.resolve()}', text)
             self.assertIn('env_token:absent', text)
-            self.assertIn('env_path:/usr/bin:/bin', text)
+            self.assertEqual(text.split('env_path:')[1].split('\n')[0], os.environ['PATH'])
             self.assertNotIn('should-not-leak', text)
 
     def test_child_environment_is_built_not_inherited(self):
@@ -67,7 +67,8 @@ int main(int argc, char **argv) {
         with tempfile.TemporaryDirectory() as tmp:
             sample = Path(tmp) / 'input.lua'
             sample.write_text('print("hi")')
-            with patch.dict(os.environ, {'DISCORD_TOKEN': 'x', 'HOME': '/home/someone'}), \
+            with patch.dict(os.environ, {'DISCORD_TOKEN': 'x', 'HOME': '/home/someone',
+                                         'PATH': '/data/data/com.termux/files/usr/bin'}), \
                  patch.object(lune_engine.subprocess, 'run') as fake:
                 fake.return_value = subprocess.CompletedProcess([], 0, stdout=b'{}', stderr=b'')
                 lune_engine._run_logger(Path('/bin/true'), str(sample), 5)
@@ -76,7 +77,9 @@ int main(int argc, char **argv) {
             self.assertEqual(argv[:3], [str(Path('/bin/true').resolve()), 'run', str(lune_engine.DRIVER)])
             self.assertNotIn('DISCORD_TOKEN', child_env)
             self.assertNotIn('HOME', child_env)
-            self.assertEqual(child_env, {'PATH': '/usr/bin:/bin'})
+            # PATH is the one inherited var: Termux's toolchain lives outside
+            # /usr/bin, and a hardcoded prefix would break the engine there.
+            self.assertEqual(child_env, {'PATH': '/data/data/com.termux/files/usr/bin'})
 
     def test_resource_limits_are_applied(self):
         """The preexec_fn sets the hard rlimits the engine relies on.

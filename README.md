@@ -37,21 +37,37 @@ python run.py
 
 ### Runtime requirements
 
-The active logger requires Lune 0.11.1 and `luau-compile`, both built for the
-host CPU. Lune is looked up at `.lune/bin/lune` or via the absolute `LUNE_BIN`
-path. The Luau compiler is found in `.luau-local/`, `LUAU_BIN` or `PATH`;
-`scripts/build_luau.sh` builds it, and `scripts/fetch_luau.sh` supports x86-64.
-Binaries are not committed.
+The active logger requires Lune 0.11.1, built for the host CPU. Lune is looked
+up at `.lune/bin/lune` or via the absolute `LUNE_BIN` path. `luau-compile` is
+optional: the bot uses it to double-check its comment-cleaned output and skips
+that check when it is absent. The compiler is found in `.luau-local/`,
+`LUAU_BIN` or `PATH`; `scripts/build_luau.sh` builds it, and
+`scripts/fetch_luau.sh` supports x86-64. Binaries are not committed.
 
-Execution requires Linux user, mount, network and PID namespaces, mount,
-`prlimit`, `timeout` and `/usr/sbin/chroot`. The deployment must allow
-unprivileged namespaces and mounts. The runner uses an isolated temporary
-filesystem, no network, limited CPU, memory and output, and does not inherit
-host environment variables. If isolation is unavailable it fails closed; it
-never runs the sample directly or falls back to the old logger. These measures
-are defense in depth, **not a validated security sandbox**. Run a publicly
-accessible bot only in an additional disposable, locked-down container or VM
-with no host credentials, sensitive mounts or network access for jobs.
+Execution spawns the logger directly with a reduced environment, hard CPU,
+memory, file-size and process limits, and a wall-clock timeout; it does not
+inherit host environment variables beyond `PATH`. These measures are defense
+in depth, **not a validated security sandbox**. Run a publicly accessible bot
+only in an additional disposable, locked-down container or VM with no host
+credentials, sensitive mounts or network access for jobs.
+
+### Install on Termux (Android)
+
+The official Lune release for linux-aarch64 does **not** run on Termux: it is
+a glibc binary (`/lib/ld-linux-aarch64.so.1`), and Termux is Bionic. There is
+no musl build either. The runtime must be compiled on the phone itself, which
+works because Lune's TLS stack is rustls (no OpenSSL):
+
+```bash
+pkg install git cmake ninja clang rust python3
+sh scripts/install_termux.sh
+```
+
+The script builds Lune 0.11.1 with cargo and the Luau tools from source, then
+runs the same engine check `run.py` does at startup. Expect a couple of hours
+and a few GB of disk on a phone; run it inside `tmux` so a phone call or a
+closed terminal does not kill the build. `luau-compile` takes another source
+build (`scripts/build_luau.sh`, same toolchain) but is optional for `.l`.
 
 ### Troubleshooting ARM64 / UserLAnd
 

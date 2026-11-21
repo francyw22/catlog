@@ -48,7 +48,9 @@ def _apply_limits(cpu_cap: int):
 
 def _run_logger(lune: Path, input_path: str, timeout: int, extra_env=None):
     """Run the logger once: direct exec, no shell anywhere in the command line."""
-    env = {'PATH': '/usr/bin:/bin'}
+    # PATH is inherited (not secret, and Termux lives at /data/data/...),
+    # everything else is dropped: no tokens, proxies or home paths leak in.
+    env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
     if extra_env:
         env.update(extra_env)
     # Resolve before spawning: the child changes directory, so a relative
