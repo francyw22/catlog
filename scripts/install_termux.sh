@@ -8,17 +8,35 @@
 # downloading that zip gives "not found" or "Exec format error" no matter
 # what. The only way to run Lune here is to compile it, and Lune 0.11.1
 # is buildable on Termux because its TLS stack is rustls (no OpenSSL, no
-# vendored C). luau-compile has no official aarch64 release either, so the
-# Luau CLI is built from source with the same patches build_luau.sh
-# applies on any other host.
+# vendored C).
+#
+# Two Termux quirks break the final link of that build; both are handled
+# here BEFORE the hour-long compile, not after it:
+#
+# 1. rustc links with -nodefaultlibs and never adds compiler-rt, so the
+#    Luau JIT's __clear_cache is undefined. The archive lives in the
+#    libcompiler-rt package, which clang does not depend on. This script
+#    installs it and routes the link through a small cc wrapper that
+#    appends the archive. The wrapper shadows cc through PATH only —
+#    deliberately not RUSTFLAGS or the linker env, which would change
+#    cargo's fingerprints and force a full recompile.
+# 2. The Luau C++ compiled during the build references
+#    std::__ndk1::__hash_memory, which an older libc++_shared.so does
+#    not export (Termux installs clang and libc++ independently). The
+#    script upgrades libc++ when the installed one lacks the symbol.
+#
+# A failed previous run is not wasted: cargo's build dir (left under
+# $TMPDIR/cargo-install*) is reused, so retrying after a fix relinks in
+# minutes instead of recompiling for an hour or two.
 #
 # Needs (from the Termux repos): git, cmake, ninja or make, clang, rust.
-# Expect roughly 2-4 GB of disk for the builds and an hour or two on a
-# phone, depending on CPU. Termux sessions die with the terminal app:
+# Expect a few GB of disk. Termux sessions die with the terminal app:
 # run this inside tmux if you want it to survive the phone.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+prefix="${PREFIX:-/data/data/com.termux/files/usr}"
+tmp="${TMPDIR:-$prefix/tmp}"
 
 say() { printf '%s\n' "$*"; }
 
@@ -32,9 +50,74 @@ if ! command -v clang >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
     say "missing a C compiler (pkg install clang)"; exit 1
 fi
 
-say "[1/3] building Lune 0.11.1 with cargo (this is the long part)"
-cargo install --version 0.11.1 --locked --root "$root/.lune" lune
+# --- fix 1: compiler-rt builtins (__clear_cache for the Luau JIT) ------
+clang_major="$(clang --version 2>/dev/null | sed -n '1s/.*version \([0-9][0-9]*\).*/\1/p')"
+builtins=""
+for cand in "$prefix/lib/clang/$clang_major/lib/linux/libclang_rt.builtins-aarch64-android.a" \
+            "$prefix"/lib/clang/*/lib/linux/libclang_rt.builtins-aarch64-android.a; do
+    [ -f "$cand" ] && { builtins="$cand"; break; }
+done
+if [ -z "$builtins" ]; then
+    say "installing libcompiler-rt (clang does not depend on it; rustc needs its builtins)"
+    pkg install -y libcompiler-rt
+    for cand in "$prefix/lib/clang/$clang_major/lib/linux/libclang_rt.builtins-aarch64-android.a" \
+                "$prefix"/lib/clang/*/lib/linux/libclang_rt.builtins-aarch64-android.a; do
+        [ -f "$cand" ] && { builtins="$cand"; break; }
+    done
+fi
+[ -n "$builtins" ] || { say "libcompiler-rt is still missing; run: pkg install libcompiler-rt"; exit 1; }
+
+# --- fix 2: a libc++ as new as the clang headers (__hash_memory) --------
+# The grep targets the exact mangled fragment of std::__ndk1::__hash_memory
+# (what the linker resolves); a looser pattern would also match the
+# std::__1:: spelling of an older, equally unusable build.
+libcxx="$prefix/lib/libc++_shared.so"
+need_libcxx_upgrade() { [ -f "$libcxx" ] && ! grep -aq "__ndk113__hash_memory" "$libcxx"; }
+if need_libcxx_upgrade; then
+    say "your libc++_shared.so is older than your clang headers; upgrading libc++"
+    pkg install -y libc++
+fi
+if need_libcxx_upgrade; then
+    say "libc++ still lacks the symbol Luau needs; run:  pkg upgrade"
+    exit 1
+fi
+
+# --- reuse the artifacts of a failed run instead of recompiling ---------
+reuse=""
+for d in $(ls -dt "$tmp"/cargo-install* 2>/dev/null); do
+    [ -d "$d/release" ] && { reuse="$d"; break; }
+done
+builddir="${reuse:-$tmp/catlog-lune-build}"
+
+# --- cc wrapper: appends the builtins archive and a Termux rpath --------
+# Shadowing cc through PATH leaves cargo's fingerprints untouched, so a
+# retry after a link failure reuses the compiled crates and only relinks.
+# The rpath lets the finished binary find libc++_shared.so at runtime even
+# with the stripped environment the engine spawns it with. Compile-only
+# invocations (build scripts use `cc -c`) pass through untouched: extra
+# link flags there would only warn and pollute build-script output.
+wrapdir="$root/.lune/cc-wrap"
+mkdir -p "$wrapdir"
+realcc="$(command -v cc)"
+printf '#!/system/bin/sh\nfor a in "$@"; do [ "$a" = "-c" ] && exec "%s" "$@"; done\nexec "%s" "$@" -Wl,-rpath,"%s/lib" "%s"\n' \
+    "$realcc" "$realcc" "$prefix" "$builtins" > "$wrapdir/cc"
+chmod +x "$wrapdir/cc"
+
+say "[1/3] building Lune 0.11.1 with cargo (the long part on a cold cache)"
+if [ -n "$reuse" ]; then
+    say "      reusing the crates built by the failed run: $reuse"
+    say "      (only the final link is redone — minutes, not hours)"
+fi
+PATH="$wrapdir:$PATH" \
+CARGO_BUILD_BUILD_DIR="$builddir" \
+CARGO_TARGET_DIR="$builddir" \
+    cargo install --force --version 0.11.1 --locked --root "$root/.lune" lune
 "$root/.lune/bin/lune" --version
+
+case "$builddir" in
+    "$tmp"/cargo-install*|"$tmp"/catlog-lune-build)
+        rm -rf "$builddir" && say "cleaned the cargo build dir (a few GB back)" ;;
+esac
 
 say "[2/3] building the Luau CLI (luau, luau-compile, luau-ast)"
 sh "$root/scripts/build_luau.sh"

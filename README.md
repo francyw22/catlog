@@ -69,6 +69,24 @@ and a few GB of disk on a phone; run it inside `tmux` so a phone call or a
 closed terminal does not kill the build. `luau-compile` takes another source
 build (`scripts/build_luau.sh`, same toolchain) but is optional for `.l`.
 
+Two final-link failures are Termux quirks, not Lune bugs, and the script
+handles both before the long compile:
+
+- `undefined symbol: __clear_cache` — rustc links with `-nodefaultlibs` and
+  never adds compiler-rt, so the Luau JIT's cache-flush call is unresolved.
+  The archive ships in the `libcompiler-rt` package, which `clang` does not
+  depend on; the script installs it and routes the link through a `cc`
+  wrapper that appends the archive (shadowed via `PATH` only, so cargo's
+  fingerprints stay valid and a retry relinks instead of recompiling).
+- `undefined symbol: std::__ndk1::__hash_memory` — the Luau C++ references
+  an internal of a newer libc++ than the installed `libc++_shared.so`
+  (Termux ships clang and libc++ independently). The script upgrades
+  `libc++` when the installed one lacks the symbol; if it still lacks it,
+  run `pkg upgrade`.
+
+A run that dies at the link is not wasted: the script reuses cargo's build
+directory from the failed attempt, so the retry relinks in minutes.
+
 ### Troubleshooting ARM64 / UserLAnd
 
 On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog
