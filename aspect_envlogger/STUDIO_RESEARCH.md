@@ -16,11 +16,22 @@ represents the latest Studio code or that it is licensed for redistribution.
   published files; **we did not run Studio or extract these files ourselves**.
   The tracker is not Roblox's official source and its repository does not
   declare a license. No newer dataset was added to this repository.
-- A [repository identifying its source as a 2016 leak](https://github.com/SSMG64/ROBLOX)
-  exists. A [2025 social media claim](https://x.com/SonicLeaks/status/1969480320824328675)
+- The user-suggested [SSMG64/ROBLOX](https://github.com/SSMG64/ROBLOX)
+  identifies its source as a modified 2016 leak. As inspected at commit
+  `43dedad0f821b9a1516bc253db10c4dc98285d51`, its README says its Android
+  client does not currently compile successfully. Its CMake configuration
+  requires a separate `CONTRIB_PATH`, STL include configuration, and older
+  dependencies. GitHub reports a repository size of about 1.8 GB. We inspected
+  the README, root CMake file and declared `Unlicense`; we did not download,
+  build or run the engine. The repository's license file does not by itself
+  verify the uploader's authority to grant rights to the original code.
+- A [2025 social media claim](https://x.com/SonicLeaks/status/1969480320824328675)
   alleges additional leaked material. These claims do not independently verify
   authenticity, completeness, rights, or the newest available Studio source.
-  No leaked Studio engine code was downloaded or integrated.
+  No leaked Studio engine code was downloaded or integrated. A 2016 client
+  cannot by itself supply the current Roblox cloud backend; official
+  [DataStore documentation](https://github.com/Roblox/creator-docs/blob/main/content/en-us/cloud-services/data-stores/index.md)
+  describes Open Cloud as the supported external access path for authorized data.
 
 ## Reproducible API comparison
 
