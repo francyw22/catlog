@@ -1,0 +1,2 @@
+# Preserve the audited upstream snapshot byte-for-byte, including CRLF.
+aspect_envlogger/aspect.luau -text whitespace=-blank-at-eol,cr-at-eol

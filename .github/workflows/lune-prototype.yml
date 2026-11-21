@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'lune_envlogger/**'
+      - 'aspect_envlogger/**'
       - 'tests/**'
       - 'catlog/**'
       - 'bot/**'
