@@ -218,7 +218,9 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
         ("Time", ui.human_seconds(result.seconds), True),
         ("Output", ui.human_bytes(len(result.output or b"")), True),
     ]
-    if result.recovered:
+    if result.recovered and not result.output:
+        # Only when nothing else survived the run; the .lua result speaks
+        # for itself and raw .bin fragments next to it are just noise.
         fields.append(("Recovered payloads",
                        ", ".join(f"`{n}` ({ui.human_bytes(len(d))})" for n, d in result.recovered[:6]),
                        False))
@@ -324,8 +326,9 @@ def register(b: CatLogBot) -> None:
                     # step is needed on your side.
                     for name, blob in extras[:max(0, 10 - len(files))]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=name))
-                    for name, blob in result.recovered[:max(0, 10 - len(files))]:
-                        files.append(discord.File(fp=io.BytesIO(blob), filename=name))
+                    # No .bin payloads alongside the result: what the user asked
+                    # for is the traced source. Fragments only when the run died
+                    # before producing any result of its own.
                     note = []
                     if len(files) > 1:
                         note.append(f"the result is large, so it is in {len(files)} parts")

@@ -35,6 +35,40 @@ class LuneIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, 'script compilation failed')
         self.assertIsNone(result.output)
 
+    async def test_loadstring_reports_roblox_local_limit(self):
+        # Roblox compiles with a 200-locals-per-function limit; open-source
+        # Luau accepts hundreds. Sanity checks assert on the error message,
+        # so the mock must return nil + "...200...", not a working function.
+        source = (b'local s="local "\n'
+                  b'for i=1,250 do s=s..(i>1 and ","or "").."v"..i end\n'
+                  b'local f,e=loadstring(s.."=1")\n'
+                  b'assert(f==nil and e:find("200"),"r")\n'
+                  b'local ok,err=pcall(function()local function r(n)return n+r(n-1)end return r(1)end)\n'
+                  b'assert(not ok and err:lower():find("stack"),"s")\n'
+                  b'print("limit ok")')
+        result = await run_job(source, timeout=15)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'limit ok', result.output)
+
+    async def test_deprecated_and_identity_globals_exist(self):
+        # tick/time/elapsedTime/wait/spawn/delay/shared/script/Workspace/
+        # string.dump exist in every Roblox runtime; obfuscator sanity checks
+        # probe them before dumping. string.dump must error, never return
+        # bytecode. The script instance must be parented like a real script.
+        source = (b'assert(type(tick)=="function" and type(time)=="function"'
+                  b' and type(elapsedTime)=="function" and type(wait)=="function"'
+                  b' and type(spawn)=="function" and type(delay)=="function"'
+                  b' and type(shared)=="table" and type(script)=="userdata"'
+                  b' and type(workspace)=="userdata" and type(Workspace)=="userdata"'
+                  b' and type(string.dump)=="function","globals")\n'
+                  b'assert(not pcall(string.dump, print),"dump must error")\n'
+                  b'assert(script.ClassName=="Script" and script.Parent~=nil,"script identity")\n'
+                  b'shared.x=42 assert(shared.x==42,"shared persists")\n'
+                  b'print("globals ok")')
+        result = await run_job(source, timeout=15)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'globals ok', result.output)
+
     async def test_infinite_loop_is_bounded(self):
         result = await run_job(b'while true do end', timeout=1)
         self.assertFalse(result.ok)

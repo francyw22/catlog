@@ -3194,13 +3194,240 @@ function Logger.new(deps, options)
     environment.getfenv = function() return environment end
     environment.getgenv = function() return environment end
     environment.debug = {getinfo = function() return {} end}
+    -- The globals obfuscator sanity checks probe for. They exist in every
+    -- Roblox runtime, so `type(tick) == 'function'` and friends must not be
+    -- the thing that makes a dump die on a stock check.
+    --   tick: seconds since the Unix epoch (deprecated in Roblox, still
+    --         present); derived from the virtual clock, never the host's.
+    --   time / elapsedTime: seconds since this run started (elapsedTime is
+    --         documented as "since Roblox was started"; for a single-run
+    --         trace both are the run's age, which is what checks compare).
+    --   wait/spawn/delay: the deprecated scheduling trio; routed to the
+    --         scheduler's virtual time exactly like their task.* replacements
+    --         so traces advance deterministically.
+    --   shared: the cross-script table; one table per logger instance.
+    --   script: a real instance (a Script in ServerScriptService) — the
+    --         script's own identity, what `script.Name` checks read.
+    --   Workspace: the PascalCase alias of the workspace global.
+    --   string.dump: Roblox refuses to serialize script functions; it
+    --         errors with this fixed message instead of returning bytecode.
+    local sharedTable = {}
+    environment.tick = function() return (options.serverEpoch or 0) + scheduler.clock() end
+    environment.time = scheduler.clock
+    environment.elapsedTime = scheduler.clock
+    environment.wait = function(duration)
+        return fakeTask.wait(duration)
+    end
+    environment.spawn = function(fn, ...) return fakeTask.spawn(fn, ...) end
+    environment.delay = function(t, fn, ...) return fakeTask.delay(t, fn, ...) end
+    environment.shared = sharedTable
+    environment.Workspace = workspace
+    do
+        -- The script's own identity. Created off the recording path (bare
+        -- make + direct property pokes, no emit) so the trace does not open
+        -- with the logger's own bookkeeping; what checks read is
+        -- `script.Name`, `script.ClassName` and `script.Parent`, all real.
+        local scriptInstance = make('Script', 'CatLogScript')
+        properties[scriptInstance].Name = 'LoggerScript'
+        local container = services.ServerScriptService
+        if not container then
+            container = make('ServerScriptService')
+            services.ServerScriptService = container
+            parents[container] = game
+            table.insert(children[game], container)
+        end
+        parents[scriptInstance] = container
+        table.insert(children[container], scriptInstance)
+        environment.script = scriptInstance
+    end
+    environment.string = table.clone(environment.string or string)
+    environment.string.dump = function()
+        error('unable to dump given function', 2)
+    end
     local chunks, chunkBytes = {}, 0
+    -- Roblox rejects a function with more than 200 locals at compile time
+    -- ("Out of local registers when trying to allocate <name>: exceeded
+    -- limit 200"); open-source Luau accepts hundreds, so sanity checks that
+    -- assert loadstring's error message see nil instead and die on the next
+    -- line. Count locals per function before compiling: every declared name
+    -- (including for-in control variables and parameters, which Roblox also
+    -- counts) is a register slot, and a limit hit anywhere fails the whole
+    -- chunk with the same message shape Roblox prints.
+    local function countLocals(source)
+        -- Tokenize once: words, numbers, strings, comments and operators.
+        -- A hand lexer is unavoidable here (Luau exposes no AST from load),
+        -- but it only needs to be correct about structure, not semantics:
+        -- word boundaries decide what is a declaration and what is not.
+        local maxLocals = 0
+        local depth = 0
+        local counts = {[0] = 0}
+        local i, n = 1, #source
+        local function word()
+            local s = i
+            while i <= n and string.match(string.sub(source, i, i), '[%w_]') do i += 1 end
+            return string.sub(source, s, i - 1)
+        end
+        local function skipSpaceAndComments()
+            while i <= n do
+                local c = string.sub(source, i, i)
+                if c == ' ' or c == '\t' or c == '\r' or c == '\n' then
+                    i += 1
+                elseif c == '-' and string.sub(source, i + 1, i + 1) == '-' then
+                    if string.sub(source, i + 2, i + 3) == '--[[' then i = i + 1 end
+                    if string.sub(source, i + 2, i + 3) == '[[' then
+                        local close = string.find(source, ']]', i + 4, true)
+                        i = close and close + 2 or n + 1
+                    else
+                        local nl = string.find(source, '\n', i + 2)
+                        i = nl and nl + 1 or n + 1
+                    end
+                else
+                    break
+                end
+            end
+        end
+        local function skipString()
+            local q = string.sub(source, i, i)
+            if q == '"' or q == "'" then
+                i += 1
+                while i <= n do
+                    if string.sub(source, i, i) == '\\' then i += 2
+                    elseif string.sub(source, i, i) == q then i += 1; break
+                    else i += 1 end
+                end
+            elseif q == '[' and (string.sub(source, i + 1, i + 2) == '[['
+                                 or string.sub(source, i + 1, i + 2) == '[=') then
+                local eqs = string.match(string.sub(source, i + 1, i + 2), '%[=+') or ''
+                local close = string.find(source, ']' .. eqs .. ']', i + 2, true)
+                i = close and close + #eqs + 2 or n + 1
+            end
+        end
+        local function bump(amount)
+            counts[depth] = (counts[depth] or 0) + amount
+            if counts[depth] > maxLocals then maxLocals = counts[depth] end
+        end
+        while i <= n do
+            skipSpaceAndComments()
+            if i > n then break end
+            local c = string.sub(source, i, i)
+            if c == '"' or c == "'" or (c == '[' and string.sub(source, i + 1, i + 2) == '[[')
+               or (c == '[' and string.sub(source, i + 1, i + 2) == '[=') then
+                skipString()
+            elseif c:match('[%w_]') then
+                local w = word()
+                if w == 'local' then
+                    -- local a, b = ... / local function f(...) ... end
+                    skipSpaceAndComments()
+                    local w2 = (i <= n and string.sub(source, i, i):match('[%w_]')) and word() or ''
+                    if w2 == 'function' then
+                        bump(1)  -- the function's own local name
+                        -- fall through to generic function-param handling below
+                        -- by faking a '(' immediately after the name
+                        skipSpaceAndComments()
+                        local fname = (i <= n and string.sub(source, i, i):match('[%w_]')) and word() or ''
+                        skipSpaceAndComments()
+                        if string.sub(source, i, i) == '(' then
+                            i += 1
+                            local pc = 0
+                            while i <= n and string.sub(source, i, i) ~= ')' do
+                                skipSpaceAndComments()
+                                if i > n then break end
+                                local p = word()
+                                if p ~= '' and p ~= '...' then pc += 1 end
+                                if string.sub(source, i, i) == ',' then i += 1 end
+                            end
+                            i += 1
+                            depth += 1; counts[depth] = 0
+                            -- params belong to the NEW function scope
+                            counts[depth] += pc
+                            if counts[depth] > maxLocals then maxLocals = counts[depth] end
+                        end
+                    else
+                        -- plain local declaration list
+                        local names = 0
+                        if w2 ~= '' and string.match(w2, '^[%a_][%w_]*$') then names += 1 end
+                        while true do
+                            skipSpaceAndComments()
+                            local nxt = string.sub(source, i, i)
+                            if nxt == ',' then
+                                i += 1
+                                skipSpaceAndComments()
+                                local nm = (i <= n and string.sub(source, i, i):match('[%w_]')) and word() or ''
+                                if nm ~= '' and string.match(nm, '^[%a_][%w_]*$') then names += 1 end
+                            elseif nxt == '<' then
+                                -- attribute: <const> / <type> — skip to '>'
+                                while i <= n and string.sub(source, i, i) ~= '>' do i += 1 end
+                                i += 1
+                            else
+                                break
+                            end
+                        end
+                        bump(names)
+                    end
+                elseif w == 'function' then
+                    -- function Name:name(...) or function(...) — the params
+                    -- open a new scope; the name (dot chain) is not a local.
+                    skipSpaceAndComments()
+                    if (i <= n and string.sub(source, i, i):match('[%w_]')) then
+                        word()  -- name
+                        skipSpaceAndComments()
+                        while string.sub(source, i, i) == '.' or string.sub(source, i, i) == ':' do
+                            i += 1
+                            skipSpaceAndComments()
+                            word()
+                            skipSpaceAndComments()
+                        end
+                    end
+                    if string.sub(source, i, i) == '(' then
+                        i += 1
+                        local pc = 0
+                        while i <= n and string.sub(source, i, i) ~= ')' do
+                            skipSpaceAndComments()
+                            if i > n then break end
+                            local p = word()
+                            if p ~= '' and p ~= '...' then pc += 1 end
+                            if string.sub(source, i, i) == ',' then i += 1 end
+                        end
+                        i += 1
+                        depth += 1; counts[depth] = 0
+                        counts[depth] += pc
+                        if counts[depth] > maxLocals then maxLocals = counts[depth] end
+                    end
+                elseif w == 'for' then
+                    -- for a, b = / for k, v in — all control vars are locals
+                    local names = 0
+                    while i <= n do
+                        skipSpaceAndComments()
+                        local nm = (i <= n and string.sub(source, i, i):match('[%w_]')) and word() or ''
+                        if nm == '' then break end
+                        names += 1
+                        skipSpaceAndComments()
+                        local nxt = string.sub(source, i, i)
+                        if nxt == ',' then i += 1
+                        elseif nxt == '=' or string.match(nxt, 'in') then break
+                        else break end
+                    end
+                    bump(names)
+                else
+                    -- any other word: skip (calls, globals, keywords)
+                end
+            else
+                i += 1
+            end
+        end
+        return maxLocals
+    end
     environment.loadstring = function(source)
         if type(source) ~= 'string' then return nil, 'source must be a string' end
         if #source > (options.maxChunkBytes or 1024 * 1024) then return nil, 'chunk too large' end
         if #chunks < 64 and chunkBytes + #source <= 4 * 1024 * 1024 then
             table.insert(chunks, source)
             chunkBytes += #source
+        end
+        local over = countLocals(source)
+        if over > 200 then
+            return nil, 'Out of local registers when trying to allocate v' .. math.min(over, 201) ..
+                ': exceeded limit 200'
         end
         local ok, result = pcall(deps.load, source, environment)
         if not ok then
