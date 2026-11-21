@@ -20,6 +20,16 @@ work="${TMPDIR:-/tmp}/catlog-luau-build"
 arch="$(uname -m)"
 jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 
+# Compiling the Luau VM (C++, heavy templates) with one job per core is
+# what makes Android's OOM killer end the build mid-way on a phone. Cap
+# the parallelism there: slower per file, but it finishes.
+if [ -f /system/bin/sh ]; then
+    if [ "$jobs" -gt 2 ]; then
+        say "Android host: capping build parallelism from $jobs to 2 jobs (RAM)"
+        jobs=2
+    fi
+fi
+
 say() { printf '%s\n' "$*"; }
 
 for tool in git cmake; do
@@ -34,8 +44,17 @@ if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 \
 fi
 
 say "building Luau for $arch into $dest"
-rm -rf "$work"
-git clone --depth 1 https://github.com/luau-lang/luau.git "$work"
+# Incremental: a previous run's clone (already patched — both patch steps
+# are idempotent) and its cmake build cache are reused, so a retry after a
+# killed/OOMed build only rebuilds what it never got to. The clone refresh
+# is a fetch, not a re-clone.
+if [ -d "$work/.git" ]; then
+    git -C "$work" fetch --depth 1 origin 2>/dev/null || true
+    git -C "$work" checkout -q FETCH_HEAD -- . 2>/dev/null || true
+else
+    rm -rf "$work"
+    git clone --depth 1 https://github.com/luau-lang/luau.git "$work"
+fi
 cd "$work"
 
 # ---------------------------------------------------------------------------

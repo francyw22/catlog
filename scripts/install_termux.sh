@@ -108,10 +108,13 @@ if [ -n "$reuse" ]; then
     say "      reusing the crates built by the failed run: $reuse"
     say "      (only the final link is redone — minutes, not hours)"
 fi
+# --target-dir (all cargo versions) relocates the build cache; the cargo
+# 1.100 build-dir/target-dir split makes mixing CARGO_BUILD_BUILD_DIR with
+# CARGO_TARGET_DIR on the same path fragile, so the flag is what we use.
 PATH="$wrapdir:$PATH" \
-CARGO_BUILD_BUILD_DIR="$builddir" \
 CARGO_TARGET_DIR="$builddir" \
-    cargo install --force --version 0.11.1 --locked --root "$root/.lune" lune
+    cargo install --force --version 0.11.1 --locked --root "$root/.lune" \
+    --target-dir "$builddir" lune
 "$root/.lune/bin/lune" --version
 
 case "$builddir" in
@@ -120,7 +123,13 @@ case "$builddir" in
 esac
 
 say "[2/3] building the Luau CLI (luau, luau-compile, luau-ast)"
-sh "$root/scripts/build_luau.sh"
+if ! sh "$root/scripts/build_luau.sh"; then
+    say ""
+    say "WARNING: the Luau CLI build failed — but .l still works without it."
+    say "         The engine treats those tools as optional (it skips its"
+    say "         output double-check when they are absent). Retry later with:"
+    say "         sh $root/scripts/build_luau.sh"
+fi
 
 say "[3/3] checking the engine the way run.py does"
 cd "$root"
