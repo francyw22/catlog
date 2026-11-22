@@ -232,6 +232,36 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(issues)
         self.assertIn('librustls.so: cannot open', issues[0])
 
+    def test_signal_death_without_stderr_is_a_native_trap(self):
+        # Exit by signal with NO stderr is not a Rust panic (those always
+        # print) — it is native code hitting brk/ud2, and after --version
+        # ran fine the "not built for this host" diagnosis is simply wrong.
+        # The preflight must name the signal and point at the bisector.
+        # The fake emulates the exact signature: rc=-5, stderr empty. A
+        # shell cannot raise a signal on its own PID directly (traps), so
+        # it execs into a subshell whose default disposition applies.
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_lune(
+                tmp, b'#!/bin/sh\nexec sh -c \'kill -5 $$\'\n')
+            with patch.dict(os.environ, {'LUNE_BIN': str(fake)}):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertIn('signal 5', issues[0])
+        self.assertIn('diagnose_lune.sh', issues[0])
+        self.assertNotIn('not built for this host', issues[0])
+
+    def test_signal_death_with_stderr_shows_the_panic(self):
+        # A signal death WITH stderr is a Rust panic mid-abort: its own
+        # text wins over the native-trap sentence.
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_lune(
+                tmp, b'#!/bin/sh\necho "thread panicked at \'index out of bounds\'" >&2\nexec sh -c \'kill -5 $$\'\n')
+            with patch.dict(os.environ, {'LUNE_BIN': str(fake)}):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertIn('thread panicked', issues[0])
+        self.assertNotIn('signal 5', issues[0])
+
     def test_timeout_is_reported_as_hung(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake = self._fake_lune(tmp, b'#!/bin/sh\nsleep 300\n')

@@ -254,7 +254,11 @@ cd "$root"
 rm -rf "$work"
 say ""
 say "installed:"
-"$dest/luau" --version 2>&1 | head -2 || true
+# The Luau CLI has no --version flag (it prints its usage, which looks
+# like a build error); a hello-world run proves the binary works.
+if ! printf 'print("ok")\n' | "$dest/luau" >/dev/null 2>&1; then
+    say "WARNING: $dest/luau did not run a hello world; check it manually"
+fi
 say "  $dest/luau"
 say "  $dest/luau-compile"
 say ""

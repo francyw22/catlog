@@ -169,6 +169,17 @@ def _engine_failure(proc) -> str:
         # length-capped) beats our generic sentence.
         first = proc.stderr.decode('utf-8', 'replace').strip().splitlines()[0]
         return 'the preflight engine run failed: {}'.format(first[:160])
+    if proc.returncode < 0:
+        # A negative status is a signal death. No stderr means this is not
+        # a Rust panic (those always print) but a native trap — SIGTRAP
+        # and friends come from brk/ud2 instructions in native code. The
+        # binary itself already ran --version fine to get here, so "not
+        # built for this host" would be a wrong diagnosis; name the
+        # signal and hand the user the bisector.
+        return ('the Lune binary died with signal {} running the engine '
+                '(a native crash — not a script error and not a loader '
+                'problem; run scripts/diagnose_lune.sh to find which '
+                'library traps on this host)'.format(-proc.returncode))
     return ('the Lune binary exited with status {} during the preflight '
             'run; it is likely not built for this host or libc'.format(
                 proc.returncode))

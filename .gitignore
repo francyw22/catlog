@@ -14,3 +14,7 @@ catlog/bin/luau-compile
 .recovered/
 __pycache__/
 *.pyc
+# core dumps from crashing fake-lune tests, and the probe scripts that
+# scripts/diagnose_lune.sh leaves behind for manual re-running
+core
+.diagnose-lune/
