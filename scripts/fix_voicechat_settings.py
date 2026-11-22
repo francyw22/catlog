@@ -13,7 +13,7 @@ Real semantics:
 """
 from pathlib import Path
 
-ENGINE = Path('/home/z/my-project/repos/catlog/catlog/4sp3ct.luau')
+ENGINE = Path('/home/z/my-project/repos/catlog/catlog/kestrel.luau')
 src = ENGINE.read_text()
 
 # ---- 1) settings()/UserSettings() real singletons ----

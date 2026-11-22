@@ -1,7 +1,7 @@
 """Deployment checks for the Lune-backed Aspect runtime.
 
-The preflight mirrors what a real job does: the Aspect engine
-(``catlog/4sp3ct.luau``) is run through Lune on a fixed benign sample inside a
+The preflight mirrors what a real job does: the Kestrel engine
+(``catlog/kestrel.luau``) is run through Lune on a fixed benign sample inside a
 throwaway directory with the same argv shape, cwd and environment the bot's
 runner uses. A probe that only checks ``lune --version`` would pass while every
 dump fails, so the probe is the real path.
@@ -16,7 +16,7 @@ from pathlib import Path
 import binpath
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE = ROOT / 'catlog' / '4sp3ct.luau'
+ENGINE = ROOT / 'catlog' / 'kestrel.luau'
 APIDUMP = ROOT / 'catlog' / 'core' / 'io' / 'apidump.json'
 
 # A fixed benign sample: the preflight asserts its observed line lands in the
@@ -79,7 +79,7 @@ def _loader_problem(lune: Path) -> str | None:
 def problems():
     """Why `.l` cannot run right now — empty list means it works.
 
-    The engine runs the Aspect dumper directly under Lune with hard resource
+    The engine runs the Kestrel dumper directly under Lune with hard resource
     limits and a wall-clock timeout (no namespaces, chroot or unshare
     involved), so the only real prerequisite is the Lune binary itself plus
     the engine files. luau-compile is optional: the bot uses it to
@@ -98,7 +98,7 @@ def problems():
     if loader:
         issues.append(loader)
     if not ENGINE.is_file():
-        issues.append('the Aspect engine (catlog/4sp3ct.luau) is missing from this checkout')
+        issues.append('the Kestrel engine (catlog/kestrel.luau) is missing from this checkout')
     if not APIDUMP.is_file():
         issues.append('the Roblox API dump (catlog/core/io/apidump.json) is missing from this checkout')
     compiler = binpath.tool('luau-compile')
@@ -136,9 +136,9 @@ def problems():
             try:
                 result = (work / 'result.lua').read_text(encoding='utf-8', errors='replace')
             except OSError:
-                return ['the Aspect engine did not write its output in the preflight run']
+                return ['the Kestrel engine did not write its output in the preflight run']
             if 'catlog_preflight' not in result:
-                return ['the Aspect engine did not produce a usable dump in the preflight run']
+                return ['the Kestrel engine did not produce a usable dump in the preflight run']
     except subprocess.TimeoutExpired:
         return ['the Lune runtime hung during the preflight run; check the binary '
                 'for this host and CPU']

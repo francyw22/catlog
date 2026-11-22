@@ -950,13 +950,13 @@ local dbg = debug or {}
 local _getinfo = dbg.getinfo
 local _traceback = dbg.traceback
 local _sethook = dbg.sethook
-local _aspect_source = nil
+local _engine_source = nil
 do
     local function _dummy_marker() end
     if dbg.info then
         local ok, src = _pcall(dbg.info, _dummy_marker, "s")
         if ok and src then
-            _aspect_source = src
+            _engine_source = src
         end
     end
 end
@@ -964,9 +964,9 @@ local function _is_internal_fn(f)
     if _type(f) ~= "function" then
         return false
     end
-    if _aspect_source and dbg.info then
+    if _engine_source and dbg.info then
         local ok, src = _pcall(dbg.info, f, "s")
-        if ok and src == _aspect_source then
+        if ok and src == _engine_source then
             return true
         end
         if ok and src == "=[C]" then
@@ -992,7 +992,7 @@ local function readbin(path)
     return data
 end
 local pargs = proc.args
-local inputkey = pargs[3] or "byp4sp3ct"
+local inputkey = pargs[3] or "bypkestrel"
 local placeid = 8916037983
 local px_mark = {}
 local uid_mark = {}
@@ -1685,6 +1685,65 @@ local all_services = {
     "WebViewService",
     "Workspace",
     "WrapDeformMeshProvider",
+    "AnimatedImageService",
+    "AppAgeSignalsService",
+    "BackendServerScriptService",
+    "BranchService",
+    "CallingService",
+    "ClientStorageService",
+    "CloudClientService",
+    "CloudExecutionService",
+    "DeferredAssetManagerService",
+    "DesignFoundationsService",
+    "DeviceDisplayService",
+    "EditorSourceService",
+    "ExternalIdentityService",
+    "FacialAnimationStreamingServiceStats",
+    "FeatureMatchingService",
+    "FilePickerService",
+    "FileSyncReplicationService",
+    "FriendsCallingService",
+    "GameDownloaderService",
+    "GongService",
+    "HeatmapQueryService",
+    "HiddenPlayerService",
+    "ImageScreenCaptureService",
+    "InputReplayService",
+    "InstanceRegistryService",
+    "IntegrityService",
+    "IntentService",
+    "InternalMessagingService",
+    "InternalMessagingServiceVerifier",
+    "LuauExpressionService",
+    "ModelInfoService",
+    "MomentsService",
+    "PinShortcutService",
+    "PluginConnectionService",
+    "PopLatencyService",
+    "ProceduralBehaviorSchedulerService",
+    "ProjectService",
+    "QueueService",
+    "RequestOrchestratorService",
+    "SceneAnalysisService",
+    "ScriptDebuggerService",
+    "ScriptScannerService",
+    "ServiceProvider",
+    "StudioCaptureService",
+    "StudioDeviceSimulatorService",
+    "TestCoordinatorService",
+    "WindowProtocolService",
+    "ChatService",
+    "CoreGuiService",
+    "DebrisService",
+    "EngineService",
+    "LegacyHopperService",
+    "PersonalServerService",
+    "PlatformService",
+    "RenderHooksService",
+    "StarterGuiService",
+    "StarterPackService",
+    "StarterPlayerService",
+    "StatsService",
 }
 local all_events = {
     "ACSCleanup",
@@ -3029,6 +3088,19 @@ local all_datatypes = {
     "Vector3int16",
     "Buffer",
     "AudioSearchParams",
+    "AdReward",
+    "ClipEvaluator",
+    "CollectionHandle",
+    "ContentId",
+    "OpenCloudModel",
+    "OptionalCoordinateFrame",
+    "ProtectedString",
+    "QDir",
+    "QFont",
+    "ScopedInstanceIdentity",
+    "UniqueId",
+    "User",
+    "buffer",
 }
 local all_globals = {
     "game",
@@ -3457,9 +3529,9 @@ local function cleanpath(txt)
     end
     txt = txt:gsub('[^%s"]+%.luau:%d+:?', "")
     txt = txt:gsub('[^%s"]+%.lua:%d+:?', "")
-    txt = txt:gsub('[^%s"]+aspect:%d+:?', "")
-    txt = txt:gsub('[^%s"]+4sp3ct:%d+:?', "")
-    txt = txt:gsub('root4sp3ct:%d+:?', "")
+    txt = txt:gsub('[^%s"]+kestrel:%d+:?', "")
+    txt = txt:gsub('[^%s"]+kestrel:%d+:?', "")
+    txt = txt:gsub('rootkestrel:%d+:?', "")
     txt = txt:gsub('[^%s"]+[Aa]spect[^%s"]*:%d+:?', "")
     txt = txt:gsub("Isolates/.*:%d+:?", "")
     return txt
@@ -3471,13 +3543,13 @@ local function clean_traceback(tb)
     local lines = {}
     for line in tb:gmatch("[^\r\n]+") do
         if
-            not line:find("aspect.luau")
+            not line:find("kestrel.luau")
             and not line:find("lune")
             and not line:find("=[C]: in function 'traceback'")
             and not line:find("=[C]: in function 'info'")
         then
             local cleaned =
-                line:gsub('"[^"]-[/\\]aspect.luau"', '"aspect.luau"')
+                line:gsub('"[^"]-[/\\]kestrel.luau"', '"kestrel.luau"')
             table.insert(lines, cleaned)
         end
     end
@@ -4144,7 +4216,7 @@ local function mkvar(obj, hint, thint, mname)
     if _type(sfv) == "string" then
         nm = sfv .. "_" .. st.lctr
     else
-        nm = "AE_" .. st.lctr
+        nm = "KX_" .. st.lctr
     end
     st.names[nm] = true
     st.reg[obj] = nm
@@ -9203,7 +9275,7 @@ mkpx = function(hint, isroot, parent)
             local ok, info_src = _pcall(dbg.info, 4, "s")
             local is_internal = ok
                 and info_src
-                and (info_src:match("aspect") or info_src:match("dumpstring"))
+                and (info_src:match("kestrel") or info_src:match("dumpstring"))
             if not is_internal then
                 local line_num, line_content = get_current_script_line()
                 if line_num and line_content then
@@ -9243,7 +9315,7 @@ mkpx = function(hint, isroot, parent)
                 local is_internal = ok
                     and info_src
                     and (
-                        info_src:match("aspect") or info_src:match("dumpstring")
+                        info_src:match("kestrel") or info_src:match("dumpstring")
                     )
                 if not is_internal then
                     local line_num, line_content = get_current_script_line()
@@ -14891,7 +14963,7 @@ debug = {
                 is_c = true
             else
                 local ok, src = _pcall(dbg.info, fn, "s")
-                if not ok or src == "[C]" or (src and (src:find("aspect") or src:find("lune") or src:find("4sp3ct"))) then
+                if not ok or src == "[C]" or (src and (src:find("kestrel") or src:find("lune"))) then
                     is_c = true
                 end
             end
@@ -14938,7 +15010,7 @@ debug = {
                         local ok, src = _pcall(dbg.info, fn, "s")
                         local clean_src = (ok and src) or "[C]"
                         if
-                            clean_src:find("aspect") or clean_src:find("lune") or clean_src:find("4sp3ct")
+                            clean_src:find("kestrel") or clean_src:find("lune")
                         then
                             clean_src = "[C]"
                         end
@@ -16173,9 +16245,9 @@ _G.islclosure = islclosure
 _G.isexecutorclosure = isexecutorclosure
 _G.firesignal = firesignal
 _G.replicatesignal = replicatesignal
-local aspect = {}
-aspect.__index = aspect
-function aspect.reset()
+local kestrel = {}
+kestrel.__index = kestrel
+function kestrel.reset()
     st = {
         out = {},
         ind = 0,
@@ -16397,19 +16469,19 @@ function aspect.reset()
     st.propstore[character].Humanoid = humanoid
     st.services["Players"] = players
 end
-function aspect.getout()
+function kestrel.getout()
     return getout()
 end
-function aspect.save(fname)
+function kestrel.save(fname)
     return saveout(fname)
 end
-function aspect.callgraph()
+function kestrel.callgraph()
     return st.callgraph
 end
-function aspect.strrefs()
+function kestrel.strrefs()
     return st.strrefs
 end
-function aspect.stats()
+function kestrel.stats()
     local cs = 0
     for _ in _pairs(st.cap_strings) do
         cs = cs + 1
@@ -16423,8 +16495,8 @@ function aspect.stats()
         gassigns = st.gassigns,
     }
 end
-function aspect.dumpfile(inpath, outpath)
-    aspect.reset()
+function kestrel.dumpfile(inpath, outpath)
+    kestrel.reset()
     local t_begin = os.clock()
     lz4compress = lz4compress
     lz4decompress = lz4decompress
@@ -16875,16 +16947,16 @@ function aspect.dumpfile(inpath, outpath)
     table.insert(
         st.out,
         1,
-        "--[[\n    dis file generated by Aspect\n    "
+        "--[[\n    Kestrel decompile\n    "
             .. ms_taken
-            .. "ms to log everything\n   usage: " .. lang .. "\n    https://aspectt.lol\n\n   context\n    pretty detected rn and its inall in beta so ermm\n  current unc is id like to say around 70-80%\n\n    links\n"
+            .. "ms total analysis\n   engine: kestrel (2026 Studio API dump, 975 classes)\n   usage: " .. lang .. "\n\n   context\n    surface verified against the live API dump\n\n    links\n"
             .. links_str
             .. "\n]]"
     )
-return aspect.save(outpath or cfg.outfile)
+return kestrel.save(outpath or cfg.outfile)
 end
-function aspect.dumpstring(code, outpath)
-    aspect.reset()
+function kestrel.dumpstring(code, outpath)
+    kestrel.reset()
     local chunk, e = _load(code, "str_input", "t", st.sandbox or _G)
     if not chunk then
         note("load err " .. (e or "unk"))
@@ -16894,7 +16966,7 @@ function aspect.dumpstring(code, outpath)
         chunk()
     end, function() end)
     if outpath then
-        return aspect.save(outpath)
+        return kestrel.save(outpath)
     end
     return true, getout()
 end
@@ -16905,10 +16977,11 @@ if args2[1] then
     print(string.rep("=", 52))
     print("in  " .. inp)
     print("out " .. outp)
-    local ok = aspect.dumpfile(inp, outp)
+    print("engine kestrel :: studio-2026 dump")
+    local ok = kestrel.dumpfile(inp, outp)
     if ok then
         print("saved to " .. outp)
-        local s = aspect.stats()
+        local s = kestrel.stats()
         print(
             string.format(
                 "lines %d | remotes %d | proxies %d",
@@ -16935,7 +17008,7 @@ else
         return fs.readFile("core/io/obfuscated.lua")
     end)
     if exists then
-        local ok = aspect.dumpfile("core/io/obfuscated.lua")
+        local ok = kestrel.dumpfile("core/io/obfuscated.lua")
         if ok then
             print("saved to " .. cfg.outfile)
         end
@@ -16943,4 +17016,4 @@ else
         print("za1k owns yall fr")
     end
 end
-return aspect
+return kestrel

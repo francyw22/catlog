@@ -1,8 +1,8 @@
-"""CatLog job runner: the Aspect engine, validated argv, throwaway workdirs.
+"""CatLog job runner: the Kestrel engine, validated argv, throwaway workdirs.
 
 No shell, no user-built command, and no user-controlled filesystem path.
 
-The engine is Aspect (`catlog/4sp3ct.luau`, the environment logger leaked by
+The engine is Aspect (`catlog/kestrel.luau`, the environment logger leaked by
 @feariosz0 and fixed by neosnappp): it runs the input once inside a mocked
 Roblox/executor environment and writes observed behaviour as readable Luau.
 It is executed with Lune, directly (never through a shell), inside a private
@@ -26,7 +26,7 @@ LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-ENGINE = ROOT / "catlog" / "4sp3ct.luau"
+ENGINE = ROOT / "catlog" / "kestrel.luau"
 APIDUMP = ROOT / "catlog" / "core" / "io" / "apidump.json"
 LUNE = ROOT / ".lune" / "bin" / "lune"
 
@@ -102,7 +102,7 @@ def _engine_cmd(input_name: str, output_path: Path, timeout: int) -> list[str]:
     if not _lune_bin().is_file():
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
     if not ENGINE.is_file() or not APIDUMP.is_file():
-        raise EngineMissing("the Aspect engine is missing from this checkout")
+        raise EngineMissing("the Kestrel engine is missing from this checkout")
     return [str(_lune_bin()), "run", str(ENGINE),
             input_name, str(output_path)]
 
@@ -146,7 +146,7 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
 
 async def run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua") -> JobResult:
-    """Run the Aspect engine on ``source`` inside a throwaway directory.
+    """Run the Kestrel engine on ``source`` inside a throwaway directory.
 
     The directory is removed **before** this function returns. That matters:
     a ``finally`` that deletes while the result is still an open file would

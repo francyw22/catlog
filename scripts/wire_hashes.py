@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wire real hash computation into the EncodingService mock of 4sp3ct.luau.
+"""Wire real hash computation into the EncodingService mock of kestrel.luau.
 
 The engine loads core/io/hash.luau (pure-Luau MD5/SHA-1/SHA-256 verified
 against canonical fixtures) and ComputeStringHash/ComputeBufferHash call
@@ -9,7 +9,7 @@ matching reference digests) and keep the existing proxy stubs.
 import re
 from pathlib import Path
 
-ENGINE = Path('/home/z/my-project/repos/catlog/catlog/4sp3ct.luau')
+ENGINE = Path('/home/z/my-project/repos/catlog/catlog/kestrel.luau')
 src = ENGINE.read_text()
 
 # 1) require the hash module next to the other @lune requires
