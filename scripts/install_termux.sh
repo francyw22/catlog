@@ -10,7 +10,7 @@
 # is buildable on Termux because its TLS stack is rustls (no OpenSSL, no
 # vendored C).
 #
-# Two Termux quirks break the final link of that build; both are handled
+# Three Termux quirks break this build; all are handled
 # here BEFORE the hour-long compile, not after it:
 #
 # 1. rustc links with -nodefaultlibs and never adds compiler-rt, so the
@@ -24,6 +24,18 @@
 #    std::__ndk1::__hash_memory, which an older libc++_shared.so does
 #    not export (Termux installs clang and libc++ independently). The
 #    script upgrades libc++ when the installed one lacks the symbol.
+#
+# A third quirk kills the build even earlier — before any crate of Lune
+# compiles — and is checked first, because it looks like a Lune bug and
+# is not: an interrupted `pkg upgrade` leaves rustc and the
+# rust-std-aarch64-linux-android rlibs on different versions. Every
+# build script and proc-macro then dies with "crate `std` required to
+# be available in rlib format, but was not found in this form"
+# (termux-packages#30426). The rlibs live in the rust-std-* package,
+# NOT in rust — so `dpkg -L rust | grep rlib` finding nothing is normal
+# and means nothing. The check below verifies the rlib that must exist
+# for the *installed* rustc; a mismatch is fixed with `pkg upgrade`
+# before we spend an hour compiling.
 #
 # A failed previous run is not wasted: cargo's build dir (left under
 # $TMPDIR/cargo-install*) is reused, so retrying after a fix relinks in
@@ -43,6 +55,34 @@ say() { printf '%s\n' "$*"; }
 for tool in git cmake cargo rustc python3; do
     command -v "$tool" >/dev/null 2>&1 || { say "missing $tool (pkg install $tool)"; exit 1; }
 done
+
+# --- fix 0: rustc and its rlibs must be the same version -----------------
+# Checks BEFORE compiling: an interrupted `pkg upgrade` desyncs rustc from
+# the rust-std-aarch64-linux-android rlibs, and every build script dies with
+# "crate `std` required to be available in rlib format" — seconds in, with
+# nothing of Lune compiled. The rlibs are in the rust-std-* package (not in
+# rust), so checking for them anywhere else says nothing.
+rustver="$(rustc --version | sed -n '1s/rustc \([0-9][0-9.]*\).*/\1/p')"
+hostdir="$(rustc --print sysroot)/lib/rustlib"
+hosttriplet="$(ls "$hostdir" 2>/dev/null | grep -v '^manifest\|rustc-dev\|docs' | head -n 1)"
+stdrlib="$hostdir/$hosttriplet/lib/libstd-*.rlib"
+if [ -z "$hosttriplet" ] || ! ls $stdrlib >/dev/null 2>&1; then
+    say "your rust ($rustver) is missing its matching std rlibs"
+    say "  (an interrupted pkg upgrade desyncs rustc from rust-std-*;"
+    say "   the rlibs live in rust-std-$hosttriplet, not in rust)"
+    say "fix:  pkg upgrade && pkg install rust-std-$hosttriplet"
+    exit 1
+fi
+rlibver="$(basename $(ls $stdrlib 2>/dev/null | head -n 1) | sed -n 's/.*-\([0-9][0-9.]*\)\.rlib$/\1/p')"
+if [ -n "$rlibver" ] && [ "$rlibver" != "$rustver" ]; then
+    say "your rustc ($rustver) and std rlibs ($rlibver) are different versions"
+    say "  (an interrupted pkg upgrade leaves them desynced; every build"
+    say "   script then fails with:  crate 'std' required to be available"
+    say "   in rlib format, but was not found in this form"
+    say "   — see termux-packages issue #30426)"
+    say "fix:  pkg upgrade && pkg install rust-std-$hosttriplet"
+    exit 1
+fi
 if ! command -v make >/dev/null 2>&1 && ! command -v ninja >/dev/null 2>&1; then
     say "missing make or ninja (pkg install ninja)"; exit 1
 fi

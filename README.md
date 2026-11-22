@@ -72,9 +72,17 @@ and a few GB of disk on a phone; run it inside `tmux` so a phone call or a
 closed terminal does not kill the build. `luau-compile` takes another source
 build (`scripts/build_luau.sh`, same toolchain) but is optional for `.l`.
 
-Two final-link failures are Termux quirks, not Lune bugs, and the script
-handles both before the long compile:
+These failures are Termux quirks, not Lune bugs, and the script
+handles all of them before the long compile:
 
+- ``crate `std` required to be available in rlib format`` — an interrupted
+  `pkg upgrade` desyncs `rustc` from the `rust-std-aarch64-linux-android`
+  rlibs, killing every build script seconds in, before any Lune code
+  compiles (termux-packages issue #30426). The rlibs live in the
+  `rust-std-*` package, **not** in `rust`, so `dpkg -L rust | grep rlib`
+  finding nothing is normal. The script verifies the rlib that must exist
+  for the installed rustc and stops with the fix (`pkg upgrade` +
+  reinstall `rust-std-*`) instead of wasting an hour.
 - `undefined symbol: __clear_cache` — rustc links with `-nodefaultlibs` and
   never adds compiler-rt, so the cache-flush call is unresolved.
   The archive ships in the `libcompiler-rt` package, which `clang` does not
