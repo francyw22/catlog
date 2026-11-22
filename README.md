@@ -153,6 +153,30 @@ oracle, `getcustomasset` echo, error echo, plus benign round-trips that
 must keep working). The attack battery itself lives in
 `scripts/pentest_catlog.py`; run it against any future engine change.
 
+### Extended API surface (francyw22/ROBLOX 2016 source)
+
+The engine's API awareness now extends beyond the Roblox ApiDump: the
+2016-era C++ source (github.com/francyw22/ROBLOX) is parsed for its
+Reflection descriptors — `DescribedCreatable` class declarations,
+`BoundProp`/`PropDescriptor` properties, `BoundFuncDesc` /
+`BoundYieldFuncDesc` functions, `EventDesc` events and `EnumDesc` pairs —
+and merged into `core/io/apidump.json` by `scripts/extend_apisurface.py`
+(the engine consumes the dump unchanged). Noise is filtered (C++-internal
+verbs, settings pages, `prop_`/`desc_` variables) and 2016 names are
+aliased to their modern class names where they differ (`DoubleValue` ->
+`NumberValue`, `ModelInstance` -> `Model`, `ChatService` -> `Chat`, ...).
+
+Coverage gained: 14 classes the modern dump lacks (DialogRoot,
+DecalTexture, MegaClusterInstance, RenderHooksService, GameBasicSettings
+family...), 152 members on existing classes (the `NumberValue`/`IntValue`
+`Value`+`Changed` family, HttpService's studio functions...), and twelve
+2016-era service names accepted by `game:GetService` (`ChatService`,
+`DebrisService`, `StatsService`, `StarterGuiService`, `PersonalServerService`,
+...) so scripts of that era trace the way they were written. The service
+list also lands in `core/io/repo_services.txt` for future tooling. Pinned
+by `tests/test_api_surface.py`. Re-run the extractor against a repo
+checkout to refresh; nothing in the engine needs to change.
+
 ### Troubleshooting ARM64 / UserLAnd
 
 On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog

@@ -1713,6 +1713,20 @@ local all_services = {
     "WebViewService",
     "Workspace",
     "WrapDeformMeshProvider",
+    -- 2016-era services surfaced from the ROBLOX source (francyw22/ROBLOX);
+    -- scripts of that era call GetService on these names
+    "ChatService",
+    "CoreGuiService",
+    "DebrisService",
+    "EngineService",
+    "LegacyHopperService",
+    "PersonalServerService",
+    "PlatformService",
+    "RenderHooksService",
+    "StarterGuiService",
+    "StarterPackService",
+    "StarterPlayerService",
+    "StatsService",
 }
 local all_events = {
     "ACSCleanup",
