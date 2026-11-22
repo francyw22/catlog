@@ -183,6 +183,65 @@ class PreflightTests(unittest.TestCase):
             _failure_reason('', '[*] timed out after 30s\n'),
             'the engine stopped tracing after its time budget')
 
+    def _fake_lune(self, tmp, blob):
+        fake = Path(tmp) / 'lune'
+        fake.write_bytes(blob)
+        fake.chmod(0o755)
+        return fake
+
+    def test_missing_loader_is_reported_as_glibc_mismatch(self):
+        # The exact shape of the official Lune linux-aarch64 release on
+        # Termux: an ELF naming a glibc loader that Bionic does not have.
+        # exec() would die with ENOENT/ENOEXEC; the preflight must say why
+        # instead of the generic runtime-libraries sentence. The ELF claims
+        # the host's own machine (0x3E = x86_64 here) so the arch check
+        # passes and only the loader is wrong — isolating the diagnosis.
+        head = (b'\x7fELF' + bytes([2, 1, 1, 0]) + b'\x00' * 8
+                + b'\x02\x00' + b'\x3E\x00')
+        interp = b'/lib/ld-linux-aarch64.so.1'
+        elf = head.ljust(0x40, b'\x00') + interp
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_lune(tmp, elf)
+            with patch.dict(os.environ, {'LUNE_BIN': str(fake)}):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertIn('glibc', issues[0])
+        self.assertIn('install_termux.sh', issues[0])
+
+    def test_missing_loader_exec_failure_is_specific(self):
+        # A loader path the parser cannot spot up front (exec OSError errno
+        # 2/8 without a detected PT_INTERP) still gets the loader/libc
+        # message, not the generic one.
+        head = (b'\x7fELF' + bytes([2, 1, 1, 0]) + b'\x00' * 8
+                + b'\x02\x00' + b'\x3E\x00')
+        elf = head.ljust(0x40, b'\x00') + b'/nonexistent/ld.so'
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_lune(tmp, elf)
+            with patch.dict(os.environ, {'LUNE_BIN': str(fake)}):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertTrue(any('could not be started' in i for i in issues))
+
+    def test_crashing_lune_reported_with_its_own_reason(self):
+        # The binary runs but exits nonzero with a message on stderr: the
+        # preflight surfaces that first line instead of a generic sentence.
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_lune(tmp, b'#!/bin/sh\necho "librustls.so: cannot open" >&2\nexit 1\n')
+            with patch.dict(os.environ, {'LUNE_BIN': str(fake)}):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertIn('librustls.so: cannot open', issues[0])
+
+    def test_timeout_is_reported_as_hung(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = self._fake_lune(tmp, b'#!/bin/sh\nsleep 300\n')
+            with patch.dict(os.environ, {'LUNE_BIN': str(fake)}), \
+                 patch.object(lune_setup.subprocess, 'run',
+                              side_effect=subprocess.TimeoutExpired(cmd='lune', timeout=60)):
+                issues = lune_setup.problems()
+        self.assertTrue(issues)
+        self.assertIn('hung', issues[0])
+
 
 if __name__ == '__main__':
     unittest.main()
