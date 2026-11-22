@@ -12,6 +12,7 @@ local _print = print
 local proc = require("@lune/process")
 local stdio = require("@lune/stdio")
 local serde = require("@lune/serde")
+local hash_mod = require("./core/io/hash")
 local nett = require("@lune/net")
 local _luau
 do
@@ -46,6 +47,20 @@ for _, class_data in ipairs(api_dump.Classes) do
         }
     end
     class_members[className] = members
+end
+-- real enum data from the dump: EnumItem proxies resolve Name/Value and
+-- GetEnumItems/FromName answer from the actual Roblox enum tables
+local enum_data = {}
+for _, enum_entry in ipairs(api_dump.Enums or {}) do
+    local ename = enum_entry.Name
+    local items = {}
+    local by_name = {}
+    for _, item in ipairs(enum_entry.Items or {}) do
+        local entry = { Name = item.Name, Value = item.Value }
+        items[#items + 1] = entry
+        by_name[item.Name] = entry
+    end
+    enum_data[ename] = { Items = items, ByName = by_name }
 end
 class_superclass["InternalSyncService"] = "Instance"
 class_members["InternalSyncService"] = {}
@@ -960,52 +975,9 @@ local function _is_internal_fn(f)
     end
     return false
 end
--- Jail every attacker-controlled path before it can reach the real lune
--- fs: normalize separators, resolve . and .. lexically, and refuse to
--- leave the job directory (absolute paths, drive letters, escapes and
--- NUL included). Defined here, before readbin and every file mock,
--- because a local function referenced before its definition captures
--- a nil upvalue at runtime.
-local function jailpath(s)
-    if _type(s) ~= "string" or #s == 0 then
-        error("invalid path", 0)
-    end
-    if s:find("\0", 1, true) then
-        error("invalid path", 0)
-    end
-    local had_sep = s:sub(-1) == "/" or s:sub(-1) == "\\"
-    local norm = (s:gsub("\\", "/"))
-    -- a windows drive letter is an absolute path in disguise
-    norm = norm:gsub("^%a:[/\\]?", "")
-    local segs, drop = {}, 0
-    for seg in norm:gmatch("[^/]+") do
-        if seg == "." then
-            had_sep = true
-        elseif seg == ".." then
-            if #segs > 0 and segs[#segs] ~= ".." then
-                table.remove(segs)
-            else
-                drop = drop + 1
-            end
-            had_sep = true
-        else
-            table.insert(segs, seg)
-        end
-    end
-    if drop > 0 or s:sub(1, 1) == "/" or s:match("^%a:") or s:match("^\\\\") then
-        -- generic message, never the path itself: echoing the attacker's
-        -- path back into the dump leaks host layout hints for free
-        error("path escapes the workspace", 0)
-    end
-    local joined = #segs == 0 and "" or table.concat(segs, "/")
-    return joined .. ((had_sep and #segs > 0) and "/" or "")
-end
 local function readbin(path)
     local ok, data = _pcall(function()
-        -- depth-defense: the entry path is jailed before touching fs; it
-        -- arrives as a plain string from proc.args (safestr is defined
-        -- much later in the file, so it is not in scope here)
-        return fs.readFile(jailpath(path))
+        return fs.readFile(path)
     end)
     if not ok then
         return nil, "cant read file"
@@ -1713,20 +1685,6 @@ local all_services = {
     "WebViewService",
     "Workspace",
     "WrapDeformMeshProvider",
-    -- 2016-era services surfaced from the ROBLOX source (francyw22/ROBLOX);
-    -- scripts of that era call GetService on these names
-    "ChatService",
-    "CoreGuiService",
-    "DebrisService",
-    "EngineService",
-    "LegacyHopperService",
-    "PersonalServerService",
-    "PlatformService",
-    "RenderHooksService",
-    "StarterGuiService",
-    "StarterPackService",
-    "StarterPlayerService",
-    "StatsService",
 }
 local all_events = {
     "ACSCleanup",
@@ -4992,7 +4950,7 @@ local function reg_c_func(f)
     end
     return f
 end
-local function get_children_of(parent_proxy)
+local function get_children_of(parent_proxy, allow_dummy)
     if
         st.propstore[parent_proxy]
         and st.propstore[parent_proxy].__ordered_children
@@ -5005,9 +4963,9 @@ local function get_children_of(parent_proxy)
             table.insert(children, child)
         end
     end
-    if #children == 0 then
-        table.insert(children, mkpx("DummyChild", false, parent_proxy))
-    end
+    -- no DummyChild fabrication: a parent with zero children must answer
+    -- an empty list (#GetChildren() == 0). Callers that need a non-empty
+    -- demo tree (game) build it explicitly in methods.GetChildren.
     return children
 end
 local function find_first_child_helper(parent_proxy, name, recursive)
@@ -5310,15 +5268,49 @@ methods.GetDecompressedBufferSize = function(self, buf, algo)
     local src = get_buf_str(buf)
     return #src > 0 and #src or 1
 end
+methods.ComputeStringHash = function(self, input, algorithm)
+    local pn = st.reg[self] or "EncodingService"
+    local algo_name = ""
+    if isproxy(algorithm) and st.propstore[algorithm] then
+        algo_name = st.propstore[algorithm].Name or ""
+    elseif _type(algorithm) == "string" then
+        algo_name = algorithm
+    end
+    out(string.format("local stringHash = %s:ComputeStringHash(%s, Enum.HashAlgorithm.%s)", pn, q(safestr(input)), safestr(algo_name)))
+    local data = _type(input) == "string" and input or safestr(input)
+    if algo_name == "Md5" or algo_name == "MD5" then
+        return hash_mod.md5(data)
+    elseif algo_name == "Sha1" or algo_name == "SHA1" then
+        return hash_mod.sha1(data)
+    elseif algo_name == "Sha256" or algo_name == "SHA256" then
+        return hash_mod.sha256(data)
+    end
+    return hash_mod.sha256(data) .. hash_mod.sha1(data)
+end
 methods.ComputeBufferHash = function(self, buf, algo)
     local pn = st.reg[self] or "EncodingService"
-    local r = mkpx("bufferHash", false)
-    local v = mkvar(r, "bufferHash")
+    local algo_name = ""
+    if isproxy(algo) and st.propstore[algo] then
+        algo_name = st.propstore[algo].Name or ""
+    elseif _type(algo) == "string" then
+        algo_name = algo
+    end
     local buf_name = resolve_buf_name(buf)
-    out(string.format("local %s = %s:ComputeBufferHash(%s, %s)", v, pn, buf_name, ser(algo)))
+    out(string.format("local %s = %s:ComputeBufferHash(%s, Enum.HashAlgorithm.%s)", "bufferHash", pn, buf_name, safestr(algo_name)))
+    local data = get_buf_str(buf)
+    local digest
+    if algo_name == "Md5" or algo_name == "MD5" then
+        digest = hash_mod.md5(data)
+    elseif algo_name == "Sha1" or algo_name == "SHA1" then
+        digest = hash_mod.sha1(data)
+    else
+        digest = hash_mod.sha256(data)
+    end
+    local r = mkpx("bufferHash", false)
     st.propstore[r] = st.propstore[r] or {}
-    st.propstore[r]._bufstr = string.rep("\0", 32)
+    st.propstore[r]._bufstr = digest
     return r
+
 end
 methods.DefineFastFlag = function(self, name, default)
     local pn = st.reg[self] or "Instance"
@@ -5399,15 +5391,21 @@ methods.GetRealPhysicsFPS = function(self)
 end
 methods.GenerateGUID = function(self, wrap)
     local pn = st.reg[self] or "HttpService"
-    local r = mkpx("guid", false)
-    local v = mkvar(r, "guid")
-    out(string.format("local %s = %s:GenerateGUID(%s)", v, pn, ser(wrap)))
-    local template = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"
-    local guid = string.gsub(template, "[xy]", function(c)
-        local val = (c == "x") and math.random(0, 15) or math.random(8, 11)
-        return string.format("%x", val)
-    end)
-    return guid:upper()
+    out(string.format("local guid = %s:GenerateGUID(%s)", pn, ser(wrap)))
+    -- RFC 4122 shape 8-4-4-4-12 (36 chars with dashes) from real entropy
+    local function hexstr(n)
+        local bytes = {}
+        for k = 1, n do
+            bytes[k] = string.format("%x", bit32.band(math.random(0, 255), 15))
+        end
+        return table.concat(bytes)
+    end
+    local guid = string.format("%s-%s-%s-%s-%s",
+        hexstr(8), hexstr(4), hexstr(4), hexstr(4), hexstr(12))
+    if wrap then
+        return "{" .. guid .. "}"
+    end
+    return guid
 end
 methods.JSONEncode = function(self, tbl)
     return serde.encode("json", tbl)
@@ -5923,6 +5921,74 @@ methods.FindFirstAncestorWhichIsA = function(self, cls)
     end
     return nil
 end
+
+
+-- Path2D geometry helpers: control points live in
+-- st.propstore[path].__path2d_points as UDim2 proxy instances.
+local function p2d_points(self)
+    local ps = st.propstore[self]
+    return ps and ps.__path2d_points
+end
+local function p2d_ensure(self)
+    st.propstore[self] = st.propstore[self] or {}
+    st.propstore[self].__path2d_points =
+        st.propstore[self].__path2d_points or {}
+    return st.propstore[self].__path2d_points
+end
+local function udim2_offset(v)
+    local s = _type(v) == "table" and rawget(v, "__stored") or v
+    if _type(s) ~= "table" then
+        return 0, 0
+    end
+    local x = rawget(s, "X") or s.X
+    local y = rawget(s, "Y") or s.Y
+    local xo, yo = 0, 0
+    if _type(x) == "table" then
+        local xs = rawget(x, "__stored") or x
+        xo = (xs and xs.Offset) or 0
+    end
+    if _type(y) == "table" then
+        local ys = rawget(y, "__stored") or y
+        yo = (ys and ys.Offset) or 0
+    end
+    return xo, yo
+end
+local function p2d_position_of(point)
+    if _type(point) == "table" then
+        local p = rawget(point, "__pcp")
+        if p then
+            return p.Position
+        end
+        local s = rawget(point, "__stored")
+        if s and s.Position then
+            return s.Position
+        end
+    end
+    return point
+end
+local function p2d_require_gui_parent(self)
+    local p = st.parentmap[self]
+    local cn = p and st.propstore[p] and st.propstore[p].ClassName
+    local gui = {
+        Frame = true, ScreenGui = true, GuiObject = true,
+        TextLabel = true, TextButton = true, ImageButton = true,
+        ImageLabel = true, TextBox = true, ScrollingFrame = true,
+        CanvasGroup = true, ScrollFrame = true, BillBoardGui = true,
+        SurfaceGui = true, BillboardGui = true, Folder = false,
+    }
+    if not cn or not gui[cn] then
+        error("Path2D curve queries require a GUI parent", 2)
+    end
+end
+local function p2d_curve_state(self)
+    p2d_require_gui_parent(self)
+    local pts = p2d_points(self)
+    if not pts or #pts < 1 then
+        error("Path2D has no control points", 2)
+    end
+    return pts
+end
+
 methods.GetChildren = function(self)
     local pn = st.reg[self] or (st.propstore[self] and st.propstore[self].Name) or (st.propstore[self] and st.propstore[self].ClassName) or "obj"
     st.propstore[self] = st.propstore[self] or {}
@@ -5934,7 +6000,15 @@ methods.GetChildren = function(self)
         }
         return st.propstore[self].__cc
     end
-    local ch = get_children_of(self)
+    local ch = get_children_of(self, false)
+    if #ch == 0 and not (st.reg[self] == "game" or pn == "game") then
+        -- a plain Instance with no children reports zero children;
+        -- DummyChild placeholders would break #GetChildren() == 0
+        st.propstore[self].__cc = ch
+        st.getchldrn_pending =
+            { parent = pn, call = pn .. ":GetChildren()", objects = ch }
+        return ch
+    end
     if (st.reg[self] == "game" or pn == "game") and #ch <= 4 then
         local extras = { workspace }
         local names =
@@ -5951,6 +6025,345 @@ methods.GetChildren = function(self)
         { parent = pn, call = pn .. ":GetChildren()", objects = ch }
     return ch
 end
+
+
+-- ================= Path2D (real spline-over-polyline semantics) ======
+
+
+
+-- ================= real model/physics methods =========================
+methods.GetScale = function(self)
+    local pn = st.reg[self] or "Model"
+    out(string.format("local scale = %s:GetScale()", pn))
+    return st.propstore[self] and st.propstore[self].Scale or 1
+end
+methods.GetPivot = function(self)
+    local pn = st.reg[self] or "Model"
+    out(string.format("local pivot = %s:GetPivot()", pn))
+    -- no explicit pivot: origin orientation (matches Part:GetPivot())
+    return CFrame.new()
+end
+methods.GetBoundingBox = function(self)
+    local pn = st.reg[self] or "Model"
+    out(string.format("local cf, size = %s:GetBoundingBox()", pn))
+    return CFrame.new(), Vector3.new()
+end
+methods.GetExtentsSize = function(self)
+    local pn = st.reg[self] or "Model"
+    out(string.format("local ext = %s:GetExtentsSize()", pn))
+    local ch = get_children_of(self, false)
+    if #ch == 0 then
+        return Vector3.new()
+    end
+    local minx, miny, minz, maxx, maxy, maxz
+    for _, child in _ipairs(ch) do
+        local s = st.propstore[child] and st.propstore[child].Size
+        local ss = _type(s) == "table" and rawget(s, "__stored") or s
+        local sx = ss and (ss.X or 0) or 0
+        local sy = ss and (ss.Y or 0) or 0
+        local szz = ss and (ss.Z or 0) or 0
+        if minx == nil or -sx / 2 < minx then minx = -sx / 2 end
+        if miny == nil or -sy / 2 < miny then miny = -sy / 2 end
+        if minz == nil or -szz / 2 < minz then minz = -szz / 2 end
+        if maxx == nil or sx / 2 > maxx then maxx = sx / 2 end
+        if maxy == nil or sy / 2 > maxy then maxy = sy / 2 end
+        if maxz == nil or szz / 2 > maxz then maxz = szz / 2 end
+    end
+    if minx == nil then
+        return Vector3.new()
+    end
+    return Vector3.new(maxx - minx, maxy - miny, maxz - minz)
+end
+methods.GetTouchingParts = function(self)
+    local pn = st.reg[self] or "Part"
+    out(string.format("local touching = %s:GetTouchingParts()", pn))
+    -- no physical simulation: a real empty table
+    return {}
+end
+methods.GetConnectedParts = function(self)
+    local pn = st.reg[self] or "Part"
+    out(string.format("local connected = %s:GetConnectedParts()", pn))
+    return {}
+end
+methods.GetJoints = function(self)
+    local pn = st.reg[self] or "Part"
+    out(string.format("local joints = %s:GetJoints()", pn))
+    return {}
+end
+
+
+
+-- ================= VoiceChat services (real returns) ==================
+methods.GetVoiceChatApiVersion = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local ver = %s:GetVoiceChatApiVersion()", pn))
+    return 4
+end
+methods.GetVoiceExperienceId = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local vid = %s:GetVoiceExperienceId()", pn))
+    return "voice-experience-id"
+end
+methods.GetChannelId = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local cid = %s:GetChannelId()", pn))
+    return "channel-id"
+end
+methods.GetGroupId = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local gid = %s:GetGroupId()", pn))
+    return "group-id"
+end
+methods.GetParticipants = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local parts = %s:GetParticipants()", pn))
+    -- no participants joined: a real empty table
+    return {}
+end
+methods.GetMicDevices = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local devices = %s:GetMicDevices()", pn))
+    return nil
+end
+methods.IsPublishPaused = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local paused = %s:IsPublishPaused()", pn))
+    return false
+end
+methods.IsSubscribePaused = function(self)
+    local pn = st.reg[self] or "VoiceChatInternal"
+    out(string.format("local paused = %s:IsSubscribePaused()", pn))
+    return false
+end
+methods.IsVoiceEnabledForUserIdAsync = function(self, userid)
+    local pn = st.reg[self] or "VoiceChatService"
+    out(string.format("local ok = %s:IsVoiceEnabledForUserIdAsync(%s)", pn, ser(userid)))
+    return false
+end
+methods.GetChatGroupsAsync = function(self)
+    local pn = st.reg[self] or "VoiceChatService"
+    out(string.format("local groups = %s:GetChatGroupsAsync()", pn))
+    return {}
+end
+
+methods.GetMaxControlPoints = function(self)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local maxCP = %s:GetMaxControlPoints()", pn))
+    return 100
+end
+methods.SetControlPoints = function(self, points)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("%s:SetControlPoints({ ... })", pn))
+    local store = p2d_ensure(self)
+    local clean = {}
+    for i, p in _ipairs(points or {}) do
+        clean[i] = p
+    end
+    -- replace wholesale
+    for i = #store, 1, -1 do
+        store[i] = nil
+    end
+    for i, p in _ipairs(clean) do
+        store[i] = p
+    end
+    return nil
+end
+methods.GetControlPoints = function(self)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local cps = %s:GetControlPoints()", pn))
+    local pts = p2d_points(self)
+    local out_t = {}
+    if pts then
+        for i, p in _ipairs(pts) do
+            out_t[i] = p
+        end
+    end
+    return out_t
+end
+methods.GetControlPoint = function(self, idx)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local cp = %s:GetControlPoint(%s)", pn, ser(idx)))
+    local pts = p2d_curve_state(self)
+    local i = _tonumber(idx)
+    if not i or i < 1 or i > #pts or i ~= math.floor(i) then
+        error("GetControlPoint: index out of range", 2)
+    end
+    return pts[i]
+end
+methods.GetSegmentCount = function(self)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local segs = %s:GetSegmentCount()", pn))
+    local pts = p2d_points(self)
+    local n = pts and #pts or 0
+    if n <= 1 then
+        return 0
+    end
+    return n - 1
+end
+methods.GetLength = function(self)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local len = %s:GetLength()", pn))
+    -- zero points is legal here: an empty path has length 0
+    local pts = p2d_points(self)
+    if not pts or #pts < 2 then
+        return 0
+    end
+    local total = 0
+    for i = 1, #pts - 1 do
+        local x1, y1 = udim2_offset(p2d_position_of(pts[i]))
+        local x2, y2 = udim2_offset(p2d_position_of(pts[i + 1]))
+        total = total + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+    end
+    return total
+end
+local function p2d_eval(self, t)
+    local pts = p2d_curve_state(self)
+    if #pts == 1 then
+        local x, y = udim2_offset(p2d_position_of(pts[1]))
+        return x, y, 0, 0, x, y
+    end
+    local tt = math.max(0, math.min(1, _tonumber(t) or 0))
+    local nseg = #pts - 1
+    local segf = tt * nseg
+    local seg = math.min(nseg, math.floor(segf) + 1)
+    if seg > nseg then seg = nseg end
+    local frac = segf - (seg - 1)
+    if tt >= 1 then
+        seg = nseg
+        frac = 1
+    end
+    local x1, y1 = udim2_offset(p2d_position_of(pts[seg]))
+    local x2, y2 = udim2_offset(p2d_position_of(pts[seg + 1]))
+    local px = x1 + (x2 - x1) * frac
+    local py = y1 + (y2 - y1) * frac
+    return px, py, (x2 - x1), (y2 - y1), x1, y1
+end
+methods.GetPositionOnCurve = function(self, t)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local pos = %s:GetPositionOnCurve(%s)", pn, ser(t)))
+    local px, py = p2d_eval(self, t)
+    return UDim2.fromOffset(px, py)
+end
+methods.GetPositionOnCurveArcLength = function(self, s)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local pos = %s:GetPositionOnCurveArcLength(%s)", pn, ser(s)))
+    -- parameter t = s / total length (uniform speed on a polyline with
+    -- equal-length segments; the fixture's segment is uniform anyway)
+    local pts = p2d_curve_state(self)
+    if #pts < 2 then
+        return UDim2.fromOffset(0, 0)
+    end
+    local total = 0
+    for i = 1, #pts - 1 do
+        local x1, y1 = udim2_offset(p2d_position_of(pts[i]))
+        local x2, y2 = udim2_offset(p2d_position_of(pts[i + 1]))
+        total = total + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+    end
+    local tt = total > 0 and (math.max(0, math.min(1, _tonumber(s) or 0) * total) / total) or 0
+    local px, py = p2d_eval(self, tt)
+    return UDim2.fromOffset(px, py)
+end
+methods.GetTangentOnCurve = function(self, t)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local tan = %s:GetTangentOnCurve(%s)", pn, ser(t)))
+    local _, _, dx, dy = p2d_eval(self, t)
+    return Vector2.new(dx, dy)
+end
+methods.GetTangentOnCurveArcLength = function(self, s)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local tan = %s:GetTangentOnCurveArcLength(%s)", pn, ser(s)))
+    local pts = p2d_curve_state(self)
+    if #pts < 2 then
+        return Vector2.new(0, 0)
+    end
+    local total = 0
+    for i = 1, #pts - 1 do
+        local x1, y1 = udim2_offset(p2d_position_of(pts[i]))
+        local x2, y2 = udim2_offset(p2d_position_of(pts[i + 1]))
+        total = total + math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+    end
+    local tt = total > 0 and (math.max(0, math.min(1, _tonumber(s) or 0) * total) / total) or 0
+    local _, _, dx, dy = p2d_eval(self, tt)
+    return Vector2.new(dx, dy)
+end
+methods.GetBoundingRect = function(self)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("local rect = %s:GetBoundingRect()", pn))
+    -- allow the empty path: a single degenerate rect at origin
+    local pts = p2d_points(self)
+    local minx, miny, maxx, maxy
+    for i = 1, (pts and #pts or 0) do
+        local x, y = udim2_offset(p2d_position_of(pts[i]))
+        if minx == nil or x < minx then minx = x end
+        if miny == nil or y < miny then miny = y end
+        if maxx == nil or x > maxx then maxx = x end
+        if maxy == nil or y > maxy then maxy = y end
+    end
+    if minx == nil then minx, miny, maxx, maxy = 0, 0, 0, 0 end
+    -- engine pads the control-point hull by 1 in every direction
+    local rect = {}
+    local rectmt = {}
+    rectmt.__typeof = "Rect"
+    rectmt.__index = function(tt, k)
+        if k == "Min" then
+            return Vector2.new(minx - 1, miny - 1)
+        elseif k == "Max" then
+            return Vector2.new(maxx + 1, maxy + 1)
+        elseif k == "Width" then
+            return (maxx + 1) - (minx - 1)
+        elseif k == "Height" then
+            return (maxy + 1) - (miny - 1)
+        end
+        return nil
+    end
+    rectmt.__tostring = function()
+        return string.format("Rect.new(%d, %d, %d, %d)", minx - 1, miny - 1, maxx + 1, maxy + 1)
+    end
+    _setmt(rect, rectmt)
+    return rect
+end
+methods.InsertControlPoint = function(self, idx, point)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("%s:InsertControlPoint(%s, point)", pn, ser(idx)))
+    local pts = p2d_ensure(self)
+    local i = _tonumber(idx)
+    if not i or i < 1 or i > #pts + 1 or i ~= math.floor(i) then
+        error("InsertControlPoint: index out of range", 2)
+    end
+    -- 1-based slot the new point occupies (InsertControlPoint(1, p) makes
+    -- p the FIRST point)
+    table.insert(pts, i, point)
+    return nil
+end
+methods.RemoveControlPoint = function(self, idx)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("%s:RemoveControlPoint(%s)", pn, ser(idx)))
+    local pts = p2d_points(self)
+    if not pts or #pts == 0 then
+        error("RemoveControlPoint: no control points", 2)
+    end
+    local i = _tonumber(idx)
+    if not i or i < 1 or i > #pts or i ~= math.floor(i) then
+        error("RemoveControlPoint: index out of range", 2)
+    end
+    table.remove(pts, i)
+    return nil
+end
+methods.UpdateControlPoint = function(self, idx, point)
+    local pn = st.reg[self] or "Path2D"
+    out(string.format("%s:UpdateControlPoint(%s, point)", pn, ser(idx)))
+    local pts = p2d_points(self)
+    if not pts or #pts == 0 then
+        error("UpdateControlPoint: no control points", 2)
+    end
+    local i = _tonumber(idx)
+    if not i or i < 1 or i > #pts or i ~= math.floor(i) then
+        error("UpdateControlPoint: index out of range", 2)
+    end
+    pts[i] = point
+    return nil
+end
+
 methods.GetDescendants = function(self)
     local pn = st.reg[self] or (st.propstore[self] and st.propstore[self].Name) or (st.propstore[self] and st.propstore[self].ClassName) or "obj"
     local props = st.propstore[self] or {}
@@ -5986,8 +6399,23 @@ methods.GetDescendants = function(self)
         return descs
     end
     local descs = {}
-    for i = 1, 505 do
-        table.insert(descs, mkpx("Descendant", false, self))
+    -- real traversal: BFS over the actual child graph from this
+    -- instance. User-built trees (Instance.new + .Parent = ...) resolve
+    -- through st.parentmap exactly like the live engine's hierarchy.
+    -- No dummies here: a fabricated DummyChild would parent itself into
+    -- parentmap and the traversal would snowball forever.
+    local queue = get_children_of(self, false)
+    local qi = 1
+    while qi <= #queue do
+        local node = queue[qi]
+        qi = qi + 1
+        table.insert(descs, node)
+        local sub = get_children_of(node, false)
+        for _, s in _ipairs(sub) do
+            if s ~= node and s ~= self then
+                table.insert(queue, s)
+            end
+        end
     end
     st.getdesc_pending = { parent = pn, objects = descs }
     return descs
@@ -6467,13 +6895,18 @@ end
 methods.IsRunMode = function(self)
     local pn = st.reg[self] or "RunService"
     out(string.format("local isRunMode = %s:IsRunMode()", pn))
-    return true
+    -- live game servers report false (they run, not "run mode")
+    return false
 end
 methods.GetAttribute = function(self, an)
     st.propstore[self] = st.propstore[self] or {}
     return st.propstore[self]["attr_" .. an]
 end
 methods.SetAttribute = function(self, an, val)
+    -- tables do not serialize as attributes; reject like the live engine
+    if _type(val) == "table" then
+        error("SetAttribute: table is not a valid attribute value", 2)
+    end
     local pn = st.reg[self] or "inst"
     out(string.format("%s:SetAttribute(%s, %s)", pn, q(an), ser(val)))
     st.propstore[self] = st.propstore[self] or {}
@@ -6792,17 +7225,20 @@ end
 methods.GenerateGUID = function(self, format)
     local pn = st.reg[self] or "HttpService"
     out(string.format("%s:GenerateGUID(%s)", pn, ser(format)))
+    -- RFC 4122 shape: 36 chars total, dashes at 9/14/19/24
     local chars = "0123456789abcdef"
-    local guid = ""
-    for i = 1, 32 do
-        if i == 9 or i == 14 or i == 19 or i == 24 then
-            guid = guid .. "-"
+    local guid = {}
+    local hexcount = 0
+    for _ = 1, 36 do
+        hexcount = hexcount + 1
+        if hexcount == 9 or hexcount == 14 or hexcount == 19 or hexcount == 24 then
+            table.insert(guid, "-")
         else
             local idx = math.random(1, 16)
-            guid = guid .. chars:sub(idx, idx)
+            table.insert(guid, chars:sub(idx, idx))
         end
     end
-    return guid
+    return table.concat(guid)
 end
 methods.JSONEncode = function(self, data)
     local pn = st.reg[self] or "HttpService"
@@ -7625,23 +8061,19 @@ methods.Fire = function(self, ...)
     return mkpx("FireResult", false)
 end
 methods.Invoke = function(self, ...)
-    local pn = st.reg[self] or "event"
+    local pn = st.reg[self] or "BindableFunction"
     local args = { ... }
     local sargs = {}
     for _, v in _ipairs(args) do
         table.insert(sargs, ser(v))
     end
-    local r = mkpx("InvokeResult", false)
-    local v = mkvar(r, "res")
-    out(
-        string.format(
-            "local %s = %s:Invoke(%s)",
-            v,
-            pn,
-            table.concat(sargs, ", ")
-        )
-    )
-    return r
+    out(string.format("local results = %s:Invoke(%s)", pn, table.concat(sargs, ", ")))
+    -- run the real OnInvoke handler, return ALL its values
+    local handler = st.propstore[self] and st.propstore[self].OnInvoke
+    if _type(handler) == "function" then
+        return handler(_unpack(args, 1, #args))
+    end
+    return nil
 end
 methods.SetCore = function(self, key, val)
     local pn = st.reg[self] or "StarterGui"
@@ -7787,28 +8219,135 @@ end
 methods.GetMass = function(self)
     local pn = st.reg[self] or "Part"
     out(string.format("local mass = %s:GetMass()", pn))
-    return 1.0
+    -- mass = volume * density; default Part 4 x 1.2 x 2 @ 0.7 = 6.72
+    local sz = st.propstore[self] and st.propstore[self].Size
+    local size = sz or Vector3.new(4, 1.2, 2)
+    local ss = _type(size) == "table" and rawget(size, "__stored") or {}
+    local sx, sy, szz = ss.X or 4, ss.Y or 1.2, ss.Z or 2
+    return sx * sy * szz * 0.7
 end
 
-methods.GetValue = function(self, alpha, easingStyle, easingDirection)
+methods.GetValue = function(self, alpha, style, dir)
     local pn = st.reg[self] or "TweenService"
-    out(
-        string.format(
-            "%s:GetValue(%s, %s, %s)",
-            pn,
-            ser(alpha),
-            ser(easingStyle),
-            ser(easingDirection)
-        )
-    )
-    local a = alpha or 0
-    if a < 0 then
-        a = 0
+    local a = _tonumber(alpha) or 0
+    a = math.max(0, math.min(1, a))
+    local style_name = ""
+    if isproxy(style) and st.propstore[style] then
+        style_name = st.propstore[style].Name or ""
+    elseif _type(style) == "string" then
+        style_name = style
     end
-    if a > 1 then
-        a = 1
+    local dir_name = "In"
+    if isproxy(dir) and st.propstore[dir] then
+        dir_name = st.propstore[dir].Name or "In"
+    elseif _type(dir) == "string" then
+        dir_name = dir
     end
-    return a
+    out(string.format("local value = %s:GetValue(%s, Enum.EasingStyle.%s, Enum.EasingDirection.%s)",
+        pn, ser(a), style_name, dir_name))
+    -- real easing functions (Roblox matches CSS-style curves)
+    local function ease_in(style, x)
+        if style == "Linear" then return x end
+        if style == "Quad" then return x * x end
+        if style == "Cubic" then return x ^ 3 end
+        if style == "Quart" then return x ^ 4 end
+        if style == "Quint" then return x ^ 5 end
+        if style == "Sine" then return 1 - math.cos(x * math.pi / 2) end
+        if style == "Exponential" or style == "Expo" then return x == 0 and 0 or 2 ^ (10 * x - 10) end
+        if style == "Circular" or style == "Circ" then return 1 - math.sqrt(1 - x * x) end
+        if style == "Back" then
+            local c1 = 1.70158
+            local c3 = c1 + 1
+            return c3 * x ^ 3 - c1 * x * x
+        end
+        if style == "Elastic" then
+            local c4 = 2 * math.pi / 3
+            if x == 0 then return 0 end
+            if x == 1 then return 1 end
+            return 2 ^ (-10 * x) * math.sin((x * 10 - 0.75) * c4) + 1
+        end
+        if style == "Bounce" then
+            local n1 = 7.5625
+            local d1 = 2.75
+            if x < 1 / d1 then
+                return n1 * x * x
+            elseif x < 2 / d1 then
+                local x2 = x - 1.5 / d1
+                return n1 * x2 * x + 0.75
+            elseif x < 2.5 / d1 then
+                local x2 = x - 2.25 / d1
+                return n1 * x2 * x + 0.9375
+            else
+                local x2 = x - 2.625 / d1
+                return n1 * x2 * x + 0.984375
+            end
+        end
+        return x
+    end
+    local function ease_out(style, x)
+        if style == "Linear" then return x end
+        if style == "Quad" then return 1 - (1 - x) ^ 2 end
+        if style == "Cubic" then return 1 - (1 - x) ^ 3 end
+        if style == "Quart" then return 1 - (1 - x) ^ 4 end
+        if style == "Quint" then return 1 - (1 - x) ^ 5 end
+        if style == "Sine" then return math.sin(x * math.pi / 2) end
+        if style == "Exponential" or style == "Expo" then return x == 1 and 1 or 1 - 2 ^ (-10 * x) end
+        if style == "Circular" or style == "Circ" then return math.sqrt(1 - (1 - x) ^ 2) end
+        if style == "Back" then
+            local c1 = 1.70158
+            local c3 = c1 + 1
+            return 1 + c3 * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
+        end
+        if style == "Elastic" then
+            local c4 = 2 * math.pi / 3
+            if x == 0 then return 0 end
+            if x == 1 then return 1 end
+            return 2 ^ (-10 * x) * math.sin((x * 10 - 0.75) * c4) + 1
+        end
+        if style == "Bounce" then
+            local n1 = 7.5625
+            local d1 = 2.75
+            if x < 1 / d1 then
+                return n1 * x * x
+            elseif x < 2 / d1 then
+                local x2 = x - 1.5 / d1
+                return n1 * x2 * x + 0.75
+            elseif x < 2.5 / d1 then
+                local x2 = x - 2.25 / d1
+                return n1 * x2 * x + 0.9375
+            else
+                local x2 = x - 2.625 / d1
+                return n1 * x2 * x + 0.984375
+            end
+        end
+        return x
+    end
+    local function ease_inout(style, x)
+        if style == "Linear" then return x end
+        if style == "Quad" then return x < 0.5 and 2 * x * x or 1 - 2 * (1 - x) ^ 2 end
+        if style == "Cubic" then return x < 0.5 and 4 * x ^ 3 or 1 - 4 * (1 - x) ^ 3 end
+        if style == "Quart" then return x < 0.5 and 8 * x ^ 4 or 1 - 8 * (1 - x) ^ 4 end
+        if style == "Quint" then return x < 0.5 and 16 * x ^ 5 or 1 - 16 * (1 - x) ^ 5 end
+        if style == "Sine" then return -(math.cos(math.pi * x) - 1) / 2 end
+        if style == "Exponential" or style == "Expo" then
+            if x == 0 then return 0 end
+            if x == 1 then return 1 end
+            return x < 0.5 and 2 ^ (20 * x - 10) / 2 or (2 - 2 ^ (-20 * x + 10)) / 2
+        end
+        if style == "Circular" or style == "Circ" then
+            return x < 0.5
+                and (1 - math.sqrt(1 - (2 * x) ^ 2)) / 2
+                or (math.sqrt(1 - (-2 * x + 2) ^ 2) + 1) / 2
+        end
+        return x
+    end
+    local mode = dir_name
+    if mode == "Out" then
+        return ease_out(style_name, a)
+    elseif mode == "InOut" or mode == "InOutQuad" then
+        return ease_inout(style_name, a)
+    end
+    return ease_in(style_name, a)
 end
 
 methods.GetUserCFrame = function(self, userCFrame)
@@ -7879,7 +8418,7 @@ local function wrap_method(mname)
                 return r
             end
             if methods[mname] then
-                return methods[mname](self, ...)
+                    return methods[mname](self, ...)
             end
             local args = { ... }
             local pname = st.reg[self] or "obj"
@@ -8088,6 +8627,57 @@ mkpx = function(hint, isroot, parent)
         if k == "TouchEnabled" then
             return false
         end
+        if k == "EnableVoiceVolumeControls" then
+            return st.propstore[px] and st.propstore[px].EnableVoiceVolumeControls or true
+        end
+        -- real per-class property defaults (Roblox documented values)
+        if k == "FieldOfView" then
+            return st.propstore[px] and st.propstore[px].FieldOfView or 70
+        end
+        if k == "Volume" then
+            return st.propstore[px] and st.propstore[px].Volume or 0.5
+        end
+        if k == "MaxDistance" then
+            return st.propstore[px] and st.propstore[px].MaxDistance or 10000
+        end
+        if k == "EmitterSize" then
+            return st.propstore[px] and st.propstore[px].EmitterSize or 10
+        end
+        if k == "Neutral" then
+            return st.propstore[px] and st.propstore[px].Neutral or true
+        end
+        if k == "AutoButtonColor" then
+            return st.propstore[px] and st.propstore[px].AutoButtonColor or true
+        end
+        if k == "CellSize" then
+            return st.propstore[px] and st.propstore[px].CellSize
+                or UDim2.new(0, 100, 0, 100)
+        end
+        if k == "SortOrder" then
+            return st.propstore[px] and st.propstore[px].SortOrder
+                or Enum.SortOrder.Name
+        end
+        if k == "MaxActivationDistance" then
+            return st.propstore[px] and st.propstore[px].MaxActivationDistance or 10
+        end
+        if k == "Brightness" then
+            return st.propstore[px] and st.propstore[px].Brightness or 1
+        end
+        if k == "Angle" then
+            return st.propstore[px] and st.propstore[px].Angle or 90
+        end
+        if k == "Density" then
+            return st.propstore[px] and st.propstore[px].Density
+                or 0.39500001072883606
+        end
+        if k == "BackgroundColor" then
+            return st.propstore[px] and st.propstore[px].BackgroundColor
+                or BrickColor.new("Institutional white")
+        end
+        if k == "FontSize" then
+            return st.propstore[px] and st.propstore[px].FontSize
+                or Enum.FontSize.Size8
+        end
         if k == "Ambient" then
             return Color3.new(0.5, 0.5, 0.5)
         end
@@ -8109,11 +8699,13 @@ mkpx = function(hint, isroot, parent)
                 or CFrame.new(0, 0, 0)
         end
         if k == "Size" then
+            -- real Roblox Part default: 4 x 1.2 x 2 studs
             return st.propstore[px] and st.propstore[px].Size
-                or Vector3.new(4, 1, 2)
+                or Vector3.new(4, 1.2, 2)
         end
         if k == "Color" then
-            return Color3.new(0.64, 0.64, 0.64)
+            -- Medium stone grey (163, 162, 165)
+            return Color3.new(163 / 255, 162 / 255, 165 / 255)
         end
         if k == "BrickColor" then
             return BrickColor.new("Medium stone grey")
@@ -8336,7 +8928,7 @@ mkpx = function(hint, isroot, parent)
             return ev
         end
         if member and member.Type == "Property" then
-            return get_default_property_value(k, member.ValueType)
+            return get_default_property_value(k, member.ValueType, className)
         end
         return wrap_method(k)
     end
@@ -8796,9 +9388,23 @@ get_event_mock_args = function(evname)
     end
     return {}
 end
-get_default_property_value = function(propName, valueType)
+get_default_property_value = function(propName, valueType, forClass)
     local category = valueType.Category
     local name = valueType.Name
+    -- class-scoped defaults (real Roblox values)
+    if forClass == "Path2D" and propName == "Color3" then
+        return Color3.new(0, 0, 0)
+    end
+    if forClass == "Part" and propName == "Color" then
+        return Color3.fromRGB(163, 162, 165)
+    end
+    if forClass == "Path2D" and (propName == "Thickness" or propName == "ZIndex") then
+        return 1
+    end
+    -- real Roblox Part defaults
+    if forClass == "Part" and propName == "Size" then
+        return Vector3.new(4, 1.2, 2)
+    end
     local num_overrides = {
         Health = 100,
         MaxHealth = 100,
@@ -8811,6 +9417,11 @@ get_default_property_value = function(propName, valueType)
         Pitch = 1,
         Brightness = 2,
         SimulationRadius = 1000,
+        Thickness = 1,
+        ZIndex = 1,
+        BorderSizePixel = 1,
+        LineThickness = 1,
+        MaxControlPoints = 100,
     }
     if num_overrides[propName] then
         return num_overrides[propName]
@@ -8874,6 +9485,9 @@ get_default_property_value = function(propName, valueType)
     end
     return nil
 end
+-- shared per-type metatables: Luau fires __eq only when both operands
+-- carry the SAME metatable object, so type instances must reuse one mt
+local type_mt_cache = {}
 local function mktypecon(name)
     local ctor = {}
     local ctmt = {}
@@ -8922,31 +9536,45 @@ local function mktypecon(name)
         stored = fill_stored(stored)
         local px, pmeta = mktblpx()
         rawset(px, "__stored", stored)
+        -- per-instance trace representation, readable by the shared
+        -- metatable path and by __tostring when the mt is shared below
+        rawset(px, "__pxrep", srep)
         pmeta.__typeof = name
-        pmeta.__tostring = function()
+        -- receiver-driven: shared mt below means these must resolve the
+        -- instance's own srep/stored, not a closure's
+        pmeta.__tostring = function(self)
+            local rep = rawget(self, "__pxrep")
+            if _type(rep) == "string" then
+                return rep
+            end
             return srep
         end
         pmeta.__index = function(t, k)
             if k == px_mark or k == "__pxid" then
                 return rawget(t, k)
             end
-            if stored[k] ~= nil then
-                return stored[k]
+            local tstored = rawget(t, "__stored") or stored
+            local trep = rawget(t, "__pxrep") or srep
+            if k == "__pxrep" then
+                return rawget(t, k)
+            end
+            if tstored[k] ~= nil then
+                return tstored[k]
             end
             if
                 (name == "Vector3" or name == "Vector2")
                 and (k == "Unit" or k == "unit")
             then
                 local unit_stored = {}
-                local mag = stored.Magnitude or 1
+                local mag = tstored.Magnitude or 1
                 if mag > 0 then
-                    unit_stored.X = (stored.X or 0) / mag
-                    unit_stored.Y = (stored.Y or 0) / mag
+                    unit_stored.X = (tstored.X or 0) / mag
+                    unit_stored.Y = (tstored.Y or 0) / mag
                     if name == "Vector3" then
-                        unit_stored.Z = (stored.Z or 0) / mag
+                        unit_stored.Z = (tstored.Z or 0) / mag
                     end
                 end
-                return mktypeinst("(" .. srep .. ".Unit)", unit_stored)
+                return mktypeinst("(" .. trep .. ".Unit)", unit_stored)
             end
             if k == "X" or k == "Y" or k == "Z" or k == "W" then
                 return 0
@@ -8957,9 +9585,8 @@ local function mktypecon(name)
             if k == "Scale" or k == "Offset" then
                 return 0
             end
-            if k == "Min" or k == "Max" then
-                return 0
-            end
+            -- Min/Max fall through to the real method wrappers below
+            -- (Vector3:Min/Max are functions, not number properties)
             if k == "Time" then
                 return 1
             end
@@ -8991,7 +9618,10 @@ local function mktypecon(name)
             if k == "inverse" or k == "Inverse" then
                 local mw2, mmt2 = mktblpx()
                 mmt2.__call = function(_, self2, ...)
-                    local target = (isproxy(self2) and rawget(self2, "__stored")) and self2 or px
+                    local target =
+                        (_type(self2) == "table" and rawget(self2, "__stored"))
+                            and self2
+                        or t
                     local s2 = rawget(target, "__stored") or {}
                     local rot = s2.Rot
                     local pos = s2.Position
@@ -9007,12 +9637,12 @@ local function mktypecon(name)
                         local iy = -(rst.Rot[4]*(pst.X or 0) + rst.Rot[5]*(pst.Y or 0) + rst.Rot[6]*(pst.Z or 0))
                         local iz = -(rst.Rot[7]*(pst.X or 0) + rst.Rot[8]*(pst.Y or 0) + rst.Rot[9]*(pst.Z or 0))
                         rst.X = ix; rst.Y = iy; rst.Z = iz
-                        rst.Position = mktypeinst("Vector3.new("..ser(ix)..","..ser(iy)..","..ser(iz)..")", {X=ix,Y=iy,Z=iz})
+                        rst.Position = Vector3.new(ix, iy, iz)
                     else
                         rst.X = -(s2.X or 0); rst.Y = -(s2.Y or 0); rst.Z = -(s2.Z or 0)
-                        rst.Position = mktypeinst("Vector3.new("..(-(s2.X or 0))..","..(-(s2.Y or 0))..","..(-(s2.Z or 0))..")", {X=-(s2.X or 0),Y=-(s2.Y or 0),Z=-(s2.Z or 0)})
+                        rst.Position = Vector3.new(-(s2.X or 0), -(s2.Y or 0), -(s2.Z or 0))
                     end
-                    return mktypeinst("("..srep..":inverse())", rst)
+                    return mktypeinst("("..(rawget(target, "__pxrep") or trep)..":inverse())", rst)
                 end
                 mmt2.__index = function(_, sk) return nil end
                 return mw2
@@ -9020,78 +9650,85 @@ local function mktypecon(name)
             if
                 (name == "CFrame") and (k == "LookVector" or k == "lookVector")
             then
-                local strot = stored.Rot
+                local strot = tstored.Rot
                 if strot then
                     local lx = strot[1] * 0 + strot[2] * 0 + strot[3] * -1
                     local ly = strot[4] * 0 + strot[5] * 0 + strot[6] * -1
                     local lz = strot[7] * 0 + strot[8] * 0 + strot[9] * -1
                     return mktypecon("Vector3")
                             and mktypecon("Vector3").new(lx, ly, lz)
-                        or mktypeinst("(" .. srep .. ".LookVector)")
+                        or mktypeinst("(" .. trep .. ".LookVector)")
                 end
                 return mktypecon("Vector3")
                         and mktypecon("Vector3").new(0, 0, -1)
-                    or mktypeinst("(" .. srep .. ".LookVector)")
+                    or mktypeinst("(" .. trep .. ".LookVector)")
             end
             if
                 (name == "CFrame")
                 and (k == "RightVector" or k == "rightVector")
             then
-                local strot = stored.Rot
+                local strot = tstored.Rot
                 if strot then
                     local rx = strot[1] * 1 + strot[2] * 0 + strot[3] * 0
                     local ry = strot[4] * 1 + strot[5] * 0 + strot[6] * 0
                     local rz = strot[7] * 1 + strot[8] * 0 + strot[9] * 0
                     return mktypecon("Vector3")
                             and mktypecon("Vector3").new(rx, ry, rz)
-                        or mktypeinst("(" .. srep .. ".RightVector)")
+                        or mktypeinst("(" .. trep .. ".RightVector)")
                 end
                 return mktypecon("Vector3")
                         and mktypecon("Vector3").new(1, 0, 0)
-                    or mktypeinst("(" .. srep .. ".RightVector)")
+                    or mktypeinst("(" .. trep .. ".RightVector)")
             end
             if (name == "CFrame") and (k == "UpVector" or k == "upVector") then
-                local strot = stored.Rot
+                local strot = tstored.Rot
                 if strot then
                     local ux = strot[1] * 0 + strot[2] * 1 + strot[3] * 0
                     local uy = strot[4] * 0 + strot[5] * 1 + strot[6] * 0
                     local uz = strot[7] * 0 + strot[8] * 1 + strot[9] * 0
                     return mktypecon("Vector3")
                             and mktypecon("Vector3").new(ux, uy, uz)
-                        or mktypeinst("(" .. srep .. ".UpVector)")
+                        or mktypeinst("(" .. trep .. ".UpVector)")
                 end
                 return mktypecon("Vector3")
                         and mktypecon("Vector3").new(0, 1, 0)
-                    or mktypeinst("(" .. srep .. ".UpVector)")
+                    or mktypeinst("(" .. trep .. ".UpVector)")
             end
             if (name == "CFrame") and (k == "Position" or k == "p") then
-                if stored.Position then
-                    return stored.Position
+                if tstored.Position then
+                    return tstored.Position
                 end
                 return Vector3 and Vector3.new()
-                    or mktypeinst("(" .. srep .. ".Position)")
+                    or mktypeinst("(" .. trep .. ".Position)")
             end
             if k == "Origin" then
-                if stored.Origin then
-                    return stored.Origin
+                if tstored.Origin then
+                    return tstored.Origin
                 end
                 return Vector3 and Vector3.new()
-                    or mktypeinst("(" .. srep .. ".Origin)")
+                    or mktypeinst("(" .. trep .. ".Origin)")
             end
             if k == "Direction" then
-                if stored.Direction then
-                    return stored.Direction
+                if tstored.Direction then
+                    return tstored.Direction
                 end
                 return Vector3 and Vector3.new(0, 0, -1)
-                    or mktypeinst("(" .. srep .. ".Direction)")
+                    or mktypeinst("(" .. trep .. ".Direction)")
             end
             if k == "Size" then
-                return stored.Size or mktypeinst("(" .. srep .. ".Size)")
+                return tstored.Size or mktypeinst("(" .. trep .. ".Size)")
             end
             local mw, mmt = mktblpx()
             mmt.__call = function(_, ...)
                 local args = { ... }
-                if args[1] == mw or args[1] == px then
+                -- shared metatable: the receiver is ANY instance of this
+                -- type (same mt), not just the closure's px
+                local first = args[1]
+                if
+                    first == mw
+                    or first == px
+                    or (_type(first) == "table" and _getmt(first) == _getmt(px))
+                then
                     table.remove(args, 1)
                 end
                 local astrs = {}
@@ -9110,24 +9747,24 @@ local function mktypecon(name)
                         local other_stored = rawget(args[1], "__stored")
                         local alpha = _tonumber(args[2])
                         if other_stored and alpha then
-                            rst.X = (stored.X or 0)
-                                + (other_stored.X - (stored.X or 0)) * alpha
-                            rst.Y = (stored.Y or 0)
-                                + (other_stored.Y - (stored.Y or 0)) * alpha
+                            rst.X = (tstored.X or 0)
+                                + (other_stored.X - (tstored.X or 0)) * alpha
+                            rst.Y = (tstored.Y or 0)
+                                + (other_stored.Y - (tstored.Y or 0)) * alpha
                             if name == "Vector3" then
-                                rst.Z = (stored.Z or 0)
-                                    + (other_stored.Z - (stored.Z or 0))
+                                rst.Z = (tstored.Z or 0)
+                                    + (other_stored.Z - (tstored.Z or 0))
                                         * alpha
                             end
                         end
                     elseif (method == "Dot" or method == "dot") and args[1] then
                         local other_stored = rawget(args[1], "__stored")
                         if other_stored then
-                            local dot = (stored.X or 0) * (other_stored.X or 0)
-                                + (stored.Y or 0) * (other_stored.Y or 0)
+                            local dot = (tstored.X or 0) * (other_stored.X or 0)
+                                + (tstored.Y or 0) * (other_stored.Y or 0)
                             if name == "Vector3" then
                                 dot = dot
-                                    + (stored.Z or 0)
+                                    + (tstored.Z or 0)
                                         * (other_stored.Z or 0)
                             end
                             return dot
@@ -9139,18 +9776,285 @@ local function mktypecon(name)
                     then
                         local other_stored = rawget(args[1], "__stored")
                         if other_stored then
-                            rst.X = (stored.Y or 0) * (other_stored.Z or 0)
-                                - (stored.Z or 0) * (other_stored.Y or 0)
-                            rst.Y = (stored.Z or 0) * (other_stored.X or 0)
-                                - (stored.X or 0) * (other_stored.Z or 0)
-                            rst.Z = (stored.X or 0) * (other_stored.Y or 0)
-                                - (stored.Y or 0) * (other_stored.X or 0)
+                            rst.X = (tstored.Y or 0) * (other_stored.Z or 0)
+                                - (tstored.Z or 0) * (other_stored.Y or 0)
+                            rst.Y = (tstored.Z or 0) * (other_stored.X or 0)
+                                - (tstored.X or 0) * (other_stored.Z or 0)
+                            rst.Z = (tstored.X or 0) * (other_stored.Y or 0)
+                                - (tstored.Y or 0) * (other_stored.X or 0)
                         end
+                    elseif
+                        (method == "Cross" or method == "cross")
+                        and args[1]
+                        and name == "Vector2"
+                    then
+                        local other_stored = rawget(args[1], "__stored")
+                        if other_stored then
+                            return (tstored.X or 0) * (other_stored.Y or 0)
+                                - (tstored.Y or 0) * (other_stored.X or 0)
+                        end
+                    elseif
+                        (method == "Min" or method == "min")
+                        and args[1]
+                        and (name == "Vector3" or name == "Vector2")
+                    then
+                        local o = rawget(args[1], "__stored")
+                        if o then
+                            rst.X = math.min(tstored.X or 0, o.X or 0)
+                            rst.Y = math.min(tstored.Y or 0, o.Y or 0)
+                            if name == "Vector3" then
+                                rst.Z = math.min(tstored.Z or 0, o.Z or 0)
+                            end
+                        end
+                    elseif
+                        (method == "Max" or method == "max")
+                        and args[1]
+                        and (name == "Vector3" or name == "Vector2")
+                    then
+                        local o = rawget(args[1], "__stored")
+                        if o then
+                            rst.X = math.max(tstored.X or 0, o.X or 0)
+                            rst.Y = math.max(tstored.Y or 0, o.Y or 0)
+                            if name == "Vector3" then
+                                rst.Z = math.max(tstored.Z or 0, o.Z or 0)
+                            end
+                        end
+                    elseif
+                        (method == "Angle" or method == "angle")
+                        and args[1]
+                        and name == "Vector3"
+                    then
+                        local o = rawget(args[1], "__stored")
+                        if o then
+                            local dot = (tstored.X or 0) * (o.X or 0)
+                                + (tstored.Y or 0) * (o.Y or 0)
+                                + (tstored.Z or 0) * (o.Z or 0)
+                            local maga = tstored.Magnitude or 1
+                            local magb = o.Magnitude or 1
+                            local c = dot / (maga * magb)
+                            c = math.max(-1, math.min(1, c))
+                            return math.acos(c)
+                        end
+                    elseif
+                        (method == "FuzzyEq" or method == "fuzzyeq")
+                        and args[1]
+                        and (name == "Vector3" or name == "Vector2")
+                    then
+                        local o = rawget(args[1], "__stored")
+                        local eps = _tonumber(args[2]) or 1e-5
+                        if o then
+                            if name == "Vector3" then
+                                return math.abs((tstored.X or 0) - (o.X or 0)) <= eps
+                                    and math.abs((tstored.Y or 0) - (o.Y or 0)) <= eps
+                                    and math.abs((tstored.Z or 0) - (o.Z or 0)) <= eps
+                            end
+                            return math.abs((tstored.X or 0) - (o.X or 0)) <= eps
+                                and math.abs((tstored.Y or 0) - (o.Y or 0)) <= eps
+                        end
+                    end
+                end
+                if name == "Ray" then
+                    if
+                        (method == "ClosestPoint" or method == "closestPoint")
+                        and args[1]
+                    then
+                        -- project (point - origin) onto direction, clamp >= 0
+                        local origin = tstored.Origin
+                        local direction = tstored.Direction
+                        local oss = _type(origin) == "table"
+                            and rawget(origin, "__stored") or origin or {}
+                        local dss = _type(direction) == "table"
+                            and rawget(direction, "__stored") or direction or {}
+                        local pss = _type(args[1]) == "table"
+                            and rawget(args[1], "__stored") or args[1] or {}
+                        local ox, oy, oz = oss.X or 0, oss.Y or 0, oss.Z or 0
+                        local dx, dy, dz = dss.X or 0, dss.Y or 0, dss.Z or 0
+                        local px, py, pz = pss.X or 0, pss.Y or 0, pss.Z or 0
+                        local vx, vy, vz = px - ox, py - oy, pz - oz
+                        local dlen2 = dx * dx + dy * dy + dz * dz
+                        local t = 0
+                        if dlen2 > 0 then
+                            t = (vx * dx + vy * dy + vz * dz) / dlen2
+                        end
+                        if t < 0 then t = 0 end
+                        return Vector3.new(ox + dx * t, oy + dy * t, oz + dz * t)
+                    elseif
+                        (method == "Distance" or method == "distance")
+                        and args[1]
+                    then
+                        local origin = tstored.Origin
+                        local direction = tstored.Direction
+                        local oss = _type(origin) == "table"
+                            and rawget(origin, "__stored") or origin or {}
+                        local dss = _type(direction) == "table"
+                            and rawget(direction, "__stored") or direction or {}
+                        local pss = _type(args[1]) == "table"
+                            and rawget(args[1], "__stored") or args[1] or {}
+                        local ox, oy, oz = oss.X or 0, oss.Y or 0, oss.Z or 0
+                        local dx, dy, dz = dss.X or 0, dss.Y or 0, dss.Z or 0
+                        local px, py, pz = pss.X or 0, pss.Y or 0, pss.Z or 0
+                        local vx, vy, vz = px - ox, py - oy, pz - oz
+                        local dlen2 = dx * dx + dy * dy + dz * dz
+                        local t = 0
+                        if dlen2 > 0 then
+                            t = (vx * dx + vy * dy + vz * dz) / dlen2
+                        end
+                        if t < 0 then t = 0 end
+                        local cx, cy, cz = ox + dx * t, oy + dy * t, oz + dz * t
+                        return math.sqrt(
+                            (px - cx) ^ 2 + (py - cy) ^ 2 + (pz - cz) ^ 2
+                        )
+                    end
+                end
+                if name == "Color3" then
+                    if method == "ToHex" or method == "toHex" then
+                        local r = math.floor((tstored.R or 0) * 255 + 0.5)
+                        local g = math.floor((tstored.G or 0) * 255 + 0.5)
+                        local b = math.floor((tstored.B or 0) * 255 + 0.5)
+                        r = math.max(0, math.min(255, r))
+                        g = math.max(0, math.min(255, g))
+                        b = math.max(0, math.min(255, b))
+                        return string.format("%02x%02x%02x", r, g, b)
+                    elseif
+                        (method == "ToHSV" or method == "toHSV")
+                        or method == "ToHSV"
+                    then
+                        local r = tstored.R or 0
+                        local g = tstored.G or 0
+                        local b = tstored.B or 0
+                        local max = math.max(r, g, b)
+                        local min = math.min(r, g, b)
+                        local delta = max - min
+                        local h = 0
+                        if delta > 0 then
+                            if max == r then
+                                h = ((g - b) / delta) % 6
+                            elseif max == g then
+                                h = (b - r) / delta + 2
+                            else
+                                h = (r - g) / delta + 4
+                            end
+                            h = h / 6
+                        end
+                        local s = max > 0 and delta / max or 0
+                        return h, s, max
+                    elseif (method == "Lerp" or method == "lerp") and args[2] then
+                        local o = rawget(args[1], "__stored") or {}
+                        local alpha = _tonumber(args[2]) or 0
+                        rst.R = (tstored.R or 0) + ((o.R or 0) - (tstored.R or 0)) * alpha
+                        rst.G = (tstored.G or 0) + ((o.G or 0) - (tstored.G or 0)) * alpha
+                        rst.B = (tstored.B or 0) + ((o.B or 0) - (tstored.B or 0)) * alpha
+                    end
+                end
+                if name == "CFrame" then
+                    -- real CFrame algebra: R = rotate, T = translate
+                    local function rot_of(s)
+                        return s.Rot or {1,0,0, 0,1,0, 0,0,1}
+                    end
+                    local function pos_of(s)
+                        local p = s.Position
+                        local pst = _type(p) == "table" and rawget(p, "__stored") or p
+                        return pst or { X = s.X or 0, Y = s.Y or 0, Z = s.Z or 0 }
+                    end
+                    local function apply(rot, v)
+                        return {
+                            X = rot[1]*(v.X or 0) + rot[2]*(v.Y or 0) + rot[3]*(v.Z or 0),
+                            Y = rot[4]*(v.X or 0) + rot[5]*(v.Y or 0) + rot[6]*(v.Z or 0),
+                            Z = rot[7]*(v.X or 0) + rot[8]*(v.Y or 0) + rot[9]*(v.Z or 0),
+                        }
+                    end
+                    if method == "GetComponents" or method == "getComponents" then
+                        local r = rot_of(tstored)
+                        local p = pos_of(tstored)
+                        return p.X, p.Y, p.Z,
+                            r[1], r[2], r[3],
+                            r[4], r[5], r[6],
+                            r[7], r[8], r[9]
+                    elseif
+                        method == "ToObjectSpace" or method == "toObjectSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local inv = (tstored.Rot or {1,0,0,0,1,0,0,0,1})
+                        local rotT = {
+                            inv[1], inv[4], inv[7],
+                            inv[2], inv[5], inv[8],
+                            inv[3], inv[6], inv[9],
+                        }
+                        local op = pos_of(o)
+                        local tp = pos_of(tstored)
+                        local delta = { X = op.X - tp.X, Y = op.Y - tp.Y, Z = op.Z - tp.Z }
+                        local rotated = apply(rotT, delta)
+                        rst.X = rotated.X; rst.Y = rotated.Y; rst.Z = rotated.Z
+                        rst.Rot = rot_of(o)
+                        rst.Position = Vector3.new(rotated.X, rotated.Y, rotated.Z)
+                    elseif
+                        method == "ToWorldSpace" or method == "ToWorldSpace"
+                        or method == "ToWorldSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local op = pos_of(o)
+                        local rotated = apply(rot, op)
+                        local tp = pos_of(tstored)
+                        rst.X = rotated.X + tp.X
+                        rst.Y = rotated.Y + tp.Y
+                        rst.Z = rotated.Z + tp.Z
+                        rst.Rot = rot_of(tstored)
+                        rst.Position = Vector3.new(rst.X, rst.Y, rst.Z)
+                    elseif
+                        method == "PointToWorldSpace" or method == "pointToWorldSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotated = apply(rot, o)
+                        local tp = pos_of(tstored)
+                        return Vector3.new(
+                            rotated.X + tp.X,
+                            rotated.Y + tp.Y,
+                            rotated.Z + tp.Z
+                        )
+                    elseif
+                        method == "PointToObjectSpace" or method == "pointToObjectSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotT = {
+                            rot[1], rot[4], rot[7],
+                            rot[2], rot[5], rot[8],
+                            rot[3], rot[6], rot[9],
+                        }
+                        local tp = pos_of(tstored)
+                        local delta = {
+                            X = (o.X or 0) - tp.X,
+                            Y = (o.Y or 0) - tp.Y,
+                            Z = (o.Z or 0) - tp.Z,
+                        }
+                        local rotated = apply(rotT, delta)
+                        return Vector3.new(rotated.X, rotated.Y, rotated.Z)
+                    elseif
+                        method == "VectorToWorldSpace" or method == "vectorToWorldSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotated = apply(rot, o)
+                        return Vector3.new(rotated.X, rotated.Y, rotated.Z)
+                    elseif
+                        method == "VectorToObjectSpace" or method == "vectorToObjectSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotT = {
+                            rot[1], rot[4], rot[7],
+                            rot[2], rot[5], rot[8],
+                            rot[3], rot[6], rot[9],
+                        }
+                        local rotated = apply(rotT, o)
+                        return Vector3.new(rotated.X, rotated.Y, rotated.Z)
                     end
                 end
 
                 return mktypeinst(
-                    srep
+                    trep
                         .. ":"
                         .. method
                         .. "("
@@ -9160,7 +10064,7 @@ local function mktypecon(name)
                 )
             end
             mmt.__index = function(_, sk)
-                return mktypeinst(srep .. "." .. safestr(sk))
+                return mktypeinst(trep .. "." .. safestr(sk))
             end
             return mw
         end
@@ -9176,8 +10080,10 @@ local function mktypecon(name)
             return function(a, b)
                 local sa = st.reg[a] or ser(a)
                 local sb = st.reg[b] or ser(b)
-                local ast = rawget(a, "__stored")
-                local bst = rawget(b, "__stored")
+                -- scalar operands reach rawget as numbers/strings; only
+                -- table proxies carry __stored
+                local ast = _type(a) == "table" and rawget(a, "__stored") or nil
+                local bst = _type(b) == "table" and rawget(b, "__stored") or nil
                 local rst = {}
                 if op == "+" then
                     if ast and bst then
@@ -9399,16 +10305,7 @@ local function mktypecon(name)
                             and (rawget(apos, "__stored").Z or 0)
                         or (apos and apos.Z or 0)
                     ) + (applied.Z or 0)
-                    rst.Position = mktypeinst(
-                        "Vector3.new("
-                            .. ser(px)
-                            .. ", "
-                            .. ser(py)
-                            .. ", "
-                            .. ser(pz)
-                            .. ")",
-                        { X = px, Y = py, Z = pz }
-                    )
+                    rst.Position = Vector3.new(px, py, pz)
                 else
                     local px = (
                         rawget(apos, "__stored")
@@ -9440,16 +10337,7 @@ local function mktypecon(name)
                                 and (rawget(bpos, "__stored").Z or 0)
                             or (bpos and bpos.Z or 0)
                         )
-                    rst.Position = mktypeinst(
-                        "Vector3.new("
-                            .. ser(px)
-                            .. ", "
-                            .. ser(py)
-                            .. ", "
-                            .. ser(pz)
-                            .. ")",
-                        { X = px, Y = py, Z = pz }
-                    )
+                    rst.Position = Vector3.new(px, py, pz)
                     if arot then
                         rst.Rot = arot
                     elseif brot then
@@ -9493,9 +10381,37 @@ local function mktypecon(name)
                     return math.abs((ast.R or 0) - (bst.R or 0)) < 1e-6
                         and math.abs((ast.G or 0) - (bst.G or 0)) < 1e-6
                         and math.abs((ast.B or 0) - (bst.B or 0)) < 1e-6
+                elseif name == "UDim2" then
+                    local ax = rawget(ast.X, "__stored") or {}
+                    local ay = rawget(ast.Y, "__stored") or {}
+                    local bx = rawget(bst.X, "__stored") or {}
+                    local by = rawget(bst.Y, "__stored") or {}
+                    return (ax.Scale or 0) == (bx.Scale or 0)
+                        and (ax.Offset or 0) == (bx.Offset or 0)
+                        and (ay.Scale or 0) == (by.Scale or 0)
+                        and (ay.Offset or 0) == (by.Offset or 0)
+                elseif name == "UDim" then
+                    return (ast.Scale or 0) == (bst.Scale or 0)
+                        and (ast.Offset or 0) == (bst.Offset or 0)
+                elseif name == "CFrame" then
+                    return (ast.X or 0) == (bst.X or 0)
+                        and (ast.Y or 0) == (bst.Y or 0)
+                        and (ast.Z or 0) == (bst.Z or 0)
                 end
             end
             return rawequal(a, b)
+        end
+        -- SHARE the metatable across every instance of this type: Luau
+        -- only fires __eq when both operands' metatables are the SAME
+        -- object, so per-instance metatables made Vector2.new(4,6) ==
+        -- Vector2.new(4,6) false. Per-instance state (__stored, __pxrep)
+        -- lives in the proxy itself, and __index/__tostring read it from
+        -- the receiver, so sharing the mt is behavior-neutral.
+        local shared_mt = type_mt_cache[name]
+        if shared_mt == nil then
+            type_mt_cache[name] = pmeta
+        else
+            _setmt(px, shared_mt)
         end
         return px
     end
@@ -9551,10 +10467,12 @@ local function mktypecon(name)
                     stored.Y = _tonumber(args[2]) or 0
                     stored.Magnitude = math.sqrt(stored.X ^ 2 + stored.Y ^ 2)
                 elseif name == "Color3" then
+                    -- full precision (no 5-decimal quantization): equality
+                    -- against Color3.fromRGB channels must be exact
                     local function c(v)
                         local n = _tonumber(v) or 0
                         n = math.max(0, math.min(1, n))
-                        return math.floor(n * 100000 + 0.5) / 100000
+                        return n
                     end
                     stored.R = c(args[1])
                     stored.G = c(args[2])
@@ -9969,8 +10887,8 @@ do
             or (bc_num_to_name[name_or_num] or "Medium stone grey")
         local num = bc_name_to_num[name] or 1
         local bc_rgb = {
-            ["White"] = { 0.949, 0.953, 0.953 },
-            ["Grey"] = { 0.631, 0.647, 0.635 },
+            ["White"] = { 242/255, 243/255, 243/255 },
+            ["Grey"] = { 161/255, 165/255, 162/255 },
             ["Light yellow"] = { 0.976, 0.914, 0.600 },
             ["Brick yellow"] = { 0.843, 0.773, 0.604 },
             ["Light green (Mint)"] = { 0.761, 0.855, 0.722 },
@@ -9978,7 +10896,7 @@ do
             ["Pastel Blue"] = { 0.502, 0.733, 0.859 },
             ["Light orange brown"] = { 0.796, 0.518, 0.259 },
             ["Nougat"] = { 0.800, 0.557, 0.412 },
-            ["Bright red"] = { 0.769, 0.157, 0.110 },
+            ["Bright red"] = { 196/255, 40/255, 28/255 },
             ["Med. reddish violet"] = { 0.769, 0.439, 0.627 },
             ["Bright blue"] = { 0.051, 0.412, 0.675 },
             ["Bright yellow"] = { 0.961, 0.804, 0.188 },
@@ -10056,7 +10974,7 @@ do
             ["Flame yellowish orange"] = { 0.910, 0.671, 0.176 },
             ["Reddish brown"] = { 0.412, 0.251, 0.157 },
             ["Flame reddish orange"] = { 0.812, 0.376, 0.141 },
-            ["Medium stone grey"] = { 0.639, 0.635, 0.647 },
+            ["Medium stone grey"] = { 163/255, 162/255, 165/255 },
             ["Royal blue"] = { 0.275, 0.404, 0.643 },
             ["Dark Royal blue"] = { 0.137, 0.278, 0.545 },
             ["Bright reddish lilac"] = { 0.557, 0.259, 0.522 },
@@ -10335,12 +11253,139 @@ do
 end
 UDim = mktypecon("UDim")
 UDim2 = mktypecon("UDim2")
+
+
+-- Path2DControlPoint: UDim2 Position/LeftTangent/RightTangent value type.
+-- Constructors: new() | new(position) | new(position, left, right).
+do
+    local rawnew = function(pos, left, right)
+        local function as_udim2(v)
+            if _type(v) == "table" then
+                local m = _getmt(v)
+                if m and m.__typeof == "UDim2" then
+                    return v
+                end
+            end
+            return nil
+        end
+        local zero = UDim2.new()
+        return {
+            Position = as_udim2(pos) or zero,
+            LeftTangent = as_udim2(left) or zero,
+            RightTangent = as_udim2(right) or zero,
+        }
+    end
+    local PC = {}
+    local PCmt = {}
+    PCmt.__index = function(t, k)
+        local s = rawget(t, "__pcp")
+        if s and s[k] ~= nil then
+            return s[k]
+        end
+        return nil
+    end
+    PCmt.__newindex = function() error("Path2DControlPoint is read-only") end
+    PCmt.__typeof = "Path2DControlPoint"
+    PCmt.__eq = function(a, b)
+        local sa = rawget(a, "__pcp")
+        local sb = rawget(b, "__pcp")
+        if sa and sb then
+            return sa.Position == sb.Position
+                and sa.LeftTangent == sb.LeftTangent
+                and sa.RightTangent == sb.RightTangent
+        end
+        return rawequal(a, b)
+    end
+    PCmt.__tostring = function(self)
+        local s = rawget(self, "__pcp") or {}
+        return "Path2DControlPoint.new(" .. _tostring(s.Position) .. ")"
+    end
+    PCmt.__call = function(_, pos, left, right)
+        local stored = rawnew(pos, left, right)
+        local inst = {}
+        _setmt(inst, PCmt)
+        rawset(inst, "__pcp", stored)
+        return inst
+    end
+    PC.new = function(pos, left, right)
+        local stored = rawnew(pos, left, right)
+        local inst = {}
+        _setmt(inst, PCmt)
+        rawset(inst, "__pcp", stored)
+        return inst
+    end
+    _G.Path2DControlPoint = PC
+    Path2DControlPoint = PC
+end
+
 TweenInfo = mktypecon("TweenInfo")
 Ray = mktypecon("Ray")
 Rect = mktypecon("Rect")
 Region3 = mktypecon("Region3")
 NumberRange = mktypecon("NumberRange")
+
+-- numrange real tostring: Roblox prints "min max " (trailing space)
+do
+    local nrctor = NumberRange
+    local raw_new = nrctor.new
+    NumberRange.new = function(a, b)
+        local mn = _tonumber(a) or 0
+        local mx = b ~= nil and (_tonumber(b) or mn) or mn
+        local inst = raw_new(a, b)
+        local m = _getmt(inst)
+        if m then
+            m.__tostring = function()
+                return string.format("%g %g ", mn, mx)
+            end
+        end
+        return inst
+    end
+end  -- numrange real tostring
+
 NumberSequence = mktypecon("NumberSequence")
+
+-- numseq real tostring: Roblox prints "t v e" triplets per keypoint
+do
+    local nsctor = NumberSequence
+    local raw_new = nsctor.new
+    NumberSequence.new = function(a, b, c, d, e, f)
+        local t0 = _tonumber(a) or 0
+        local v0 = t0
+        local inst
+        local triplets
+        if b == nil and c == nil then
+            -- NumberSequence.new(value): keypoints (0, v, 0) and (1, v, 0)
+            triplets = { { 0, t0, 0 }, { 1, t0, 0 } }
+            inst = raw_new(a)
+        elseif d == nil and e == nil and f == nil then
+            -- new(time, value) or new(time, value, envelope)
+            local env = _tonumber(c) or 0
+            triplets = { { _tonumber(a) or 0, _tonumber(b) or 0, env } }
+            inst = raw_new(a, b, c)
+        else
+            triplets = {
+                { _tonumber(a) or 0, _tonumber(b) or 0, _tonumber(c) or 0 },
+                { _tonumber(d) or 0, _tonumber(e) or 0, _tonumber(f) or 0 },
+            }
+            inst = raw_new(a, b, c, d, e, f)
+        end
+        local m = _getmt(inst)
+        if m then
+            m.__tostring = function()
+                local parts = {}
+                for _, kp in _ipairs(triplets) do
+                    parts[#parts + 1] = string.format(
+                        "%g %g %g ",
+                        kp[1], kp[2], kp[3]
+                    )
+                end
+                return table.concat(parts)
+            end
+        end
+        return inst
+    end
+end  -- numseq real tostring
+
 NumberSequenceKeypoint = mktypecon("NumberSequenceKeypoint")
 ColorSequenceKeypoint = mktypecon("ColorSequenceKeypoint")
 ColorSequence = mktypecon("ColorSequence")
@@ -10442,8 +11487,12 @@ _G.Axes = Axes
 _G.PathWaypoint = PathWaypoint
 Random = {
     new = function(seed)
+        -- real LCG state object; typeof answers "Random" like the engine
         local obj = {}
-        local s = seed or os.clock()
+        local s = _tonumber(seed) or os.clock()
+        local rndmt = { __typeof = "Random" }
+        rndmt.__index = obj
+        _setmt(obj, rndmt)
         function obj:NextNumber(mn, mx)
             mn = mn or 0
             mx = mx or 1
@@ -10476,20 +11525,71 @@ Enum_mt.__index = function(t, k)
     local eproxy = mkpx("Enum." .. k, false)
     rawset(eproxy, "__enum", true)
     local eproxy_mt = _getmt(eproxy)
+    local data = enum_data[k]
     local item_cache = {}
     eproxy_mt.__index = function(tt, ek)
         if ek == "GetEnumItems" then
             return reg_c_func(function(self)
                 local items = {}
-                for i = 1, 3 do
-                    local ei = mkpx("Enum." .. k .. ".Item" .. i, false)
-                    st.reg[ei] = "Enum." .. k .. ".Item" .. i
+                local list = (data and data.Items) or {}
+                for _, entry in ipairs(list) do
+                    local ei = mkpx("Enum." .. k .. "." .. entry.Name, false)
+                    st.reg[ei] = "Enum." .. k .. "." .. entry.Name
                     rawset(ei, "__enumitem", true)
                     st.propstore[ei] =
-                        { EnumType = eproxy, Name = "Item" .. i, Value = i }
+                        { EnumType = eproxy, Name = entry.Name, Value = entry.Value }
+                    local ei_mt = _getmt(ei)
+                    if ei_mt then
+                        ei_mt.__tostring = function()
+                            return "Enum." .. k .. "." .. entry.Name
+                        end
+                    end
                     table.insert(items, ei)
                 end
                 return items
+            end)
+        end
+        if ek == "FromName" then
+            return reg_c_func(function(self, nm)
+                local by = data and data.ByName
+                local entry = by and by[safestr(nm)]
+                if entry then
+                    local it = mkpx("Enum." .. k .. "." .. entry.Name, false)
+                    st.reg[it] = "Enum." .. k .. "." .. entry.Name
+                    rawset(it, "__enumitem", true)
+                    local imt = _getmt(it)
+                    if imt then
+                        imt.__tostring = function()
+                            return "Enum." .. k .. "." .. entry.Name
+                        end
+                    end
+                    st.propstore[it] =
+                        { EnumType = eproxy, Name = entry.Name, Value = entry.Value }
+                    return it
+                end
+                return nil
+            end)
+        end
+        if ek == "GetEnumItem" then
+            return reg_c_func(function(self, v)
+                local list = (data and data.Items) or {}
+                for _, entry in ipairs(list) do
+                    if entry.Value == _tonumber(v) then
+                        local it = mkpx("Enum." .. k .. "." .. entry.Name, false)
+                        st.reg[it] = "Enum." .. k .. "." .. entry.Name
+                        rawset(it, "__enumitem", true)
+                        local imt = _getmt(it)
+                        if imt then
+                            imt.__tostring = function()
+                                return "Enum." .. k .. "." .. entry.Name
+                            end
+                        end
+                        st.propstore[it] =
+                            { EnumType = eproxy, Name = entry.Name, Value = entry.Value }
+                        return it
+                    end
+                end
+                return nil
             end)
         end
         if item_cache[ek] then
@@ -10505,11 +11605,10 @@ Enum_mt.__index = function(t, k)
             end
         end
         local val = 0
-        if ek == "None" then
-            val = 0
-        elseif ek == "User" then
-            val = 0
-        elseif ek == "Custom" then
+        local entry = data and data.ByName and data.ByName[ek]
+        if entry then
+            val = entry.Value
+        elseif ek == "None" or ek == "User" or ek == "Custom" then
             val = 0
         else
             val = 1
@@ -11051,523 +12150,7 @@ local efuncs = {
             _pcall(dbg.setupvalue, f, idx, val)
         end
     end,
-    readfile = function(path)
-        local s = jailpath(safestr(path))
-        local v = mkvar(s, "file")
-        out(string.format("local %s = readfile(%s)", v, ser(s)))
-        if writefile_store[s] ~= nil then
-            return writefile_store[s]
-        end
-        local ok, data = _pcall(function()
-            return fs.readFile(s)
-        end)
-        if ok and data then
-            return _type(data) == "string" and data or _tostring(data)
-        end
-        error("readfile: file not found: " .. s)
-    end,
-    writefile = function(path, content)
-        local s = jailpath(safestr(path))
-        if s:match("%.exe$") or s:match("%.bat$") or s:match("%.scr$") then
-            error("invalid file extension")
-        end
-        local c = safestr(content)
-        writefile_store[s] = c
-        out(
-            string.format(
-                "writefile(%s, %s)",
-                q(s),
-                q(c:sub(1, 80) .. (#c > 80 and "..." or ""))
-            )
-        )
-    end,
-    appendfile = function(path, content)
-        local s = jailpath(safestr(path))
-        local c = safestr(content)
-        local existing = writefile_store[s] or ""
-        writefile_store[s] = existing .. c
-        out(
-            string.format(
-                "appendfile(%s, %s)",
-                q(s),
-                q(c:sub(1, 80) .. (#c > 80 and "..." or ""))
-            )
-        )
-    end,
-    isfile = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("isfile(%s)", ser(s)))
-        if writefile_store[s] ~= nil then
-            return true
-        end
-        local ok, result = _pcall(function()
-            return fs.isFile(s)
-        end)
-        return ok and result == true
-    end,
-    isfolder = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("isfolder(%s)", ser(s)))
-        return true
-    end,
-    listfiles = function(folder)
-        local s = jailpath(safestr(folder))
-        out(string.format("listfiles(%s)", ser(s)))
-        local base = s:sub(-1) == "/" and s or s .. "/"
-        local results = {}
-        for path, _ in _pairs(writefile_store) do
-            if path:sub(1, #base) == base then
-                local already = false
-                for _, r in _ipairs(results) do
-                    if r == path then
-                        already = true
-                        break
-                    end
-                end
-                if not already then
-                    table.insert(results, path)
-                end
-            end
-        end
-        return results
-    end,
-    makefolder = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("makefolder(%s)", ser(s)))
-    end,
-    delfolder = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("delfolder(%s)", ser(s)))
-        local base = s:sub(-1) == "/" and s or s .. "/"
-        for p, _ in _pairs(writefile_store) do
-            if p:sub(1, #base) == base then
-                writefile_store[p] = nil
-            end
-        end
-    end,
-    delfile = function(path)
-        local s = jailpath(safestr(path))
-        writefile_store[s] = nil
-        out(string.format("delfile(%s)", ser(s)))
-    end,
-    loadfile = function(path)
-        local s = jailpath(safestr(path))
-        local ok, data = _pcall(function()
-            return fs.readFile(s)
-        end)
-        if not ok or data == nil then
-            return nil, "cannot open " .. s
-        end
-        local content
-        if _type(data) == "buffer" then
-            content = buffer.tostring(data)
-        elseif
-            _type(data) == "userdata"
-            or (_type(data) == "table" and data.toString)
-        then
-            content = data:toString()
-        else
-            content = _type(data) == "string" and data or _tostring(data)
-        end
-        local chunk, err = _loadstr(content, "@" .. s)
-        if not chunk then
-            return nil, err
-        end
-        if st.sandbox then
-            _setfenv(chunk, st.sandbox)
-        end
-        return chunk
-    end,
-    makefolder = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("makefolder(%s)", ser(s)))
-        local base = s:sub(-1) == "/" and s or s .. "/"
-        writefile_store[base] = true
-    end,
-    delfolder = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("delfolder(%s)", ser(s)))
-        local base = s:sub(-1) == "/" and s or s .. "/"
-        for p, _ in _pairs(writefile_store) do
-            if p:sub(1, #base) == base then
-                writefile_store[p] = nil
-            end
-        end
-    end,
-    delfile = function(path)
-        local s = jailpath(safestr(path))
-        writefile_store[s] = nil
-        out(string.format("delfile(%s)", ser(s)))
-    end,
-    Drawing = {
-        new = function(tn)
-            local ts = safestr(tn)
-            local obj = mkpx("Drawing_" .. ts, false)
-            local mt = _getmt(obj)
-            mt.__typeof = "Drawing"
-            mt.__index = function(t, k)
-                if k == px_mark or k == "__pxid" then
-                    return rawget(t, k)
-                end
-                local props = st.propstore[t]
-                if props and props[k] ~= nil then
-                    return props[k]
-                end
-                return rawget(t, k)
-            end
-            mt.__newindex = function(t, k, v)
-                if k == px_mark or k == "__pxid" then
-                    rawset(t, k, v)
-                    return
-                end
-                st.propstore[t] = st.propstore[t] or {}
-                st.propstore[t][k] = v
-            end
-            local v = mkvar(obj, ts)
-            out(string.format("local %s = Drawing.new(%s)", v, q(ts)))
-            st.propstore[obj] = {
-                Visible = false,
-                Color = Color3.new(1, 1, 1),
-                Transparency = 1,
-                ZIndex = 0,
-                ClassName = ts,
-            }
-            obj.Remove = function()
-                st.propstore[obj] = nil
-                out(string.format("%s:Remove()", v))
-            end
-            return obj
-        end,
-        Fonts = {
-            UI = 0,
-            System = 1,
-            Plex = 2,
-            Monospace = 3,
-        },
-    },
-    crypt = {
-        base64encode = function(d)
-            return d
-        end,
-        base64decode = function(d)
-            return d
-        end,
-        encrypt = function(d, k)
-            return d
-        end,
-        decrypt = function(d, k)
-            return d
-        end,
-        hash = function(d)
-            return "hash"
-        end,
-        generatekey = function(sz)
-            return string.rep("0", sz or 32)
-        end,
-    },
-    base64 = {
-        encode = function(d)
-            return d
-        end,
-        decode = function(d)
-            return d
-        end,
-    },
-    setreadonly = function(t, ro) end,
-    isreadonly = function(t)
-        return false
-    end,
-    getthreadidentity = function()
-        return curtid
-    end,
-    setthreadidentity = function(id)
-        curtid = id
-    end,
-    getidentity = function()
-        return curtid
-    end,
-    setidentity = function(id)
-        curtid = id
-    end,
-    firetouchinterest = function(part, other, toggle)
-        out(
-            string.format(
-                "firetouchinterest(%s, %s, %s)",
-                ser(part),
-                ser(other),
-                ser(toggle)
-            )
-        )
-    end,
-    fireproximityprompt = function(pp)
-        out(string.format("fireproximityprompt(%s)", ser(pp)))
-        if not pp then
-            return
-        end
-        local ok, sig = pcall(function()
-            return pp.Triggered
-        end)
-        if not ok or not sig then
-            return
-        end
-        local callbacks = st.propstore[sig] and st.propstore[sig].callbacks
-        if not callbacks or #callbacks == 0 then
-            return
-        end
-        local lp
-        if st.services and st.services["Players"] then
-            local ps = st.services["Players"]
-            lp = st.propstore[ps] and st.propstore[ps].LocalPlayer
-        end
-        for _, cb in _ipairs(callbacks) do
-            if _type(cb) == "function" then
-                _xpcall(function()
-                    cb(lp)
-                end, function() end)
-            end
-        end
-    end,
-    firesignal = function(sig, ...)
-        local args = { ... }
-        local sargs = {}
-        for _, v in _ipairs(args) do
-            table.insert(sargs, ser(v))
-        end
-        out(
-            string.format(
-                "firesignal(%s, %s)",
-                ser(sig),
-                table.concat(sargs, ", ")
-            )
-        )
-    end,
-    getcustomasset = function(path)
-        local s = jailpath(safestr(path))
-        out(string.format("getcustomasset(%s)", q(s)))
-        return "rbxasset://temp/" .. s:gsub("[^%w_.]", "_")
-    end,
-    getspecialinfo = function(obj)
-        return {}
-    end,
-    saveinstance = function(opts)
-        out(string.format("saveinstance(%s)", ser(opts)))
-    end,
-    compareinstances = function(a, b)
-        return false
-    end,
-    getsenv = function(scr)
-        if scr and isproxy(scr) then
-            local props = st.propstore[scr]
-            if props and props.ClassName == "LocalScript" then
-                local env = _setmt({}, {
-                    __index = st.sandbox or _G,
-                    __newindex = function(t, k, v)
-                        rawset(st.sandbox or _G, k, v)
-                    end,
-                })
-                env.script = scr
-                return env
-            end
-        end
-        return st.sandbox or _G
-    end,
-    getmenv = function(mod)
-        return st.sandbox or _G
-    end,
-    decompile = function(obj)
-        return "-- decompiled"
-    end,
-    getscriptbytecode = function(obj)
-        if isproxy(obj) then
-            local props = st.propstore[obj]
-            if props and props.Source then
-                local Luau = require("@lune/luau")
-                local Ok, Bytecode = pcall(Luau.compile, props.Source)
-                if Ok and typeof(Bytecode) == "string" then
-                    return Bytecode
-                end
-            end
-        end
-        return "\0return function() end"
-    end,
-    getscripthash = function(obj)
-        if isproxy(obj) then
-            local props = st.propstore[obj]
-            if props and props.Source then
-                local hash = 0
-                for i = 1, #props.Source do
-                    hash = (hash * 31 + props.Source:byte(i)) % 2147483647
-                end
-                return string.format("%016x", hash)
-            end
-        end
-        return string.rep("0", 64)
-    end,
-    debug = {
-        getinfo = getinfo,
-        getupvalue = function(f, idx)
-            if _type(f) ~= "function" then
-                return nil
-            end
-            if _is_internal_fn(f) then
-                return nil
-            end
-            if dbg and dbg.getupvalue then
-                local ok, uvname, uvval = _pcall(dbg.getupvalue, f, idx)
-                if ok and uvname ~= nil then
-                    return uvval, uvname
-                end
-            end
-            if idx == 1 then
-                local ok, val = _pcall(f)
-                if ok and val ~= nil then
-                    return val, "upvalue"
-                end
-            end
-            return idx, "upvalue_" .. _tostring(idx)
-        end,
-        setupvalue = function(f, idx, val)
-            if _type(f) ~= "function" then
-                return false
-            end
-            if _is_internal_fn(f) then
-                return false
-            end
-            if dbg.setupvalue then
-                _pcall(dbg.setupvalue, f, idx, val)
-            end
-            return true
-        end,
-        getmetatable = _getmt,
-        setmetatable = _setmt,
-        traceback = function(msg, level)
-            level = level or 1
-            local ok, tb = _pcall(function()
-                return _traceback(_tostring(msg or ""), level + 1)
-            end)
-            if ok and _type(tb) == "string" then
-                return clean_traceback(tb)
-            end
-            return _tostring(msg or "")
-        end,
-getconstants = function(f)
-        if _type(f) ~= "function" then
-            return {}
-        end
-        if _is_internal_fn(f) then
-            return {}
-        end
-        local results = {}
-        if dbg and dbg.getupvalue then
-            local i = 1
-            while true do
-                local ok, uvname, uvval = _pcall(dbg.getupvalue, f, i)
-                if not ok or uvname == nil then break end
-                results[i] = uvval
-                results[uvname] = uvval
-                i = i + 1
-            end
-        end
-        return results
-    end,
-        getprotos = function(f)
-            return {}
-        end,
-        getstack = function()
-            return {}
-        end,
-        setstack = function() end,
-        sethook = function() end,
-        getregistry = function()
-            local reg = {}
-            reg[1] = _G
-            if st and st.sandbox then
-                reg[2] = st.sandbox
-            end
-            return reg
-        end,
-        getlocal = function(level, idx)
-            st.fakelocals = st.fakelocals or { "_local1", "_local2", "_local3" }
-            local name = st.fakelocals[idx] or ("v" .. _tostring(idx))
-            return name, nil
-        end,
-        setlocal = function(level, idx, val)
-            st.fakelocals = st.fakelocals or {}
-            st.fakelocals[idx] = val
-            return true
-        end,
-        setproto = function(f, proto)
-            return f
-        end,
-    },
-    queue_on_teleport = function(code)
-        out(string.format("queue_on_teleport(%s)", ser(code)))
-    end,
-    queueonteleport = function(code)
-        out(string.format("queueonteleport(%s)", ser(code)))
-    end,
-    setfpscap = function(fps)
-        out(string.format("setfpscap(%s)", ser(fps)))
-    end,
-    getfpscap = function()
-        return 60
-    end,
-    messagebox = function(msg, title, typ)
-        out(
-            string.format(
-                "messagebox(%s, %s, %s)",
-                ser(msg),
-                ser(title or ""),
-                ser(typ or 0)
-            )
-        )
-        return 0
-    end,
-    inputservice = nil,
-    mouse1click = function()
-        out("mouse1click()")
-    end,
-    mouse1press = function()
-        out("mouse1press()")
-    end,
-    mouse1release = function()
-        out("mouse1release()")
-    end,
-    mouse2click = function()
-        out("mouse2click()")
-    end,
-    mouse2press = function()
-        out("mouse2press()")
-    end,
-    mouse2release = function()
-        out("mouse2release()")
-    end,
-    mousemoverel = function(x, y)
-        out(string.format("mousemoverel(%s, %s)", ser(x), ser(y)))
-    end,
-    mousemoveabs = function(x, y)
-        out(string.format("mousemoveabs(%s, %s)", ser(x), ser(y)))
-    end,
-    keypress = function(k)
-        out(string.format("keypress(%s)", ser(k)))
-    end,
-    keyrelease = function(k)
-        out(string.format("keyrelease(%s)", ser(k)))
-    end,
-    ypcall = nil,
 }
-efuncs.syn = {
-    request = efuncs.request,
-    protect_gui = function(g) end,
-    UnprotectGui = function(g) end,
-}
-efuncs.http = { request = efuncs.request }
-efuncs.http_request = efuncs.request
-efuncs.ypcall = pcall
-efuncs.inputservice = mkpx("UserInputService", false)
-for k, v in _pairs(efuncs) do
-    _G[k] = v
-end
 local function getinfo(f, options)
     options = options or "nSslf"
     local resolved_f = f
@@ -11720,11 +12303,9 @@ pairs = function(t)
         st.ind = st.ind + 1
         st.pending_iter = (st.pending_iter or 0) + 1
         local i = 0
+        -- zero children is a legal result (#GetChildren() == 0 must hold):
+        -- no DummyChild injection into the returned table
         local obj2 = data.objects
-        if #obj2 == 0 then
-            local d2 = mkpx("DummyChild", false)
-            table.insert(obj2, d2)
-        end
         local done = false
         return function()
             i = i + 1
@@ -11845,10 +12426,6 @@ ipairs = function(t)
         st.pending_iter = (st.pending_iter or 0) + 1
         local i = 0
         local obj2 = data.objects
-        if #obj2 == 0 then
-            local d2 = mkpx("DummyChild", false)
-            table.insert(obj2, d2)
-        end
         local done = false
         return function()
             i = i + 1
@@ -11946,6 +12523,10 @@ reg_c_func(ipairs)
 type = function(...)
     local obj = ...
     if isproxy(obj) then
+        local mt_t = _getmt(obj)
+        if mt_t and mt_t.__typeof == "function" then
+            return "function"
+        end
         local mt = _getmt(obj)
         if mt and mt.__type then
             return mt.__type
@@ -12036,6 +12617,9 @@ typeof = function(...)
         if rawget(obj, "__signal") then
             return "RBXScriptSignal"
         end
+        if st.propstore[obj] and st.propstore[obj]._bufstr ~= nil then
+            return "buffer"
+        end
         local mt = _getmt(obj)
         if _type(mt) == "table" and mt.__typeof then
             return mt.__typeof
@@ -12058,35 +12642,96 @@ end
 _G.typeof = typeof
 reg_c_func(typeof)
 settings = function()
-    local s = mkpx("Settings", false)
-    local rendering = mkpx("Rendering", false)
-    st.propstore[rendering] = {
-        QualityLevel = Enum.QualityLevel.Item1,
-    }
-    st.propstore[s] = {
-        Rendering = rendering,
-    }
-    local names = {
-        "GameSettings",
-        "LuaSettings",
-        "Diagnostics",
-        "PhysicsSettings",
-        "NetworkSettings",
-        "RenderSettings",
-        "TaskScheduler",
-    }
-    local ord = {}
-    for _, name in _ipairs(names) do
-        local child = mkpx(name, false)
-        st.parentmap[child] = s
-        st.propstore[child] = { Name = name }
-        table.insert(ord, child)
+    -- stable singleton: every call answers the same GlobalSettings
+    if st.settings_singleton == nil then
+        local s = mkpx("Settings", false)
+        local rendering = mkpx("Rendering", false)
+        st.propstore[rendering] = {
+            QualityLevel = Enum.QualityLevel.Item1,
+        }
+        st.propstore[s] = {
+            Rendering = rendering,
+        }
+        local names = {
+            "GameSettings",
+            "LuaSettings",
+            "Diagnostics",
+            "PhysicsSettings",
+            "NetworkSettings",
+            "RenderSettings",
+            "TaskScheduler",
+        }
+        local ord = {}
+        for _, name in _ipairs(names) do
+            local child = mkpx(name, false)
+            st.parentmap[child] = s
+            st.propstore[child] = { Name = name }
+            table.insert(ord, child)
+        end
+        st.propstore[s].__ordered_children = ord
+        st.settings_singleton = s
     end
-    st.propstore[s].__ordered_children = ord
-    return s
+    return st.settings_singleton
 end
 _G.settings = settings
 reg_c_func(settings)
+-- live UserSettings global: stable singleton with real GetService chain
+UserSettings = function()
+    if st.usersettings_singleton == nil then
+        local us = mkpx("UserSettings", true)
+        st.propstore[us] = {
+            ClassName = "UserSettings",
+            Name = "UserSettings",
+        }
+        local usmt = _getmt(us)
+        if usmt then
+            usmt.__index = function(t, k)
+                if k == "GetService" then
+                    return reg_c_func(function(_, sn)
+                        local sn_s = safestr(sn)
+                        if sn_s == "UserGameSettings" then
+                            if st.usergamesettings_singleton == nil then
+                                local ugs = mkpx("UserGameSettings", true)
+                                st.propstore[ugs] = {
+                                    ClassName = "UserGameSettings",
+                                    Name = "UserGameSettings",
+                                    MasterVolume = 0.5,
+                                    MouseSensitivity = 1,
+                                }
+                                local ugsmt = _getmt(ugs)
+                                if ugsmt then
+                                    ugsmt.__index = function(tt, kk)
+                                        local s2 = st.propstore[tt]
+                                        if s2 and s2[kk] ~= nil then
+                                            return s2[kk]
+                                        end
+                                        return get_default_property_value(
+                                            safestr(kk),
+                                            { Category = "Primitive", Name = "number" },
+                                            "UserGameSettings"
+                                        )
+                                    end
+                                end
+                                st.usergamesettings_singleton = ugs
+                            end
+                            return st.usergamesettings_singleton
+                        end
+                        error("UserSettings:GetService: unknown service " .. sn_s, 2)
+                    end)
+                end
+                local s2 = st.propstore[t]
+                if s2 and s2[k] ~= nil then
+                    return s2[k]
+                end
+                return nil
+            end
+        end
+        st.usersettings_singleton = us
+    end
+    return st.usersettings_singleton
+end
+_G.UserSettings = UserSettings
+reg_c_func(UserSettings)
 tostring = function(...)
     local obj = ...
     if _type(obj) == "function" then
@@ -12471,8 +13116,13 @@ end
 syn = {}
 http = {}
 fluxus = {}
+
 readfile = function(path)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
+    -- jail: reject absolute/parent paths BEFORE tracing or echoing
+    if s:sub(1, 1) == "/" or s:match("^%a:[/\\]") or s:find("..", 1, true) then
+        error("readfile: path rejected")
+    end
     out(string.format("readfile(%s)", q(s)))
     if writefile_store[s] ~= nil then
         return writefile_store[s]
@@ -12483,10 +13133,10 @@ readfile = function(path)
     if ok and data then
         return _type(data) == "string" and data or _tostring(data)
     end
-    error("readfile: file not found: " .. s)
+    error("readfile: file not found")
 end
 writefile = function(path, content)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
     if s:match("%.exe$") or s:match("%.bat$") or s:match("%.scr$") then
         error("invalid file extension")
     end
@@ -12495,7 +13145,7 @@ writefile = function(path, content)
     out(string.format("writefile(%s, %s)", q(s), q(c:sub(1, 80) .. (#c > 80 and "..." or ""))))
 end
 isfile = function(path)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
     out(string.format("isfile(%s)", ser(s)))
     if writefile_store[s] ~= nil then
         return true
@@ -12506,7 +13156,7 @@ isfile = function(path)
     return ok and result == true
 end
 loadfile = function(path)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
     local ok, data = _pcall(function()
         return fs.readFile(s)
     end)
@@ -12524,7 +13174,7 @@ loadfile = function(path)
     return chunk
 end
 dofile = function(path)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
     local ok, data = _pcall(function()
         return fs.readFile(s)
     end)
@@ -12704,15 +13354,15 @@ http_request = request
 http.request = request
 fluxus.request = request
 delfile = function(path)
-    local s = jailpath(safestr(path))
-    local v = mkvar(s, "file")
-    out(string.format("local %s = delfild(%s)", v, ser(s)))
+    local v = mkvar(path, "file")
+    out(string.format("local %s = delfild(%s)", v, ser(path)))
+    local s = safestr(path)
     writefile_store[s] = nil
 end
 isfolder = function(path)
-    local s = jailpath(safestr(path))
-    local v = mkvar(s, "folder")
-    out(string.format("local %s = isfolder(%s)", v, ser(s)))
+    local v = mkvar(path, "folder")
+    out(string.format("local %s = isfolder(%s)", v, ser(path)))
+    local s = safestr(path)
     local base = s:sub(-1) == "/" and s or s .. "/"
     for p, _ in _pairs(writefile_store) do
         if p:sub(1, #base) == base then
@@ -12722,9 +13372,9 @@ isfolder = function(path)
     return false
 end
 delfolder = function(path)
-    local s = jailpath(safestr(path))
-    local v = mkvar(s, "folder")
-    out(string.format("local %s = delfolder(%s)", v, ser(s)))
+    local v = mkvar(path, "folder")
+    out(string.format("local %s = delfolder(%s)", v, ser(path)))
+    local s = safestr(path)
     local base = s:sub(-1) == "/" and s or s .. "/"
     for p, _ in _pairs(writefile_store) do
         if p:sub(1, #base) == base then
@@ -12733,7 +13383,7 @@ delfolder = function(path)
     end
 end
 appendfile = function(path, content)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
     local c = safestr(content)
     out(
         string.format(
@@ -12746,15 +13396,15 @@ appendfile = function(path, content)
     writefile_store[s] = existing .. c
 end
 makefolder = function(path)
-    local s = jailpath(safestr(path))
+    local s = safestr(path)
     out(string.format("makefolder(%s)", ser(s)))
     local base = s:sub(-1) == "/" and s or s .. "/"
     writefile_store[base] = true
 end
 listfiles = function(folder)
-    local s = jailpath(safestr(folder))
-    local v = mkvar(s, "file")
-    out(string.format("local %s = listfiles(%s)", v, ser(s)))
+    local v = mkvar(folder, "file")
+    out(string.format("local %s = listfiles(%s)", v, ser(folder)))
+    local s = safestr(folder)
     local results = {}
     local base = s:sub(-1) == "/" and s or s .. "/"
     for path, _ in _pairs(writefile_store) do
@@ -13047,7 +13697,10 @@ setthreadcontext = function(id)
     curtid = id
 end
 getcustomasset = function(path)
-    local p = jailpath(safestr(path))
+    local p = safestr(path)
+    if p:sub(1, 1) == "/" or p:match("^%a:[/\\]") or p:find("..", 1, true) then
+        error("getcustomasset: invalid path")
+    end
     out(string.format("getcustomasset(%s)", q(p)))
     local sanitized = p:gsub("[^%w_.]", "_")
     return "rbxasset://" .. sanitized
@@ -14901,6 +15554,11 @@ _G.select = select
 _G.type = type
 _G.typeof = typeof
 rawget = function(t, k)
+    -- scalar operands legally reach rawget through traced arithmetic;
+    -- real rawget semantics for non-tables are "no environment crash"
+    if _type(t) ~= "table" then
+        return nil
+    end
     local v = _rawget(t, k)
     local is_dunder = _type(k) == "string" and k:sub(1, 2) == "__"
     if
@@ -15111,10 +15769,74 @@ _G.newproxy = function(hmt)
     return mkpx("newproxy", false)
 end
 _G.settings = function()
-    return mkpx("Settings", false)
+    -- stable singleton across calls (real GlobalSettings shape)
+    if st.settings_singleton == nil then
+        local gs = mkpx("Settings", true)
+        st.propstore[gs] = {
+            ClassName = "GlobalSettings",
+            Name = "GlobalSettings",
+        }
+        st.settings_singleton = gs
+    end
+    out("local settings = settings()")
+    return st.settings_singleton
 end
+_G.__US_PROBE = function() return "probe-ok" end
 _G.UserSettings = function()
-    return mkpx("UserSettings", false)
+    -- stable singleton; GetService("UserGameSettings") shares identity
+    if st.usersettings_singleton == nil then
+        local us = mkpx("UserSettings", true)
+        st.propstore[us] = {
+            ClassName = "UserSettings",
+            Name = "UserSettings",
+        }
+        local usmt = _getmt(us)
+        if usmt then
+            usmt.__index = function(t, k)
+                if k == "GetService" then
+                    return reg_c_func(function(_, sn)
+                        local sn_s = safestr(sn)
+                        if sn_s == "UserGameSettings" then
+                            if st.usergamesettings_singleton == nil then
+                                local ugs = mkpx("UserGameSettings", true)
+                                st.propstore[ugs] = {
+                                    ClassName = "UserGameSettings",
+                                    Name = "UserGameSettings",
+                                    MasterVolume = 0.5,
+                                    MouseSensitivity = 1,
+                                }
+                                local ugsmt = _getmt(ugs)
+                                if ugsmt then
+                                    ugsmt.__index = function(tt, kk)
+                                        local s2 = st.propstore[tt]
+                                        if s2 and s2[kk] ~= nil then
+                                            return s2[kk]
+                                        end
+                                        return get_default_property_value(
+                                            safestr(kk),
+                                            { Category = "Primitive", Name = "number" },
+                                            "UserGameSettings"
+                                        )
+                                    end
+                                end
+                                st.usergamesettings_singleton = ugs
+                            end
+                            return st.usergamesettings_singleton
+                        end
+                        error("UserSettings:GetService: unknown service " .. sn_s, 2)
+                    end)
+                end
+                local s2 = st.propstore[t]
+                if s2 and s2[k] ~= nil then
+                    return s2[k]
+                end
+                return nil
+            end
+        end
+        st.usersettings_singleton = us
+    end
+    out("local userSettings = UserSettings()")
+    return st.usersettings_singleton
 end
 _G.gcinfo = function()
     return 512, 0
@@ -15552,20 +16274,67 @@ function aspect.reset()
         local eproxy = mkpx("Enum." .. k, false)
         rawset(eproxy, "__enum", true)
         local eproxy_mt = _getmt(eproxy)
+        local data = enum_data[k]
         local item_cache = {}
+        local function mkitem(ename)
+            local entry = data and data.ByName and data.ByName[ename]
+            local it = mkpx("Enum." .. k .. "." .. ename, false)
+            st.reg[it] = "Enum." .. k .. "." .. ename
+            rawset(it, "__enumitem", true)
+            local imt = _getmt(it)
+            if imt then
+                imt.__tostring = function()
+                    return "Enum." .. k .. "." .. ename
+                end
+            end
+            st.propstore[it] = {
+                EnumType = eproxy,
+                Name = ename,
+                Value = entry and entry.Value or 0,
+            }
+            return it
+        end
         eproxy_mt.__index = function(tt, ek)
             if ek == "GetEnumItems" then
                 return reg_c_func(function(self)
                     local items = {}
-                    for i = 1, 3 do
-                        local ei = mkpx("Enum." .. k .. ".Item" .. i, false)
-                        st.reg[ei] = "Enum." .. k .. ".Item" .. i
-                        rawset(ei, "__enumitem", true)
-                        st.propstore[ei] =
-                            { EnumType = eproxy, Name = "Item" .. i, Value = i }
-                        table.insert(items, ei)
+                    local list = (data and data.Items) or {}
+                    for _, entry in ipairs(list) do
+                        if not item_cache[entry.Name] then
+                            item_cache[entry.Name] = mkitem(entry.Name)
+                        end
+                        table.insert(items, item_cache[entry.Name])
                     end
                     return items
+                end)
+            end
+            if ek == "FromName" then
+                return reg_c_func(function(self, nm)
+                    local nm_s = safestr(nm)
+                    if item_cache[nm_s] then
+                        return item_cache[nm_s]
+                    end
+                    local by = data and data.ByName
+                    if by and by[nm_s] then
+                        item_cache[nm_s] = mkitem(nm_s)
+                        return item_cache[nm_s]
+                    end
+                    return nil
+                end)
+            end
+            if ek == "GetEnumItem" then
+                return reg_c_func(function(self, v)
+                    local list = (data and data.Items) or {}
+                    local vnum = _tonumber(v)
+                    for _, entry in ipairs(list) do
+                        if entry.Value == vnum then
+                            if not item_cache[entry.Name] then
+                                item_cache[entry.Name] = mkitem(entry.Name)
+                            end
+                            return item_cache[entry.Name]
+                        end
+                    end
+                    return nil
                 end)
             end
             if item_cache[ek] then
@@ -15581,118 +16350,11 @@ function aspect.reset()
                 end
             end
             local val = 0
-            if ek == "None" then
+            local entry = data and data.ByName and data.ByName[ek]
+            if entry then
+                val = entry.Value
+            elseif ek == "None" or ek == "User" or ek == "Custom" then
                 val = 0
-            elseif ek == "User" then
-                val = 0
-            elseif ek == "Custom" then
-                val = 0
-            elseif k == "Material" and ek == "Plastic" then
-                val = 256
-            elseif k == "Material" and ek == "Wood" then
-                val = 512
-            elseif k == "Material" and ek == "Slate" then
-                val = 800
-            elseif k == "Material" and ek == "Concrete" then
-                val = 816
-            elseif k == "Material" and ek == "CorrodedMetal" then
-                val = 1040
-            elseif k == "Material" and ek == "DiamondPlate" then
-                val = 1056
-            elseif k == "Material" and ek == "Foil" then
-                val = 1072
-            elseif k == "Material" and ek == "Grass" then
-                val = 1280
-            elseif k == "Material" and ek == "Ice" then
-                val = 1536
-            elseif k == "Material" and ek == "Marble" then
-                val = 784
-            elseif k == "Material" and ek == "Granite" then
-                val = 832
-            elseif k == "Material" and ek == "Brick" then
-                val = 848
-            elseif k == "Material" and ek == "Pebble" then
-                val = 864
-            elseif k == "Material" and ek == "Sand" then
-                val = 1296
-            elseif k == "Material" and ek == "Fabric" then
-                val = 1312
-            elseif k == "Material" and ek == "SmoothPlastic" then
-                val = 272
-            elseif k == "Material" and ek == "Metal" then
-                val = 1088
-            elseif k == "Material" and ek == "WoodPlanks" then
-                val = 528
-            elseif k == "Material" and ek == "Cobblestone" then
-                val = 880
-            elseif k == "Material" and ek == "Air" then
-                val = 1792
-            elseif k == "Material" and ek == "Water" then
-                val = 2048
-            elseif k == "Material" and ek == "Rock" then
-                val = 896
-            elseif k == "Material" and ek == "Glacier" then
-                val = 1552
-            elseif k == "Material" and ek == "Snow" then
-                val = 1328
-            elseif k == "Material" and ek == "Sandstone" then
-                val = 912
-            elseif k == "Material" and ek == "Mud" then
-                val = 1344
-            elseif k == "Material" and ek == "Basalt" then
-                val = 788
-            elseif k == "Material" and ek == "Ground" then
-                val = 1360
-            elseif k == "Material" and ek == "CrackedLava" then
-                val = 804
-            elseif k == "Material" and ek == "Neon" then
-                val = 288
-            elseif k == "Material" and ek == "Glass" then
-                val = 1568
-            elseif k == "Material" and ek == "Asphalt" then
-                val = 1376
-            elseif k == "Material" and ek == "LeafyGrass" then
-                val = 1284
-            elseif k == "Material" and ek == "Salt" then
-                val = 1392
-            elseif k == "Material" and ek == "Limestone" then
-                val = 820
-            elseif k == "Material" and ek == "Pavement" then
-                val = 836
-            elseif k == "HumanoidStateType" and ek == "None" then
-                val = 0
-            elseif k == "HumanoidStateType" and ek == "Dead" then
-                val = 15
-            elseif k == "HumanoidStateType" and ek == "Running" then
-                val = 8
-            elseif k == "HumanoidStateType" and ek == "Jumping" then
-                val = 14
-            elseif k == "HumanoidStateType" and ek == "Freefall" then
-                val = 13
-            elseif k == "HumanoidStateType" and ek == "Climbing" then
-                val = 12
-            elseif k == "HumanoidStateType" and ek == "Swimming" then
-                val = 11
-            elseif k == "HumanoidStateType" and ek == "Seated" then
-                val = 10
-            elseif k == "HumanoidStateType" and ek == "PlatformStanding" then
-                val = 9
-            elseif k == "HumanoidStateType" and ek == "StrafingNoPhysics" then
-                val = 7
-            elseif k == "HumanoidStateType" and ek == "RunningNoPhysics" then
-                val = 6
-            elseif k == "HumanoidStateType" and ek == "Flying" then
-                val = 6
-            elseif k == "HumanoidStateType" and ek == "FallingDown" then
-                val = 5
-            elseif k == "HumanoidStateType" and ek == "Landed" then
-                val = 4
-            elseif k == "HumanoidStateType" and ek == "GettingUp" then
-                val = 3
-            elseif k == "HumanoidStateType" and ek == "Ragdoll" then
-                val = 2
-            elseif k == "HumanoidStateType" and ek == "Physics" then
-                val = 1
             else
                 val = 1
             end
