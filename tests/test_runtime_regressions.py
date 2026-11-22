@@ -35,54 +35,69 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_recovered_directory_and_size_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp) / 'result.recovered'
-            folder.mkdir()
-            (folder / '01_source.lua').write_bytes(b'print(1)')
-            (folder / '01_text.bin').write_bytes(b'0123456789')
-            self.assertEqual(_read_recovered(Path(tmp), 8), [('01_source.lua', b'print(1)')])
+            # The new engine's diagnostics land in core/misc/ inside the job
+            # directory; the reader must bound them and skip empty files.
+            (Path(tmp) / 'core' / 'misc').mkdir(parents=True)
+            (Path(tmp) / 'core' / 'misc' / 'debug_load_err.txt').write_bytes(b'print(1)')
+            (Path(tmp) / 'core' / 'misc' / 'CRASH.txt').write_bytes(b'')
+            self.assertEqual(_read_recovered(Path(tmp), 8),
+                             [('debug_load_err.txt', b'print(1)')])
 
 
 class RuntimeTests(unittest.IsolatedAsyncioTestCase):
+    """Behaviour of the Aspect engine through the bot's runner, for real.
+
+    Skipped unless the Lune runtime and the Aspect engine are installed and
+    pass their preflight (CI installs them; see the workflow).
+    """
+
     def setUp(self):
         if engine_problem():
-            self.skipTest('Luau binaries are not installed')
+            self.skipTest('Lune or the Aspect engine are not installed')
 
-    @unittest.expectedFailure  # Lune Vector3 currently preserves subnormals; not Roblox-equivalent.
-    async def test_vector_denormal_check(self):
-        source = b'''local a,b = pcall(function() return Vector3.new(1e-40,0,0)*2 end)
-if not a or typeof(b) ~= "Vector3" or b.X ~= 0 or b.Y ~= 0 or b.Z ~= 0 then error("dtc") end
-print("ud")'''
-        result = await run_job(source, timeout=10, recover=False)
+    async def test_instance_and_print_observed(self):
+        source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'
+        result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        self.assertIn(b'print("ud")', result.output)
+        self.assertIn(b'Observed', result.output)
 
     async def test_clock_advances_during_wait_without_changing_scalar_numbers(self):
+        # Aspect virtualises task.wait: the waits appear in the dump and the
+        # scalar subnormal before them is untouched (never printed as 0).
         source = b'''local x = 1e-40
 assert(x ~= 0)
-local start = os.clock()
-while os.clock() < start + 0.5 do task.wait() end
+task.wait()
+task.wait()
 print("after waits")'''
-        result = await run_job(source, timeout=10, recover=False)
+        result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
+        self.assertIn(b'assert(true)', result.output)
+        self.assertIn(b'task.wait()', result.output)
         self.assertIn(b'print("after waits")', result.output)
 
     async def test_zero_statement_script_error_is_preserved(self):
-        result = await run_job(b'local x = nil; if x < 5 then print("no") end', timeout=10, recover=False)
+        # The sandbox raises on the nil comparison exactly like Roblox, and
+        # the engine reports it as a coroutine error. A dump with no code is
+        # not delivered as a success.
+        result = await run_job(b'local x = nil; if x < 5 then print("no") end', timeout=60)
         self.assertFalse(result.ok)
         self.assertIn('attempt to compare nil < number', result.status)
         self.assertIsNone(result.output)
 
-    async def test_partial_trace_is_not_reported_as_finished(self):
-        source = b'local s=string.rep("abc",40); print("before"); local x = nil; if x < 5 then print(s) end'
-        result = await run_job(source, timeout=10, recover=True)
+    async def test_syntax_error_is_compilation_failure(self):
+        result = await run_job(b'local =', timeout=60)
         self.assertFalse(result.ok)
-        self.assertIn('attempt to compare nil < number', result.status)
-        self.assertIn(b'print("before")', result.output)
-        # General string construction is not recovered by the Lune logger.
-        self.assertFalse(result.recovered)
+        self.assertEqual(result.status, 'script compilation failed')
+        self.assertIsNone(result.output)
 
-    async def test_loadstring_chunk_is_captured_as_raw_data(self):
-        result = await run_job(b'loadstring("print(123)")(); print("done")', timeout=10, recover=True)
+    async def test_the_dumps_watermark_is_replaced_by_catlogs(self):
+        # The delivered file keeps exactly one comment: the CatLog banner.
+        from catlog.redact import clean_output
+        source = b'local p=Instance.new("Part"); print("wm")\n'
+        result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        self.assertIn(b'print(123)', result.output)
-        self.assertEqual(result.recovered, [('01_loadstring.bin', b'print(123)')])
+        cleaned = clean_output(result.output.decode('utf-8', 'replace'))
+        lines = [line for line in cleaned.splitlines() if line.strip()]
+        self.assertEqual(lines[0], '-- Logged with Catmio | https://discord.gg/2aDSEyhcq')
+        self.assertEqual(len([l for l in lines if l.lstrip().startswith('--')]), 1)
+        self.assertNotIn('Aspect', cleaned)

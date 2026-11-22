@@ -27,24 +27,27 @@ Every `.l` result carries **exactly one comment**, and it is this one:
 ## Install
 
 ```bash
-pip install -r requirements.txt          # discord.py + lupa
+pip install -r requirements.txt          # discord.py
 # Install Lune 0.11.1 for your architecture from https://github.com/lune-org/lune/releases
 # Put the executable at .lune/bin/lune, or set LUNE_BIN to its absolute path.
-scripts/build_luau.sh                    # builds the Luau tools, including luau-compile
 cp .env.example .env                     # then edit it
 python run.py
 ```
 
 ### Runtime requirements
 
-The active logger requires Lune 0.11.1, built for the host CPU. Lune is looked
-up at `.lune/bin/lune` or via the absolute `LUNE_BIN` path. `luau-compile` is
-optional: the bot uses it to double-check its comment-cleaned output and skips
-that check when it is absent. The compiler is found in `.luau-local/`,
-`LUAU_BIN` or `PATH`; `scripts/build_luau.sh` builds it, and
-`scripts/fetch_luau.sh` supports x86-64. Binaries are not committed.
+The engine is [Aspect](aspect/) (`aspect/4sp3ct.luau`, the environment
+logger leaked by @feariosz0 on Discord; this copy is the
+`aspect-dumper-full-fixed` build). It needs Lune 0.11.1, built for the host
+CPU, looked up at `.lune/bin/lune` or via the absolute `LUNE_BIN` path, and
+`aspect/core/io/apidump.json` (the Roblox API dump its mock is built from).
+`luau-compile` is optional: the bot uses it to double-check its
+comment-cleaned output and skips that check when it is absent. The compiler
+is found in `.luau-local/`, `LUAU_BIN` or `PATH`; `scripts/build_luau.sh`
+builds it, and `scripts/fetch_luau.sh` supports x86-64. Binaries are not
+committed.
 
-Execution spawns the logger directly with a reduced environment, hard CPU,
+Execution spawns the engine directly with a reduced environment, hard CPU,
 memory, file-size and process limits, and a wall-clock timeout; it does not
 inherit host environment variables beyond `PATH`. These measures are defense
 in depth, **not a validated security sandbox**. Run a publicly accessible bot
@@ -73,12 +76,12 @@ Two final-link failures are Termux quirks, not Lune bugs, and the script
 handles both before the long compile:
 
 - `undefined symbol: __clear_cache` — rustc links with `-nodefaultlibs` and
-  never adds compiler-rt, so the Luau JIT's cache-flush call is unresolved.
+  never adds compiler-rt, so the cache-flush call is unresolved.
   The archive ships in the `libcompiler-rt` package, which `clang` does not
   depend on; the script installs it and routes the link through a `cc`
   wrapper that appends the archive (shadowed via `PATH` only, so cargo's
   fingerprints stay valid and a retry relinks instead of recompiling).
-- `undefined symbol: std::__ndk1::__hash_memory` — the Luau C++ references
+- `undefined symbol: std::__ndk1::__hash_memory` — the build references
   an internal of a newer libc++ than the installed `libc++_shared.so`
   (Termux ships clang and libc++ independently). The script upgrades
   `libc++` when the installed one lacks the symbol; if it still lacks it,
@@ -96,38 +99,27 @@ address space than glibc, so a 1 GiB address-space cap aborts the Lune
 binary during startup — before the first Luau opcode — which looks exactly
 like a broken build (the preflight reports the runtime as failed). On
 Android the memory budget is carried by the CPU cap, the file-size cap, the
-wall-clock timeout and the 20 MB protocol limit instead; `RLIMIT_NPROC` is
+wall-clock timeout and the output size limit instead; `RLIMIT_NPROC` is
 redundant there because each app uid already sees only its own processes.
 On every other Linux host all four limits apply as before.
-
-If the bot on your phone still prints a message telling you to set
-`CATLOG_ALLOW_UNISOLATED=1` or complaining about namespaces, your checkout
-predates the current architecture: the shell runner with `unshare`/chroot is
-gone, the engine is spawned directly from Python with the limits above, and
-nothing requires namespaces anymore. `git pull` and restart.
 
 ### Troubleshooting ARM64 / UserLAnd
 
 On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog
 startup probes the actual engine with a fixed benign script, so a broken
 loader or a wrong-architecture binary is caught at boot, not mid-command.
-To diagnose manually:
+Failed runs report a fixed diagnostic instead of exposing paths or script
+errors to Discord.
 
-```bash
-printf 'print("hola")\n' > /tmp/catlog-smoke.lua
-python3 catlog/deob.py /tmp/catlog-smoke.lua -o /tmp/catlog-smoke-out.lua --timeout 20
-```
-
-A successful result is a trace file and `run status: finished`. Failed runs
-report a fixed diagnostic instead of exposing paths or script errors to
-Discord.
-
-**Runtime model.** The bot spawns the Lune logger directly from Python (no
+**Runtime model.** The bot spawns Lune directly from Python (no
 shell in the command line, so input can never become shell code) with a
 reduced environment, the job's private working directory, hard resource
 limits (address space, CPU, process count, file size) and a wall-clock
-timeout. The environment logger mocks the Roblox API and exposes no host
-filesystem or network API to the script. On a host with unprivileged
+timeout. The job directory is throwaway: the engine's `core/io/apidump.json`
+reaches it as a read-only symlink and the script never sees the checkout.
+The Aspect mock blocks `@lune/*` requires and host modules from the traced
+script; its sandboxed `request`/`HttpGet` can reach the network, so the outer
+container note above is not optional. On a host with unprivileged
 namespaces you can add your own outer sandbox (systemd-nspawn, Docker, a VM)
 if you serve strangers; on restricted hosts like UserLAnd/PRoot everything
 above works as-is with no configuration. The limits and the mock are defense
@@ -152,41 +144,33 @@ SOURCE_REPO=
 DOCS_URL=
 ```
 
-## Lune environment logger
-
-The CLI and the bot both use [`lune_envlogger/`](lune_envlogger/README.md), a
-partial mock of Roblox. It reports observed behavior, not original source.
-It captures `loadstring` arguments as raw bytes when `--recover` or `--chunks`
-is used; it does not recover general strings, untaken paths, or original source.
-`--studio`, `--http`, `--input-text`, `--executor`, `--cfg`, `--keep-harness`,
-`--allow-external`, and a separate `--budget` are unsupported and rejected
-rather than silently ignored. Script HTTP requests are not fetched by the mock;
-this is separate from the bot's guarded fetching of a user-provided link.
-See the compatibility matrix for limits and known behavioral differences.
-
 ## How it works
 
 | piece | what it does |
 |---|---|
-| `lune_envlogger/` | Lune runtime, partial Roblox mock and observed-operation recorder |
-| `catlog/lune_engine.py` | spawns the bounded Lune logger with resource limits and converts its protocol to a trace |
-| `catlog/traceout.py` | formats the trace |
+| `aspect/` | the engine: Aspect's Roblox-environment logger (`4sp3ct.luau`) and the API dump its mock is built from |
+| `bot/runner.py` | spawns the bounded Lune engine with resource limits and classifies its run |
 | `catlog/redact.py` | comment cleaning and compile checking for bot output |
-| `bot/` | Discord front end using the same CatLog CLI |
+| `bot/` | Discord front end |
+
+The trace contains supported operations observed during one execution, not
+original source, untaken branches or code that never ran. A script that never
+compiled, or one that raised before producing code, is delivered as a failure
+with a fixed sentence — never as an empty dump.
 
 ## Security boundaries
 
 | attack | defence |
 |---|---|
-| script reads `../../bot/main.py` / `.env` | the mock exposes no host filesystem API; the runtime runs in a separate restricted filesystem (not a security guarantee) |
-| script calls `io.popen` / `os.execute` | that library is not present; the call is recorded as text and nothing runs |
-| script reads `DISCORD_TOKEN` | the token is removed from the child process environment before it starts |
+| script reads `../../bot/main.py` / `.env` | the traced script runs inside a throwaway job directory; the checkout reaches it only as a read-only API-dump symlink |
+| script calls `io.popen` / `os.execute` | not present; `@lune/*` requires are forbidden and host modules are blocked |
+| script reads `DISCORD_TOKEN` | the child environment is rebuilt from scratch (only `PATH`); the token is never handed over |
 | hostile attachment filename (`; rm -rf ~`) | argv is a **list**, the file is written to a temp dir with a fixed name, and no shell is involved |
 | traceback leaks paths | users only ever see fixed sentences; tracebacks go to the log |
 | source disclosure | there is no `eval/exec/sh/cat/ls/env/debug/source` command, by design |
 | zip traversal (`../../etc/passwd`) | refused and reported, never used as a path |
 | zip bomb | capped per member and in total, refused rather than decompressed |
-| output pollution | comments are stripped with a lexer; compile checking is attempted when available, but failures can result in the original trace being sent |
+| output pollution | comments are stripped with a lexer; the engine's own banner never survives into the delivered file |
 | hostile zip member | path refused and reported; nothing is ever extracted to disk |
 | attachment name as a path | collapsed to `input.<allowed ext>`; the name never reaches the filesystem |
 
@@ -255,13 +239,8 @@ in memory.
 
 The result is what the script did during one run, written back as Luau. Not
 every obfuscator can be followed to the end; when CatLog cannot finish, the file
-says so instead of pretending otherwise.
-
-## Obfuscated samples
-
-All samples use the same Lune logger. Some cannot execute or yield useful traces;
-see `lune_envlogger/CORPUS.md` for measured results. No original source recovery
-is implied.
+says so instead of pretending otherwise. The engine's own banner is stripped
+and replaced by the single CatLog comment above.
 
 ## Project links
 
