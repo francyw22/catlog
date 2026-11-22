@@ -16,5 +16,6 @@ __pycache__/
 *.pyc
 # core dumps from crashing fake-lune tests, and the probe scripts that
 # scripts/diagnose_lune.sh leaves behind for manual re-running
-core
+# (anchored: catlog/core/ is engine source and MUST be committed)
+/core
 .diagnose-lune/

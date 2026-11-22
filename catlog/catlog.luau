@@ -4214,7 +4214,12 @@ local function mkvar(obj, hint, thint, mname)
     local sfv = hint or _tostring(obj)
     local nm
     if _type(sfv) == "string" then
-        nm = sfv .. "_" .. st.lctr
+        -- per-name counter: Players_1, Players_2... instead of a global
+        -- counter that makes unrelated services share one climb (Players_1,
+        -- ReplicatedStorage_2, HttpService_3 reads like a mislabeled list)
+        st.hctr = st.hctr or {}
+        st.hctr[sfv] = (st.hctr[sfv] or 0) + 1
+        nm = sfv .. "_" .. st.hctr[sfv]
     else
         nm = "CL_" .. st.lctr
     end
@@ -12908,9 +12913,8 @@ pcall = function(f, ...)
     end
     if #new_lines > 0 then
         _pcall_var_count = _pcall_var_count + 1
-        local okName = "ok_" .. _pcall_var_count
-        _pcall_var_count = _pcall_var_count + 1
-        local errName = "err_" .. _pcall_var_count
+        local okName = "pcall_ok_" .. _pcall_var_count
+        local errName = "pcall_err_" .. _pcall_var_count
         local pfx = string.rep("    ", st.ind)
         table.insert(
             st.out,
@@ -12965,9 +12969,8 @@ xpcall = function(...)
     end
     if #new_lines > 0 then
         _pcall_var_count = _pcall_var_count + 1
-        local okName = "ok_" .. _pcall_var_count
-        _pcall_var_count = _pcall_var_count + 1
-        local errName = "err_" .. _pcall_var_count
+        local okName = "pcall_ok_" .. _pcall_var_count
+        local errName = "pcall_err_" .. _pcall_var_count
         local pfx = string.rep("    ", st.ind)
         table.insert(
             st.out,
