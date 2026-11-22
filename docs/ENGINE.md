@@ -1,14 +1,14 @@
 # CatLog dynamic envlog
 
 CatLog and the bot execute input through the Aspect environment logger
-(`aspect/4sp3ct.luau`). The trace contains supported operations observed
+(`catlog/4sp3ct.luau`). The trace contains supported operations observed
 during one execution, not original source, untaken branches or code that
 never ran.
 
 ## Runtime path
 
 1. `bot/runner.py` stages a throwaway job directory: the input under a fixed
-   name, a read-only symlink to `aspect/core/io/apidump.json`, and a scratch
+   name, a read-only symlink to `catlog/core/io/apidump.json`, and a scratch
    `core/misc/` for the engine's diagnostics.
 2. `bot/runner.py` spawns Lune directly (exec, never a shell) with
    `lune run 4sp3ct.luau <input> <result>` in that directory, a rebuilt

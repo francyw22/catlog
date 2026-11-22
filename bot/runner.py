@@ -2,7 +2,7 @@
 
 No shell, no user-built command, and no user-controlled filesystem path.
 
-The engine is Aspect (`aspect/4sp3ct.luau`, the environment logger leaked by
+The engine is Aspect (`catlog/4sp3ct.luau`, the environment logger leaked by
 @feariosz0 and fixed by neosnappp): it runs the input once inside a mocked
 Roblox/executor environment and writes observed behaviour as readable Luau.
 It is executed with Lune, directly (never through a shell), inside a private
@@ -26,8 +26,8 @@ LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-ENGINE = ROOT / "aspect" / "4sp3ct.luau"
-APIDUMP = ROOT / "aspect" / "core" / "io" / "apidump.json"
+ENGINE = ROOT / "catlog" / "4sp3ct.luau"
+APIDUMP = ROOT / "catlog" / "core" / "io" / "apidump.json"
 LUNE = ROOT / ".lune" / "bin" / "lune"
 
 
@@ -154,7 +154,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
     bytes are read into memory first, then the directory dies.
 
     The engine resolves ``core/io/apidump.json`` relative to the process cwd,
-    so the job directory gets an ``aspect/core`` tree (a read-only symlink to
+    so the job directory gets a ``core/`` tree (a read-only symlink to
     the checkout's API dump) and the command runs with ``cwd=workdir``: the
     throwaway directory is the engine's whole filesystem view.
     """

@@ -1,7 +1,7 @@
 """Deployment checks for the Lune-backed Aspect runtime.
 
 The preflight mirrors what a real job does: the Aspect engine
-(``aspect/4sp3ct.luau``) is run through Lune on a fixed benign sample inside a
+(``catlog/4sp3ct.luau``) is run through Lune on a fixed benign sample inside a
 throwaway directory with the same argv shape, cwd and environment the bot's
 runner uses. A probe that only checks ``lune --version`` would pass while every
 dump fails, so the probe is the real path.
@@ -16,8 +16,8 @@ from pathlib import Path
 import binpath
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE = ROOT / 'aspect' / '4sp3ct.luau'
-APIDUMP = ROOT / 'aspect' / 'core' / 'io' / 'apidump.json'
+ENGINE = ROOT / 'catlog' / '4sp3ct.luau'
+APIDUMP = ROOT / 'catlog' / 'core' / 'io' / 'apidump.json'
 
 # A fixed benign sample: the preflight asserts its observed line lands in the
 # dump, so a Lune build that crashes on this CPU or a mismatched engine is
@@ -48,9 +48,9 @@ def problems():
         if arch:
             issues.append('Lune is ' + arch)
     if not ENGINE.is_file():
-        issues.append('the Aspect engine (aspect/4sp3ct.luau) is missing from this checkout')
+        issues.append('the Aspect engine (catlog/4sp3ct.luau) is missing from this checkout')
     if not APIDUMP.is_file():
-        issues.append('the Roblox API dump (aspect/core/io/apidump.json) is missing from this checkout')
+        issues.append('the Roblox API dump (catlog/core/io/apidump.json) is missing from this checkout')
     compiler = binpath.tool('luau-compile')
     compiler_ok = (os.path.isfile(compiler) and os.access(compiler, os.X_OK)
                    and not binpath.arch_problem(compiler))

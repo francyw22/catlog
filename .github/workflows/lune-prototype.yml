@@ -3,9 +3,8 @@ name: Lune engine
 on:
   pull_request:
     paths:
-      - 'aspect/**'
-      - 'tests/**'
       - 'catlog/**'
+      - 'tests/**'
       - 'bot/**'
       - 'run.py'
       - 'requirements.txt'

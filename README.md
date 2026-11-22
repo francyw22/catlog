@@ -36,11 +36,11 @@ python run.py
 
 ### Runtime requirements
 
-The engine is [Aspect](aspect/) (`aspect/4sp3ct.luau`, the environment
+The engine is [Aspect](catlog/) (`catlog/4sp3ct.luau`, the environment
 logger leaked by @feariosz0 on Discord; this copy is the
 `aspect-dumper-full-fixed` build). It needs Lune 0.11.1, built for the host
 CPU, looked up at `.lune/bin/lune` or via the absolute `LUNE_BIN` path, and
-`aspect/core/io/apidump.json` (the Roblox API dump its mock is built from).
+`catlog/core/io/apidump.json` (the Roblox API dump its mock is built from).
 `luau-compile` is optional: the bot uses it to double-check its
 comment-cleaned output and skips that check when it is absent. The compiler
 is found in `.luau-local/`, `LUAU_BIN` or `PATH`; `scripts/build_luau.sh`
@@ -148,7 +148,7 @@ DOCS_URL=
 
 | piece | what it does |
 |---|---|
-| `aspect/` | the engine: Aspect's Roblox-environment logger (`4sp3ct.luau`) and the API dump its mock is built from |
+| `catlog/` | the engine: Aspect's Roblox-environment logger (`4sp3ct.luau`), the API dump its mock is built from, plus the redaction and preflight helpers |
 | `bot/runner.py` | spawns the bounded Lune engine with resource limits and classifies its run |
 | `catlog/redact.py` | comment cleaning and compile checking for bot output |
 | `bot/` | Discord front end |
