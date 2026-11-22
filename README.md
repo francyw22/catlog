@@ -113,6 +113,25 @@ wall-clock timeout and the output size limit instead; `RLIMIT_NPROC` is
 redundant there because each app uid already sees only its own processes.
 On every other Linux host all four limits apply as before.
 
+### The Luau JIT on aarch64 (SIGTRAP, no stderr)
+
+`lune run` turns Luau's native codegen **on by default** (lune's CLI reads
+`LUNE_LUAU_JIT`; anything but `0`, `false` or `off` leaves it on). On some
+aarch64 hosts — Termux among them — the generated native code can trap
+mid-run with SIGTRAP and no stderr at all: a Rust panic always prints, so a
+silent signal death is native code hitting a `brk`, not a script error and
+not a broken build (`lune --version` runs fine, and small scripts pass too —
+the trap only fires on real workloads). The bot therefore always passes
+`LUNE_LUAU_JIT=0` in the engine's environment: static analysis does not
+need the codegen, and the interpreter gives the same dump without the
+native-code risk. The preflight runs with the same environment, so "engine
+ready" is a statement about the real `.l` path.
+
+If a `.l` run still dies by signal after that, `scripts/diagnose_lune.sh`
+bisects it in two phases: one tiny probe per lune std library, then the
+real engine under the runner's exact environment with the JIT on and off —
+the pair of lines names the culprit. Its output is safe to paste anywhere.
+
 ### Troubleshooting ARM64 / UserLAnd
 
 On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog

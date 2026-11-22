@@ -72,7 +72,8 @@ class EngineSandboxTests(unittest.TestCase):
         self.assertTrue(cmd[4].endswith('result.lua'))
         env = captured['env']
         self.assertNotIn('DISCORD_TOKEN', env)
-        self.assertEqual(set(env), {'PATH'})
+        self.assertEqual(set(env), {'PATH', 'LUNE_LUAU_JIT'})
+        self.assertEqual(env['LUNE_LUAU_JIT'], '0')
         # cwd is the throwaway job directory, and the engine's tree was staged
         # into it (symlinked API dump, diagnostics dir) before the spawn.
         apidump_symlink, misc_dir, job_name = captured['staged']
@@ -87,9 +88,19 @@ class EngineSandboxTests(unittest.TestCase):
                                      'PATH': '/data/data/com.termux/files/usr/bin'}):
             captured = self._spy_job()
         self.assertEqual(captured['env'],
-                         {'PATH': '/data/data/com.termux/files/usr/bin'})
+                         {'PATH': '/data/data/com.termux/files/usr/bin',
+                          'LUNE_LUAU_JIT': '0'})
         self.assertNotIn('DISCORD_TOKEN', captured['env'])
         self.assertNotIn('HOME', captured['env'])
+
+    def test_inherited_lune_jit_setting_is_not_leaked(self):
+        """A stray LUNE_LUAU_JIT in the bot's own environment never reaches
+        the child: the engine always runs with the JIT decision we made
+        (off — the native codegen traps on some aarch64 hosts), not one
+        inherited from wherever the bot was started."""
+        with patch.dict(os.environ, {'LUNE_LUAU_JIT': '1'}):
+            captured = self._spy_job()
+        self.assertEqual(captured['env']['LUNE_LUAU_JIT'], '0')
 
     def test_attachment_name_never_becomes_a_path(self):
         """`"; rm -rf ~"` as an upload name stays `input.lua` on disk and in argv."""

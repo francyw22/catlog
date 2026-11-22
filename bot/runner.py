@@ -177,7 +177,13 @@ async def run_job(source: bytes, *, timeout: int = 180,
         (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
         # PATH is inherited (not secret, and Termux lives at /data/data/...),
         # everything else is dropped: no tokens, proxies or home paths leak in.
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        # LUNE_LUAU_JIT=0 disables Luau's native codegen: `lune run` turns it
+        # on by default, and on some aarch64 hosts (Termux among them) the
+        # generated code traps with SIGTRAP mid-run — silently, since a
+        # native brk produces no stderr. The interpreter is plenty for the
+        # engine's static analysis, so we always decide, never inherit.
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+               "LUNE_LUAU_JIT": "0"}
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(workdir), env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

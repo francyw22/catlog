@@ -119,9 +119,14 @@ def problems():
             sample = work / 'check.lua'
             sample.write_text(SAMPLE, encoding='utf-8')
             cmd = [str(lune), 'run', str(ENGINE), 'check.lua', 'result.lua']
+            # The exact environment the bot's runner builds for a real `.l`
+            # job — including the LUNE_LUAU_JIT=0 decision — so a "ready"
+            # preflight is a statement about the real code path, not about a
+            # probe that runs under different conditions.
             proc = subprocess.run(
                 cmd, cwd=str(work),
-                env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')},
+                env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+                     'LUNE_LUAU_JIT': '0'},
                 timeout=60, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if proc.returncode:
