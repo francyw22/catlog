@@ -16927,7 +16927,6 @@ function catlog.dumpfile(inpath, outpath)
     for k, v in _pairs(st.gassigns) do
         out(string.format("_G.%s = %s", safestr(k), ser(v)))
     end
-    local ms_taken = math.floor((os.clock() - t_begin) * 1000)
     local captured_links = {}
     local seen_links = {}
     for _, ref in _ipairs(st.strrefs) do
@@ -16941,48 +16940,11 @@ function catlog.dumpfile(inpath, outpath)
             table.insert(captured_links, "    " .. ref.value)
         end
     end
-    local lang = ".l"
-    local links_str = #captured_links > 0 and table.concat(captured_links, "\n")
-        or "    (none captured)"
-    local sus_total = 0
-    for _ in _pairs(st.strrefs) do
-        sus_total = sus_total + 1
+    local banner = "-- Logged with Catmio | https://discord.gg/2aDSEyhcq"
+    if #captured_links > 0 then
+        banner = banner .. "\n" .. table.concat(captured_links, "\n")
     end
-    local api_class_count = 0
-    for _ in _pairs(class_members) do
-        api_class_count = api_class_count + 1
-    end
-    local api_enum_count = 0
-    for _ in _pairs(enum_data) do
-        api_enum_count = api_enum_count + 1
-    end
-    table.insert(
-        st.out,
-        1,
-        "--[[\n    CatLog decompilation report\n    "
-            .. ms_taken
-            .. "ms total analysis\n\n   summary\n    "
-            .. #st.out
-            .. " lines reconstructed | "
-            .. #st.callgraph
-            .. " remote calls traced | "
-            .. sus_total
-            .. " strings resolved | "
-            .. (st.pxid or 0)
-            .. " API proxies mapped\n    surface: 2026 Studio API dump ("
-            .. api_class_count
-            .. " classes / "
-            .. api_enum_count
-            .. " enums)\n\n   usage: "
-            .. lang
-            .. "\n\n   links\n"
-            .. links_str
-            .. "\n]]"
-    )
-table.insert(st.out, string.format(
-    "\n-- CatLog: %d lines | %dms | surface %d classes / %d enums | engine catlog v3",
-    #st.out, ms_taken, api_class_count, api_enum_count
-))
+    table.insert(st.out, 1, banner)
 return catlog.save(outpath or cfg.outfile)
 end
 function catlog.dumpstring(code, outpath)
