@@ -32,10 +32,9 @@
 # build script and proc-macro then dies with "crate `std` required to
 # be available in rlib format, but was not found in this form"
 # (termux-packages#30426). The rlibs live in the rust-std-* package,
-# NOT in rust — so `dpkg -L rust | grep rlib` finding nothing is normal
-# and means nothing. The check below verifies the rlib that must exist
-# for the *installed* rustc; a mismatch is fixed with `pkg upgrade`
-# before we spend an hour compiling.
+# NOT in rust, and carry no version in their filenames — so the check
+# below is behavioral: rustc must compile `fn main() {}` before we
+# spend an hour building. A mismatch is fixed with `pkg upgrade`.
 #
 # A failed previous run is not wasted: cargo's build dir (left under
 # $TMPDIR/cargo-install*) is reused, so retrying after a fix relinks in
@@ -56,33 +55,37 @@ for tool in git cmake cargo rustc python3; do
     command -v "$tool" >/dev/null 2>&1 || { say "missing $tool (pkg install $tool)"; exit 1; }
 done
 
-# --- fix 0: rustc and its rlibs must be the same version -----------------
+# --- fix 0: the toolchain must be able to compile at all ------------------
 # Checks BEFORE compiling: an interrupted `pkg upgrade` desyncs rustc from
-# the rust-std-aarch64-linux-android rlibs, and every build script dies with
-# "crate `std` required to be available in rlib format" — seconds in, with
-# nothing of Lune compiled. The rlibs are in the rust-std-* package (not in
-# rust), so checking for them anywhere else says nothing.
-rustver="$(rustc --version | sed -n '1s/rustc \([0-9][0-9.]*\).*/\1/p')"
-hostdir="$(rustc --print sysroot)/lib/rustlib"
-hosttriplet="$(ls "$hostdir" 2>/dev/null | grep -v '^manifest\|rustc-dev\|docs' | head -n 1)"
-stdrlib="$hostdir/$hosttriplet/lib/libstd-*.rlib"
-if [ -z "$hosttriplet" ] || ! ls $stdrlib >/dev/null 2>&1; then
-    say "your rust ($rustver) is missing its matching std rlibs"
-    say "  (an interrupted pkg upgrade desyncs rustc from rust-std-*;"
-    say "   the rlibs live in rust-std-$hosttriplet, not in rust)"
-    say "fix:  pkg upgrade && pkg install rust-std-$hosttriplet"
+# the rust-std-aarch64-linux-android rlibs, and every build script and
+# proc-macro then dies with "crate `std` required to be available in rlib
+# format" — seconds in, before any Lune code compiles (termux-packages
+# #30426). The rlibs live in the rust-std-* package, NOT in rust, and
+# they are named libstd-<hash>.rlib with no version in the filename, so
+# neither `dpkg -L rust` nor comparing rlib names can detect the desync.
+# The only reliable probe is behavioral: have rustc compile `fn main(){}`.
+# A build script links std exactly like this does, so the probe failing
+# means the build dies in its first seconds; the probe passing means the
+# toolchain gets past the point where a desynced one fails.
+probe="$tmp/catlog-rust-probe"
+mkdir -p "$probe"
+printf 'fn main() {}\n' > "$probe/probe.rs"
+if ! rustc -o "$probe/probe" "$probe/probe.rs" >/dev/null 2>&1; then
+    say "your rust toolchain cannot compile even 'fn main() {}' — this is"
+    say "not a Lune problem. The error from rustc was:"
+    rustc -o "$probe/probe" "$probe/probe.rs" 2>&1 | sed 's/^/    /'
+    say ""
+    say "on Termux, an interrupted pkg upgrade leaves rustc and the"
+    say "rust-std-$(uname -m)-linux-android rlibs on different versions, so"
+    say "every build script dies with:"
+    say "    crate 'std' required to be available in rlib format"
+    say "the rlibs are in the rust-std-* package, not in rust — do not"
+    say "expect 'dpkg -L rust' to list them."
+    say "fix:  pkg upgrade && pkg install rust-std-$(uname -m)-linux-android"
+    say "then re-run this script; the crates already compiled are reused."
     exit 1
 fi
-rlibver="$(basename $(ls $stdrlib 2>/dev/null | head -n 1) | sed -n 's/.*-\([0-9][0-9.]*\)\.rlib$/\1/p')"
-if [ -n "$rlibver" ] && [ "$rlibver" != "$rustver" ]; then
-    say "your rustc ($rustver) and std rlibs ($rlibver) are different versions"
-    say "  (an interrupted pkg upgrade leaves them desynced; every build"
-    say "   script then fails with:  crate 'std' required to be available"
-    say "   in rlib format, but was not found in this form"
-    say "   — see termux-packages issue #30426)"
-    say "fix:  pkg upgrade && pkg install rust-std-$hosttriplet"
-    exit 1
-fi
+rm -rf "$probe"
 if ! command -v make >/dev/null 2>&1 && ! command -v ninja >/dev/null 2>&1; then
     say "missing make or ninja (pkg install ninja)"; exit 1
 fi

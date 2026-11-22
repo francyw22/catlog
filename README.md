@@ -80,9 +80,11 @@ handles all of them before the long compile:
   rlibs, killing every build script seconds in, before any Lune code
   compiles (termux-packages issue #30426). The rlibs live in the
   `rust-std-*` package, **not** in `rust`, so `dpkg -L rust | grep rlib`
-  finding nothing is normal. The script verifies the rlib that must exist
-  for the installed rustc and stops with the fix (`pkg upgrade` +
-  reinstall `rust-std-*`) instead of wasting an hour.
+  finding nothing is normal — and their filenames carry no version, so
+  presence or name checks cannot detect the desync. The script probes
+  behavior instead: if rustc cannot compile `fn main() {}` (a build
+  script links std exactly the same way), it stops with the fix
+  (`pkg upgrade` + reinstall `rust-std-*`) instead of wasting an hour.
 - `undefined symbol: __clear_cache` — rustc links with `-nodefaultlibs` and
   never adds compiler-rt, so the cache-flush call is unresolved.
   The archive ships in the `libcompiler-rt` package, which `clang` does not
