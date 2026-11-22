@@ -960,9 +960,52 @@ local function _is_internal_fn(f)
     end
     return false
 end
+-- Jail every attacker-controlled path before it can reach the real lune
+-- fs: normalize separators, resolve . and .. lexically, and refuse to
+-- leave the job directory (absolute paths, drive letters, escapes and
+-- NUL included). Defined here, before readbin and every file mock,
+-- because a local function referenced before its definition captures
+-- a nil upvalue at runtime.
+local function jailpath(s)
+    if _type(s) ~= "string" or #s == 0 then
+        error("invalid path", 0)
+    end
+    if s:find("\0", 1, true) then
+        error("invalid path", 0)
+    end
+    local had_sep = s:sub(-1) == "/" or s:sub(-1) == "\\"
+    local norm = (s:gsub("\\", "/"))
+    -- a windows drive letter is an absolute path in disguise
+    norm = norm:gsub("^%a:[/\\]?", "")
+    local segs, drop = {}, 0
+    for seg in norm:gmatch("[^/]+") do
+        if seg == "." then
+            had_sep = true
+        elseif seg == ".." then
+            if #segs > 0 and segs[#segs] ~= ".." then
+                table.remove(segs)
+            else
+                drop = drop + 1
+            end
+            had_sep = true
+        else
+            table.insert(segs, seg)
+        end
+    end
+    if drop > 0 or s:sub(1, 1) == "/" or s:match("^%a:") or s:match("^\\\\") then
+        -- generic message, never the path itself: echoing the attacker's
+        -- path back into the dump leaks host layout hints for free
+        error("path escapes the workspace", 0)
+    end
+    local joined = #segs == 0 and "" or table.concat(segs, "/")
+    return joined .. ((had_sep and #segs > 0) and "/" or "")
+end
 local function readbin(path)
     local ok, data = _pcall(function()
-        return fs.readFile(path)
+        -- depth-defense: the entry path is jailed before touching fs; it
+        -- arrives as a plain string from proc.args (safestr is defined
+        -- much later in the file, so it is not in scope here)
+        return fs.readFile(jailpath(path))
     end)
     if not ok then
         return nil, "cant read file"
@@ -10995,7 +11038,7 @@ local efuncs = {
         end
     end,
     readfile = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         local v = mkvar(s, "file")
         out(string.format("local %s = readfile(%s)", v, ser(s)))
         if writefile_store[s] ~= nil then
@@ -11010,7 +11053,7 @@ local efuncs = {
         error("readfile: file not found: " .. s)
     end,
     writefile = function(path, content)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         if s:match("%.exe$") or s:match("%.bat$") or s:match("%.scr$") then
             error("invalid file extension")
         end
@@ -11025,7 +11068,7 @@ local efuncs = {
         )
     end,
     appendfile = function(path, content)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         local c = safestr(content)
         local existing = writefile_store[s] or ""
         writefile_store[s] = existing .. c
@@ -11038,7 +11081,7 @@ local efuncs = {
         )
     end,
     isfile = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         out(string.format("isfile(%s)", ser(s)))
         if writefile_store[s] ~= nil then
             return true
@@ -11049,12 +11092,12 @@ local efuncs = {
         return ok and result == true
     end,
     isfolder = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         out(string.format("isfolder(%s)", ser(s)))
         return true
     end,
     listfiles = function(folder)
-        local s = safestr(folder)
+        local s = jailpath(safestr(folder))
         out(string.format("listfiles(%s)", ser(s)))
         local base = s:sub(-1) == "/" and s or s .. "/"
         local results = {}
@@ -11075,11 +11118,11 @@ local efuncs = {
         return results
     end,
     makefolder = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         out(string.format("makefolder(%s)", ser(s)))
     end,
     delfolder = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         out(string.format("delfolder(%s)", ser(s)))
         local base = s:sub(-1) == "/" and s or s .. "/"
         for p, _ in _pairs(writefile_store) do
@@ -11089,12 +11132,12 @@ local efuncs = {
         end
     end,
     delfile = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         writefile_store[s] = nil
         out(string.format("delfile(%s)", ser(s)))
     end,
     loadfile = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         local ok, data = _pcall(function()
             return fs.readFile(s)
         end)
@@ -11122,13 +11165,13 @@ local efuncs = {
         return chunk
     end,
     makefolder = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         out(string.format("makefolder(%s)", ser(s)))
         local base = s:sub(-1) == "/" and s or s .. "/"
         writefile_store[base] = true
     end,
     delfolder = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         out(string.format("delfolder(%s)", ser(s)))
         local base = s:sub(-1) == "/" and s or s .. "/"
         for p, _ in _pairs(writefile_store) do
@@ -11138,7 +11181,7 @@ local efuncs = {
         end
     end,
     delfile = function(path)
-        local s = safestr(path)
+        local s = jailpath(safestr(path))
         writefile_store[s] = nil
         out(string.format("delfile(%s)", ser(s)))
     end,
@@ -11285,8 +11328,9 @@ local efuncs = {
         )
     end,
     getcustomasset = function(path)
-        out(string.format("getcustomasset(%s)", q(path)))
-        return "rbxasset://temp/" .. safestr(path):gsub("[^%w_.]", "_")
+        local s = jailpath(safestr(path))
+        out(string.format("getcustomasset(%s)", q(s)))
+        return "rbxasset://temp/" .. s:gsub("[^%w_.]", "_")
     end,
     getspecialinfo = function(obj)
         return {}
@@ -12414,7 +12458,7 @@ syn = {}
 http = {}
 fluxus = {}
 readfile = function(path)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     out(string.format("readfile(%s)", q(s)))
     if writefile_store[s] ~= nil then
         return writefile_store[s]
@@ -12428,7 +12472,7 @@ readfile = function(path)
     error("readfile: file not found: " .. s)
 end
 writefile = function(path, content)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     if s:match("%.exe$") or s:match("%.bat$") or s:match("%.scr$") then
         error("invalid file extension")
     end
@@ -12437,7 +12481,7 @@ writefile = function(path, content)
     out(string.format("writefile(%s, %s)", q(s), q(c:sub(1, 80) .. (#c > 80 and "..." or ""))))
 end
 isfile = function(path)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     out(string.format("isfile(%s)", ser(s)))
     if writefile_store[s] ~= nil then
         return true
@@ -12448,7 +12492,7 @@ isfile = function(path)
     return ok and result == true
 end
 loadfile = function(path)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     local ok, data = _pcall(function()
         return fs.readFile(s)
     end)
@@ -12466,7 +12510,7 @@ loadfile = function(path)
     return chunk
 end
 dofile = function(path)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     local ok, data = _pcall(function()
         return fs.readFile(s)
     end)
@@ -12646,15 +12690,15 @@ http_request = request
 http.request = request
 fluxus.request = request
 delfile = function(path)
-    local v = mkvar(path, "file")
-    out(string.format("local %s = delfild(%s)", v, ser(path)))
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
+    local v = mkvar(s, "file")
+    out(string.format("local %s = delfild(%s)", v, ser(s)))
     writefile_store[s] = nil
 end
 isfolder = function(path)
-    local v = mkvar(path, "folder")
-    out(string.format("local %s = isfolder(%s)", v, ser(path)))
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
+    local v = mkvar(s, "folder")
+    out(string.format("local %s = isfolder(%s)", v, ser(s)))
     local base = s:sub(-1) == "/" and s or s .. "/"
     for p, _ in _pairs(writefile_store) do
         if p:sub(1, #base) == base then
@@ -12664,9 +12708,9 @@ isfolder = function(path)
     return false
 end
 delfolder = function(path)
-    local v = mkvar(path, "folder")
-    out(string.format("local %s = delfolder(%s)", v, ser(path)))
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
+    local v = mkvar(s, "folder")
+    out(string.format("local %s = delfolder(%s)", v, ser(s)))
     local base = s:sub(-1) == "/" and s or s .. "/"
     for p, _ in _pairs(writefile_store) do
         if p:sub(1, #base) == base then
@@ -12675,7 +12719,7 @@ delfolder = function(path)
     end
 end
 appendfile = function(path, content)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     local c = safestr(content)
     out(
         string.format(
@@ -12688,15 +12732,15 @@ appendfile = function(path, content)
     writefile_store[s] = existing .. c
 end
 makefolder = function(path)
-    local s = safestr(path)
+    local s = jailpath(safestr(path))
     out(string.format("makefolder(%s)", ser(s)))
     local base = s:sub(-1) == "/" and s or s .. "/"
     writefile_store[base] = true
 end
 listfiles = function(folder)
-    local v = mkvar(folder, "file")
-    out(string.format("local %s = listfiles(%s)", v, ser(folder)))
-    local s = safestr(folder)
+    local s = jailpath(safestr(folder))
+    local v = mkvar(s, "file")
+    out(string.format("local %s = listfiles(%s)", v, ser(s)))
     local results = {}
     local base = s:sub(-1) == "/" and s or s .. "/"
     for path, _ in _pairs(writefile_store) do
@@ -12989,7 +13033,7 @@ setthreadcontext = function(id)
     curtid = id
 end
 getcustomasset = function(path)
-    local p = safestr(path)
+    local p = jailpath(safestr(path))
     out(string.format("getcustomasset(%s)", q(p)))
     local sanitized = p:gsub("[^%w_.]", "_")
     return "rbxasset://" .. sanitized

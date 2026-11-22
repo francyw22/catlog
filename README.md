@@ -132,6 +132,27 @@ bisects it in two phases: one tiny probe per lune std library, then the
 real engine under the runner's exact environment with the JIT on and off —
 the pair of lines names the culprit. Its output is safe to paste anywhere.
 
+### Path jail (the 2026-11 audit)
+
+A pentest of the engine through the real bot runner found one root cause
+behind several doors: every file API the traced script can call
+(`readfile`, `writefile`-family, `dofile`/`loadfile`, `isfile`, `listfiles`,
+`getcustomasset`, ...) forwarded the attacker's path to the real lune `fs`
+unchanged. `readfile("/home/you/.env")` returned the bot's Discord token
+inside the dump the bot then uploads to Discord; `dofile` executed host
+files; `isfile` was an existence oracle for host paths.
+
+The fix is one gate: `jailpath()` in the engine normalizes separators,
+resolves `.`/`..` lexically, rejects absolute paths, drive letters, UNC
+leads and NUL, and returns a workspace-relative path — every fs-touching
+mock passes through it, and refusals are a generic error that never echoes
+the path back. The engine's own reads (apidump, output) use engine-chosen
+literals. Regression doors are pinned in `tests/test_path_jail.py`
+(absolute, `..`, `.env` read, `dofile`/`loadfile` execution, `isfile`
+oracle, `getcustomasset` echo, error echo, plus benign round-trips that
+must keep working). The attack battery itself lives in
+`scripts/pentest_catlog.py`; run it against any future engine change.
+
 ### Troubleshooting ARM64 / UserLAnd
 
 On ARM64, `/lib64` may be absent; the runtime does not require it. CatLog
