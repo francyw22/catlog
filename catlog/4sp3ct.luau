@@ -12,6 +12,7 @@ local _print = print
 local proc = require("@lune/process")
 local stdio = require("@lune/stdio")
 local serde = require("@lune/serde")
+local hash_mod = require("./core/io/hash")
 local nett = require("@lune/net")
 local _luau
 do
@@ -46,6 +47,20 @@ for _, class_data in ipairs(api_dump.Classes) do
         }
     end
     class_members[className] = members
+end
+-- real enum data from the dump: EnumItem proxies resolve Name/Value and
+-- GetEnumItems/FromName answer from the actual Roblox enum tables
+local enum_data = {}
+for _, enum_entry in ipairs(api_dump.Enums or {}) do
+    local ename = enum_entry.Name
+    local items = {}
+    local by_name = {}
+    for _, item in ipairs(enum_entry.Items or {}) do
+        local entry = { Name = item.Name, Value = item.Value }
+        items[#items + 1] = entry
+        by_name[item.Name] = entry
+    end
+    enum_data[ename] = { Items = items, ByName = by_name }
 end
 class_superclass["InternalSyncService"] = "Instance"
 class_members["InternalSyncService"] = {}
@@ -5253,15 +5268,49 @@ methods.GetDecompressedBufferSize = function(self, buf, algo)
     local src = get_buf_str(buf)
     return #src > 0 and #src or 1
 end
+methods.ComputeStringHash = function(self, input, algorithm)
+    local pn = st.reg[self] or "EncodingService"
+    local algo_name = ""
+    if isproxy(algorithm) and st.propstore[algorithm] then
+        algo_name = st.propstore[algorithm].Name or ""
+    elseif _type(algorithm) == "string" then
+        algo_name = algorithm
+    end
+    out(string.format("local stringHash = %s:ComputeStringHash(%s, Enum.HashAlgorithm.%s)", pn, q(safestr(input)), safestr(algo_name)))
+    local data = _type(input) == "string" and input or safestr(input)
+    if algo_name == "Md5" or algo_name == "MD5" then
+        return hash_mod.md5(data)
+    elseif algo_name == "Sha1" or algo_name == "SHA1" then
+        return hash_mod.sha1(data)
+    elseif algo_name == "Sha256" or algo_name == "SHA256" then
+        return hash_mod.sha256(data)
+    end
+    return hash_mod.sha256(data) .. hash_mod.sha1(data)
+end
 methods.ComputeBufferHash = function(self, buf, algo)
     local pn = st.reg[self] or "EncodingService"
-    local r = mkpx("bufferHash", false)
-    local v = mkvar(r, "bufferHash")
+    local algo_name = ""
+    if isproxy(algo) and st.propstore[algo] then
+        algo_name = st.propstore[algo].Name or ""
+    elseif _type(algo) == "string" then
+        algo_name = algo
+    end
     local buf_name = resolve_buf_name(buf)
-    out(string.format("local %s = %s:ComputeBufferHash(%s, %s)", v, pn, buf_name, ser(algo)))
+    out(string.format("local %s = %s:ComputeBufferHash(%s, Enum.HashAlgorithm.%s)", "bufferHash", pn, buf_name, safestr(algo_name)))
+    local data = get_buf_str(buf)
+    local digest
+    if algo_name == "Md5" or algo_name == "MD5" then
+        digest = hash_mod.md5(data)
+    elseif algo_name == "Sha1" or algo_name == "SHA1" then
+        digest = hash_mod.sha1(data)
+    else
+        digest = hash_mod.sha256(data)
+    end
+    local r = mkpx("bufferHash", false)
     st.propstore[r] = st.propstore[r] or {}
-    st.propstore[r]._bufstr = string.rep("\0", 32)
+    st.propstore[r]._bufstr = digest
     return r
+
 end
 methods.DefineFastFlag = function(self, name, default)
     local pn = st.reg[self] or "Instance"
@@ -8817,6 +8866,9 @@ get_default_property_value = function(propName, valueType)
     end
     return nil
 end
+-- shared per-type metatables: Luau fires __eq only when both operands
+-- carry the SAME metatable object, so type instances must reuse one mt
+local type_mt_cache = {}
 local function mktypecon(name)
     local ctor = {}
     local ctmt = {}
@@ -8865,31 +8917,45 @@ local function mktypecon(name)
         stored = fill_stored(stored)
         local px, pmeta = mktblpx()
         rawset(px, "__stored", stored)
+        -- per-instance trace representation, readable by the shared
+        -- metatable path and by __tostring when the mt is shared below
+        rawset(px, "__pxrep", srep)
         pmeta.__typeof = name
-        pmeta.__tostring = function()
+        -- receiver-driven: shared mt below means these must resolve the
+        -- instance's own srep/stored, not a closure's
+        pmeta.__tostring = function(self)
+            local rep = rawget(self, "__pxrep")
+            if _type(rep) == "string" then
+                return rep
+            end
             return srep
         end
         pmeta.__index = function(t, k)
             if k == px_mark or k == "__pxid" then
                 return rawget(t, k)
             end
-            if stored[k] ~= nil then
-                return stored[k]
+            local tstored = rawget(t, "__stored") or stored
+            local trep = rawget(t, "__pxrep") or srep
+            if k == "__pxrep" then
+                return rawget(t, k)
+            end
+            if tstored[k] ~= nil then
+                return tstored[k]
             end
             if
                 (name == "Vector3" or name == "Vector2")
                 and (k == "Unit" or k == "unit")
             then
                 local unit_stored = {}
-                local mag = stored.Magnitude or 1
+                local mag = tstored.Magnitude or 1
                 if mag > 0 then
-                    unit_stored.X = (stored.X or 0) / mag
-                    unit_stored.Y = (stored.Y or 0) / mag
+                    unit_stored.X = (tstored.X or 0) / mag
+                    unit_stored.Y = (tstored.Y or 0) / mag
                     if name == "Vector3" then
-                        unit_stored.Z = (stored.Z or 0) / mag
+                        unit_stored.Z = (tstored.Z or 0) / mag
                     end
                 end
-                return mktypeinst("(" .. srep .. ".Unit)", unit_stored)
+                return mktypeinst("(" .. trep .. ".Unit)", unit_stored)
             end
             if k == "X" or k == "Y" or k == "Z" or k == "W" then
                 return 0
@@ -8900,9 +8966,8 @@ local function mktypecon(name)
             if k == "Scale" or k == "Offset" then
                 return 0
             end
-            if k == "Min" or k == "Max" then
-                return 0
-            end
+            -- Min/Max fall through to the real method wrappers below
+            -- (Vector3:Min/Max are functions, not number properties)
             if k == "Time" then
                 return 1
             end
@@ -8934,7 +8999,10 @@ local function mktypecon(name)
             if k == "inverse" or k == "Inverse" then
                 local mw2, mmt2 = mktblpx()
                 mmt2.__call = function(_, self2, ...)
-                    local target = (isproxy(self2) and rawget(self2, "__stored")) and self2 or px
+                    local target =
+                        (_type(self2) == "table" and rawget(self2, "__stored"))
+                            and self2
+                        or t
                     local s2 = rawget(target, "__stored") or {}
                     local rot = s2.Rot
                     local pos = s2.Position
@@ -8950,12 +9018,12 @@ local function mktypecon(name)
                         local iy = -(rst.Rot[4]*(pst.X or 0) + rst.Rot[5]*(pst.Y or 0) + rst.Rot[6]*(pst.Z or 0))
                         local iz = -(rst.Rot[7]*(pst.X or 0) + rst.Rot[8]*(pst.Y or 0) + rst.Rot[9]*(pst.Z or 0))
                         rst.X = ix; rst.Y = iy; rst.Z = iz
-                        rst.Position = mktypeinst("Vector3.new("..ser(ix)..","..ser(iy)..","..ser(iz)..")", {X=ix,Y=iy,Z=iz})
+                        rst.Position = Vector3.new(ix, iy, iz)
                     else
                         rst.X = -(s2.X or 0); rst.Y = -(s2.Y or 0); rst.Z = -(s2.Z or 0)
-                        rst.Position = mktypeinst("Vector3.new("..(-(s2.X or 0))..","..(-(s2.Y or 0))..","..(-(s2.Z or 0))..")", {X=-(s2.X or 0),Y=-(s2.Y or 0),Z=-(s2.Z or 0)})
+                        rst.Position = Vector3.new(-(s2.X or 0), -(s2.Y or 0), -(s2.Z or 0))
                     end
-                    return mktypeinst("("..srep..":inverse())", rst)
+                    return mktypeinst("("..(rawget(target, "__pxrep") or trep)..":inverse())", rst)
                 end
                 mmt2.__index = function(_, sk) return nil end
                 return mw2
@@ -8963,78 +9031,85 @@ local function mktypecon(name)
             if
                 (name == "CFrame") and (k == "LookVector" or k == "lookVector")
             then
-                local strot = stored.Rot
+                local strot = tstored.Rot
                 if strot then
                     local lx = strot[1] * 0 + strot[2] * 0 + strot[3] * -1
                     local ly = strot[4] * 0 + strot[5] * 0 + strot[6] * -1
                     local lz = strot[7] * 0 + strot[8] * 0 + strot[9] * -1
                     return mktypecon("Vector3")
                             and mktypecon("Vector3").new(lx, ly, lz)
-                        or mktypeinst("(" .. srep .. ".LookVector)")
+                        or mktypeinst("(" .. trep .. ".LookVector)")
                 end
                 return mktypecon("Vector3")
                         and mktypecon("Vector3").new(0, 0, -1)
-                    or mktypeinst("(" .. srep .. ".LookVector)")
+                    or mktypeinst("(" .. trep .. ".LookVector)")
             end
             if
                 (name == "CFrame")
                 and (k == "RightVector" or k == "rightVector")
             then
-                local strot = stored.Rot
+                local strot = tstored.Rot
                 if strot then
                     local rx = strot[1] * 1 + strot[2] * 0 + strot[3] * 0
                     local ry = strot[4] * 1 + strot[5] * 0 + strot[6] * 0
                     local rz = strot[7] * 1 + strot[8] * 0 + strot[9] * 0
                     return mktypecon("Vector3")
                             and mktypecon("Vector3").new(rx, ry, rz)
-                        or mktypeinst("(" .. srep .. ".RightVector)")
+                        or mktypeinst("(" .. trep .. ".RightVector)")
                 end
                 return mktypecon("Vector3")
                         and mktypecon("Vector3").new(1, 0, 0)
-                    or mktypeinst("(" .. srep .. ".RightVector)")
+                    or mktypeinst("(" .. trep .. ".RightVector)")
             end
             if (name == "CFrame") and (k == "UpVector" or k == "upVector") then
-                local strot = stored.Rot
+                local strot = tstored.Rot
                 if strot then
                     local ux = strot[1] * 0 + strot[2] * 1 + strot[3] * 0
                     local uy = strot[4] * 0 + strot[5] * 1 + strot[6] * 0
                     local uz = strot[7] * 0 + strot[8] * 1 + strot[9] * 0
                     return mktypecon("Vector3")
                             and mktypecon("Vector3").new(ux, uy, uz)
-                        or mktypeinst("(" .. srep .. ".UpVector)")
+                        or mktypeinst("(" .. trep .. ".UpVector)")
                 end
                 return mktypecon("Vector3")
                         and mktypecon("Vector3").new(0, 1, 0)
-                    or mktypeinst("(" .. srep .. ".UpVector)")
+                    or mktypeinst("(" .. trep .. ".UpVector)")
             end
             if (name == "CFrame") and (k == "Position" or k == "p") then
-                if stored.Position then
-                    return stored.Position
+                if tstored.Position then
+                    return tstored.Position
                 end
                 return Vector3 and Vector3.new()
-                    or mktypeinst("(" .. srep .. ".Position)")
+                    or mktypeinst("(" .. trep .. ".Position)")
             end
             if k == "Origin" then
-                if stored.Origin then
-                    return stored.Origin
+                if tstored.Origin then
+                    return tstored.Origin
                 end
                 return Vector3 and Vector3.new()
-                    or mktypeinst("(" .. srep .. ".Origin)")
+                    or mktypeinst("(" .. trep .. ".Origin)")
             end
             if k == "Direction" then
-                if stored.Direction then
-                    return stored.Direction
+                if tstored.Direction then
+                    return tstored.Direction
                 end
                 return Vector3 and Vector3.new(0, 0, -1)
-                    or mktypeinst("(" .. srep .. ".Direction)")
+                    or mktypeinst("(" .. trep .. ".Direction)")
             end
             if k == "Size" then
-                return stored.Size or mktypeinst("(" .. srep .. ".Size)")
+                return tstored.Size or mktypeinst("(" .. trep .. ".Size)")
             end
             local mw, mmt = mktblpx()
             mmt.__call = function(_, ...)
                 local args = { ... }
-                if args[1] == mw or args[1] == px then
+                -- shared metatable: the receiver is ANY instance of this
+                -- type (same mt), not just the closure's px
+                local first = args[1]
+                if
+                    first == mw
+                    or first == px
+                    or (_type(first) == "table" and _getmt(first) == _getmt(px))
+                then
                     table.remove(args, 1)
                 end
                 local astrs = {}
@@ -9053,24 +9128,24 @@ local function mktypecon(name)
                         local other_stored = rawget(args[1], "__stored")
                         local alpha = _tonumber(args[2])
                         if other_stored and alpha then
-                            rst.X = (stored.X or 0)
-                                + (other_stored.X - (stored.X or 0)) * alpha
-                            rst.Y = (stored.Y or 0)
-                                + (other_stored.Y - (stored.Y or 0)) * alpha
+                            rst.X = (tstored.X or 0)
+                                + (other_stored.X - (tstored.X or 0)) * alpha
+                            rst.Y = (tstored.Y or 0)
+                                + (other_stored.Y - (tstored.Y or 0)) * alpha
                             if name == "Vector3" then
-                                rst.Z = (stored.Z or 0)
-                                    + (other_stored.Z - (stored.Z or 0))
+                                rst.Z = (tstored.Z or 0)
+                                    + (other_stored.Z - (tstored.Z or 0))
                                         * alpha
                             end
                         end
                     elseif (method == "Dot" or method == "dot") and args[1] then
                         local other_stored = rawget(args[1], "__stored")
                         if other_stored then
-                            local dot = (stored.X or 0) * (other_stored.X or 0)
-                                + (stored.Y or 0) * (other_stored.Y or 0)
+                            local dot = (tstored.X or 0) * (other_stored.X or 0)
+                                + (tstored.Y or 0) * (other_stored.Y or 0)
                             if name == "Vector3" then
                                 dot = dot
-                                    + (stored.Z or 0)
+                                    + (tstored.Z or 0)
                                         * (other_stored.Z or 0)
                             end
                             return dot
@@ -9082,18 +9157,232 @@ local function mktypecon(name)
                     then
                         local other_stored = rawget(args[1], "__stored")
                         if other_stored then
-                            rst.X = (stored.Y or 0) * (other_stored.Z or 0)
-                                - (stored.Z or 0) * (other_stored.Y or 0)
-                            rst.Y = (stored.Z or 0) * (other_stored.X or 0)
-                                - (stored.X or 0) * (other_stored.Z or 0)
-                            rst.Z = (stored.X or 0) * (other_stored.Y or 0)
-                                - (stored.Y or 0) * (other_stored.X or 0)
+                            rst.X = (tstored.Y or 0) * (other_stored.Z or 0)
+                                - (tstored.Z or 0) * (other_stored.Y or 0)
+                            rst.Y = (tstored.Z or 0) * (other_stored.X or 0)
+                                - (tstored.X or 0) * (other_stored.Z or 0)
+                            rst.Z = (tstored.X or 0) * (other_stored.Y or 0)
+                                - (tstored.Y or 0) * (other_stored.X or 0)
                         end
+                    elseif
+                        (method == "Cross" or method == "cross")
+                        and args[1]
+                        and name == "Vector2"
+                    then
+                        local other_stored = rawget(args[1], "__stored")
+                        if other_stored then
+                            return (tstored.X or 0) * (other_stored.Y or 0)
+                                - (tstored.Y or 0) * (other_stored.X or 0)
+                        end
+                    elseif
+                        (method == "Min" or method == "min")
+                        and args[1]
+                        and (name == "Vector3" or name == "Vector2")
+                    then
+                        local o = rawget(args[1], "__stored")
+                        if o then
+                            rst.X = math.min(tstored.X or 0, o.X or 0)
+                            rst.Y = math.min(tstored.Y or 0, o.Y or 0)
+                            if name == "Vector3" then
+                                rst.Z = math.min(tstored.Z or 0, o.Z or 0)
+                            end
+                        end
+                    elseif
+                        (method == "Max" or method == "max")
+                        and args[1]
+                        and (name == "Vector3" or name == "Vector2")
+                    then
+                        local o = rawget(args[1], "__stored")
+                        if o then
+                            rst.X = math.max(tstored.X or 0, o.X or 0)
+                            rst.Y = math.max(tstored.Y or 0, o.Y or 0)
+                            if name == "Vector3" then
+                                rst.Z = math.max(tstored.Z or 0, o.Z or 0)
+                            end
+                        end
+                    elseif
+                        (method == "Angle" or method == "angle")
+                        and args[1]
+                        and name == "Vector3"
+                    then
+                        local o = rawget(args[1], "__stored")
+                        if o then
+                            local dot = (tstored.X or 0) * (o.X or 0)
+                                + (tstored.Y or 0) * (o.Y or 0)
+                                + (tstored.Z or 0) * (o.Z or 0)
+                            local maga = tstored.Magnitude or 1
+                            local magb = o.Magnitude or 1
+                            local c = dot / (maga * magb)
+                            c = math.max(-1, math.min(1, c))
+                            return math.acos(c)
+                        end
+                    elseif
+                        (method == "FuzzyEq" or method == "fuzzyeq")
+                        and args[1]
+                        and (name == "Vector3" or name == "Vector2")
+                    then
+                        local o = rawget(args[1], "__stored")
+                        local eps = _tonumber(args[2]) or 1e-5
+                        if o then
+                            if name == "Vector3" then
+                                return math.abs((tstored.X or 0) - (o.X or 0)) <= eps
+                                    and math.abs((tstored.Y or 0) - (o.Y or 0)) <= eps
+                                    and math.abs((tstored.Z or 0) - (o.Z or 0)) <= eps
+                            end
+                            return math.abs((tstored.X or 0) - (o.X or 0)) <= eps
+                                and math.abs((tstored.Y or 0) - (o.Y or 0)) <= eps
+                        end
+                    end
+                end
+                if name == "Color3" then
+                    if method == "ToHex" or method == "toHex" then
+                        local r = math.floor((tstored.R or 0) * 255 + 0.5)
+                        local g = math.floor((tstored.G or 0) * 255 + 0.5)
+                        local b = math.floor((tstored.B or 0) * 255 + 0.5)
+                        r = math.max(0, math.min(255, r))
+                        g = math.max(0, math.min(255, g))
+                        b = math.max(0, math.min(255, b))
+                        return string.format("%02x%02x%02x", r, g, b)
+                    elseif
+                        (method == "ToHSV" or method == "toHSV")
+                        or method == "ToHSV"
+                    then
+                        local r = tstored.R or 0
+                        local g = tstored.G or 0
+                        local b = tstored.B or 0
+                        local max = math.max(r, g, b)
+                        local min = math.min(r, g, b)
+                        local delta = max - min
+                        local h = 0
+                        if delta > 0 then
+                            if max == r then
+                                h = ((g - b) / delta) % 6
+                            elseif max == g then
+                                h = (b - r) / delta + 2
+                            else
+                                h = (r - g) / delta + 4
+                            end
+                            h = h / 6
+                        end
+                        local s = max > 0 and delta / max or 0
+                        return h, s, max
+                    elseif (method == "Lerp" or method == "lerp") and args[2] then
+                        local o = rawget(args[1], "__stored") or {}
+                        local alpha = _tonumber(args[2]) or 0
+                        rst.R = (tstored.R or 0) + ((o.R or 0) - (tstored.R or 0)) * alpha
+                        rst.G = (tstored.G or 0) + ((o.G or 0) - (tstored.G or 0)) * alpha
+                        rst.B = (tstored.B or 0) + ((o.B or 0) - (tstored.B or 0)) * alpha
+                    end
+                end
+                if name == "CFrame" then
+                    -- real CFrame algebra: R = rotate, T = translate
+                    local function rot_of(s)
+                        return s.Rot or {1,0,0, 0,1,0, 0,0,1}
+                    end
+                    local function pos_of(s)
+                        local p = s.Position
+                        local pst = _type(p) == "table" and rawget(p, "__stored") or p
+                        return pst or { X = s.X or 0, Y = s.Y or 0, Z = s.Z or 0 }
+                    end
+                    local function apply(rot, v)
+                        return {
+                            X = rot[1]*(v.X or 0) + rot[2]*(v.Y or 0) + rot[3]*(v.Z or 0),
+                            Y = rot[4]*(v.X or 0) + rot[5]*(v.Y or 0) + rot[6]*(v.Z or 0),
+                            Z = rot[7]*(v.X or 0) + rot[8]*(v.Y or 0) + rot[9]*(v.Z or 0),
+                        }
+                    end
+                    if method == "GetComponents" or method == "getComponents" then
+                        local r = rot_of(tstored)
+                        local p = pos_of(tstored)
+                        return p.X, p.Y, p.Z,
+                            r[1], r[2], r[3],
+                            r[4], r[5], r[6],
+                            r[7], r[8], r[9]
+                    elseif
+                        method == "ToObjectSpace" or method == "toObjectSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local inv = (tstored.Rot or {1,0,0,0,1,0,0,0,1})
+                        local rotT = {
+                            inv[1], inv[4], inv[7],
+                            inv[2], inv[5], inv[8],
+                            inv[3], inv[6], inv[9],
+                        }
+                        local op = pos_of(o)
+                        local tp = pos_of(tstored)
+                        local delta = { X = op.X - tp.X, Y = op.Y - tp.Y, Z = op.Z - tp.Z }
+                        local rotated = apply(rotT, delta)
+                        rst.X = rotated.X; rst.Y = rotated.Y; rst.Z = rotated.Z
+                        rst.Rot = rot_of(o)
+                        rst.Position = Vector3.new(rotated.X, rotated.Y, rotated.Z)
+                    elseif
+                        method == "ToWorldSpace" or method == "ToWorldSpace"
+                        or method == "ToWorldSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local op = pos_of(o)
+                        local rotated = apply(rot, op)
+                        local tp = pos_of(tstored)
+                        rst.X = rotated.X + tp.X
+                        rst.Y = rotated.Y + tp.Y
+                        rst.Z = rotated.Z + tp.Z
+                        rst.Rot = rot_of(tstored)
+                        rst.Position = Vector3.new(rst.X, rst.Y, rst.Z)
+                    elseif
+                        method == "PointToWorldSpace" or method == "pointToWorldSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotated = apply(rot, o)
+                        local tp = pos_of(tstored)
+                        return Vector3.new(
+                            rotated.X + tp.X,
+                            rotated.Y + tp.Y,
+                            rotated.Z + tp.Z
+                        )
+                    elseif
+                        method == "PointToObjectSpace" or method == "pointToObjectSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotT = {
+                            rot[1], rot[4], rot[7],
+                            rot[2], rot[5], rot[8],
+                            rot[3], rot[6], rot[9],
+                        }
+                        local tp = pos_of(tstored)
+                        local delta = {
+                            X = (o.X or 0) - tp.X,
+                            Y = (o.Y or 0) - tp.Y,
+                            Z = (o.Z or 0) - tp.Z,
+                        }
+                        local rotated = apply(rotT, delta)
+                        return Vector3.new(rotated.X, rotated.Y, rotated.Z)
+                    elseif
+                        method == "VectorToWorldSpace" or method == "vectorToWorldSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotated = apply(rot, o)
+                        return Vector3.new(rotated.X, rotated.Y, rotated.Z)
+                    elseif
+                        method == "VectorToObjectSpace" or method == "vectorToObjectSpace"
+                    then
+                        local o = rawget(args[1], "__stored") or {}
+                        local rot = rot_of(tstored)
+                        local rotT = {
+                            rot[1], rot[4], rot[7],
+                            rot[2], rot[5], rot[8],
+                            rot[3], rot[6], rot[9],
+                        }
+                        local rotated = apply(rotT, o)
+                        return Vector3.new(rotated.X, rotated.Y, rotated.Z)
                     end
                 end
 
                 return mktypeinst(
-                    srep
+                    trep
                         .. ":"
                         .. method
                         .. "("
@@ -9103,7 +9392,7 @@ local function mktypecon(name)
                 )
             end
             mmt.__index = function(_, sk)
-                return mktypeinst(srep .. "." .. safestr(sk))
+                return mktypeinst(trep .. "." .. safestr(sk))
             end
             return mw
         end
@@ -9119,8 +9408,10 @@ local function mktypecon(name)
             return function(a, b)
                 local sa = st.reg[a] or ser(a)
                 local sb = st.reg[b] or ser(b)
-                local ast = rawget(a, "__stored")
-                local bst = rawget(b, "__stored")
+                -- scalar operands reach rawget as numbers/strings; only
+                -- table proxies carry __stored
+                local ast = _type(a) == "table" and rawget(a, "__stored") or nil
+                local bst = _type(b) == "table" and rawget(b, "__stored") or nil
                 local rst = {}
                 if op == "+" then
                     if ast and bst then
@@ -9342,16 +9633,7 @@ local function mktypecon(name)
                             and (rawget(apos, "__stored").Z or 0)
                         or (apos and apos.Z or 0)
                     ) + (applied.Z or 0)
-                    rst.Position = mktypeinst(
-                        "Vector3.new("
-                            .. ser(px)
-                            .. ", "
-                            .. ser(py)
-                            .. ", "
-                            .. ser(pz)
-                            .. ")",
-                        { X = px, Y = py, Z = pz }
-                    )
+                    rst.Position = Vector3.new(px, py, pz)
                 else
                     local px = (
                         rawget(apos, "__stored")
@@ -9383,16 +9665,7 @@ local function mktypecon(name)
                                 and (rawget(bpos, "__stored").Z or 0)
                             or (bpos and bpos.Z or 0)
                         )
-                    rst.Position = mktypeinst(
-                        "Vector3.new("
-                            .. ser(px)
-                            .. ", "
-                            .. ser(py)
-                            .. ", "
-                            .. ser(pz)
-                            .. ")",
-                        { X = px, Y = py, Z = pz }
-                    )
+                    rst.Position = Vector3.new(px, py, pz)
                     if arot then
                         rst.Rot = arot
                     elseif brot then
@@ -9436,9 +9709,37 @@ local function mktypecon(name)
                     return math.abs((ast.R or 0) - (bst.R or 0)) < 1e-6
                         and math.abs((ast.G or 0) - (bst.G or 0)) < 1e-6
                         and math.abs((ast.B or 0) - (bst.B or 0)) < 1e-6
+                elseif name == "UDim2" then
+                    local ax = rawget(ast.X, "__stored") or {}
+                    local ay = rawget(ast.Y, "__stored") or {}
+                    local bx = rawget(bst.X, "__stored") or {}
+                    local by = rawget(bst.Y, "__stored") or {}
+                    return (ax.Scale or 0) == (bx.Scale or 0)
+                        and (ax.Offset or 0) == (bx.Offset or 0)
+                        and (ay.Scale or 0) == (by.Scale or 0)
+                        and (ay.Offset or 0) == (by.Offset or 0)
+                elseif name == "UDim" then
+                    return (ast.Scale or 0) == (bst.Scale or 0)
+                        and (ast.Offset or 0) == (bst.Offset or 0)
+                elseif name == "CFrame" then
+                    return (ast.X or 0) == (bst.X or 0)
+                        and (ast.Y or 0) == (bst.Y or 0)
+                        and (ast.Z or 0) == (bst.Z or 0)
                 end
             end
             return rawequal(a, b)
+        end
+        -- SHARE the metatable across every instance of this type: Luau
+        -- only fires __eq when both operands' metatables are the SAME
+        -- object, so per-instance metatables made Vector2.new(4,6) ==
+        -- Vector2.new(4,6) false. Per-instance state (__stored, __pxrep)
+        -- lives in the proxy itself, and __index/__tostring read it from
+        -- the receiver, so sharing the mt is behavior-neutral.
+        local shared_mt = type_mt_cache[name]
+        if shared_mt == nil then
+            type_mt_cache[name] = pmeta
+        else
+            _setmt(px, shared_mt)
         end
         return px
     end
@@ -10419,20 +10720,71 @@ Enum_mt.__index = function(t, k)
     local eproxy = mkpx("Enum." .. k, false)
     rawset(eproxy, "__enum", true)
     local eproxy_mt = _getmt(eproxy)
+    local data = enum_data[k]
     local item_cache = {}
     eproxy_mt.__index = function(tt, ek)
         if ek == "GetEnumItems" then
             return reg_c_func(function(self)
                 local items = {}
-                for i = 1, 3 do
-                    local ei = mkpx("Enum." .. k .. ".Item" .. i, false)
-                    st.reg[ei] = "Enum." .. k .. ".Item" .. i
+                local list = (data and data.Items) or {}
+                for _, entry in ipairs(list) do
+                    local ei = mkpx("Enum." .. k .. "." .. entry.Name, false)
+                    st.reg[ei] = "Enum." .. k .. "." .. entry.Name
                     rawset(ei, "__enumitem", true)
                     st.propstore[ei] =
-                        { EnumType = eproxy, Name = "Item" .. i, Value = i }
+                        { EnumType = eproxy, Name = entry.Name, Value = entry.Value }
+                    local ei_mt = _getmt(ei)
+                    if ei_mt then
+                        ei_mt.__tostring = function()
+                            return "Enum." .. k .. "." .. entry.Name
+                        end
+                    end
                     table.insert(items, ei)
                 end
                 return items
+            end)
+        end
+        if ek == "FromName" then
+            return reg_c_func(function(self, nm)
+                local by = data and data.ByName
+                local entry = by and by[safestr(nm)]
+                if entry then
+                    local it = mkpx("Enum." .. k .. "." .. entry.Name, false)
+                    st.reg[it] = "Enum." .. k .. "." .. entry.Name
+                    rawset(it, "__enumitem", true)
+                    local imt = _getmt(it)
+                    if imt then
+                        imt.__tostring = function()
+                            return "Enum." .. k .. "." .. entry.Name
+                        end
+                    end
+                    st.propstore[it] =
+                        { EnumType = eproxy, Name = entry.Name, Value = entry.Value }
+                    return it
+                end
+                return nil
+            end)
+        end
+        if ek == "GetEnumItem" then
+            return reg_c_func(function(self, v)
+                local list = (data and data.Items) or {}
+                for _, entry in ipairs(list) do
+                    if entry.Value == _tonumber(v) then
+                        local it = mkpx("Enum." .. k .. "." .. entry.Name, false)
+                        st.reg[it] = "Enum." .. k .. "." .. entry.Name
+                        rawset(it, "__enumitem", true)
+                        local imt = _getmt(it)
+                        if imt then
+                            imt.__tostring = function()
+                                return "Enum." .. k .. "." .. entry.Name
+                            end
+                        end
+                        st.propstore[it] =
+                            { EnumType = eproxy, Name = entry.Name, Value = entry.Value }
+                        return it
+                    end
+                end
+                return nil
             end)
         end
         if item_cache[ek] then
@@ -10448,11 +10800,10 @@ Enum_mt.__index = function(t, k)
             end
         end
         local val = 0
-        if ek == "None" then
-            val = 0
-        elseif ek == "User" then
-            val = 0
-        elseif ek == "Custom" then
+        local entry = data and data.ByName and data.ByName[ek]
+        if entry then
+            val = entry.Value
+        elseif ek == "None" or ek == "User" or ek == "Custom" then
             val = 0
         else
             val = 1
@@ -11285,8 +11636,12 @@ local efuncs = {
         )
     end,
     getcustomasset = function(path)
-        out(string.format("getcustomasset(%s)", q(path)))
-        return "rbxasset://temp/" .. safestr(path):gsub("[^%w_.]", "_")
+        local p = safestr(path)
+        if p:sub(1, 1) == "/" or p:match("^%a:[/\\]") or p:find("..", 1, true) then
+            error("getcustomasset: invalid path")
+        end
+        out(string.format("getcustomasset(%s)", q(p)))
+        return "rbxasset://temp/" .. p:gsub("[^%w_.]", "_")
     end,
     getspecialinfo = function(obj)
         return {}
@@ -11977,6 +12332,9 @@ typeof = function(...)
         end
         if rawget(obj, "__signal") then
             return "RBXScriptSignal"
+        end
+        if st.propstore[obj] and st.propstore[obj]._bufstr ~= nil then
+            return "buffer"
         end
         local mt = _getmt(obj)
         if _type(mt) == "table" and mt.__typeof then
@@ -12990,6 +13348,9 @@ setthreadcontext = function(id)
 end
 getcustomasset = function(path)
     local p = safestr(path)
+    if p:sub(1, 1) == "/" or p:match("^%a:[/\\]") or p:find("..", 1, true) then
+        error("getcustomasset: invalid path")
+    end
     out(string.format("getcustomasset(%s)", q(p)))
     local sanitized = p:gsub("[^%w_.]", "_")
     return "rbxasset://" .. sanitized
@@ -14843,6 +15204,11 @@ _G.select = select
 _G.type = type
 _G.typeof = typeof
 rawget = function(t, k)
+    -- scalar operands legally reach rawget through traced arithmetic;
+    -- real rawget semantics for non-tables are "no environment crash"
+    if _type(t) ~= "table" then
+        return nil
+    end
     local v = _rawget(t, k)
     local is_dunder = _type(k) == "string" and k:sub(1, 2) == "__"
     if
@@ -15494,20 +15860,67 @@ function aspect.reset()
         local eproxy = mkpx("Enum." .. k, false)
         rawset(eproxy, "__enum", true)
         local eproxy_mt = _getmt(eproxy)
+        local data = enum_data[k]
         local item_cache = {}
+        local function mkitem(ename)
+            local entry = data and data.ByName and data.ByName[ename]
+            local it = mkpx("Enum." .. k .. "." .. ename, false)
+            st.reg[it] = "Enum." .. k .. "." .. ename
+            rawset(it, "__enumitem", true)
+            local imt = _getmt(it)
+            if imt then
+                imt.__tostring = function()
+                    return "Enum." .. k .. "." .. ename
+                end
+            end
+            st.propstore[it] = {
+                EnumType = eproxy,
+                Name = ename,
+                Value = entry and entry.Value or 0,
+            }
+            return it
+        end
         eproxy_mt.__index = function(tt, ek)
             if ek == "GetEnumItems" then
                 return reg_c_func(function(self)
                     local items = {}
-                    for i = 1, 3 do
-                        local ei = mkpx("Enum." .. k .. ".Item" .. i, false)
-                        st.reg[ei] = "Enum." .. k .. ".Item" .. i
-                        rawset(ei, "__enumitem", true)
-                        st.propstore[ei] =
-                            { EnumType = eproxy, Name = "Item" .. i, Value = i }
-                        table.insert(items, ei)
+                    local list = (data and data.Items) or {}
+                    for _, entry in ipairs(list) do
+                        if not item_cache[entry.Name] then
+                            item_cache[entry.Name] = mkitem(entry.Name)
+                        end
+                        table.insert(items, item_cache[entry.Name])
                     end
                     return items
+                end)
+            end
+            if ek == "FromName" then
+                return reg_c_func(function(self, nm)
+                    local nm_s = safestr(nm)
+                    if item_cache[nm_s] then
+                        return item_cache[nm_s]
+                    end
+                    local by = data and data.ByName
+                    if by and by[nm_s] then
+                        item_cache[nm_s] = mkitem(nm_s)
+                        return item_cache[nm_s]
+                    end
+                    return nil
+                end)
+            end
+            if ek == "GetEnumItem" then
+                return reg_c_func(function(self, v)
+                    local list = (data and data.Items) or {}
+                    local vnum = _tonumber(v)
+                    for _, entry in ipairs(list) do
+                        if entry.Value == vnum then
+                            if not item_cache[entry.Name] then
+                                item_cache[entry.Name] = mkitem(entry.Name)
+                            end
+                            return item_cache[entry.Name]
+                        end
+                    end
+                    return nil
                 end)
             end
             if item_cache[ek] then
@@ -15523,118 +15936,11 @@ function aspect.reset()
                 end
             end
             local val = 0
-            if ek == "None" then
+            local entry = data and data.ByName and data.ByName[ek]
+            if entry then
+                val = entry.Value
+            elseif ek == "None" or ek == "User" or ek == "Custom" then
                 val = 0
-            elseif ek == "User" then
-                val = 0
-            elseif ek == "Custom" then
-                val = 0
-            elseif k == "Material" and ek == "Plastic" then
-                val = 256
-            elseif k == "Material" and ek == "Wood" then
-                val = 512
-            elseif k == "Material" and ek == "Slate" then
-                val = 800
-            elseif k == "Material" and ek == "Concrete" then
-                val = 816
-            elseif k == "Material" and ek == "CorrodedMetal" then
-                val = 1040
-            elseif k == "Material" and ek == "DiamondPlate" then
-                val = 1056
-            elseif k == "Material" and ek == "Foil" then
-                val = 1072
-            elseif k == "Material" and ek == "Grass" then
-                val = 1280
-            elseif k == "Material" and ek == "Ice" then
-                val = 1536
-            elseif k == "Material" and ek == "Marble" then
-                val = 784
-            elseif k == "Material" and ek == "Granite" then
-                val = 832
-            elseif k == "Material" and ek == "Brick" then
-                val = 848
-            elseif k == "Material" and ek == "Pebble" then
-                val = 864
-            elseif k == "Material" and ek == "Sand" then
-                val = 1296
-            elseif k == "Material" and ek == "Fabric" then
-                val = 1312
-            elseif k == "Material" and ek == "SmoothPlastic" then
-                val = 272
-            elseif k == "Material" and ek == "Metal" then
-                val = 1088
-            elseif k == "Material" and ek == "WoodPlanks" then
-                val = 528
-            elseif k == "Material" and ek == "Cobblestone" then
-                val = 880
-            elseif k == "Material" and ek == "Air" then
-                val = 1792
-            elseif k == "Material" and ek == "Water" then
-                val = 2048
-            elseif k == "Material" and ek == "Rock" then
-                val = 896
-            elseif k == "Material" and ek == "Glacier" then
-                val = 1552
-            elseif k == "Material" and ek == "Snow" then
-                val = 1328
-            elseif k == "Material" and ek == "Sandstone" then
-                val = 912
-            elseif k == "Material" and ek == "Mud" then
-                val = 1344
-            elseif k == "Material" and ek == "Basalt" then
-                val = 788
-            elseif k == "Material" and ek == "Ground" then
-                val = 1360
-            elseif k == "Material" and ek == "CrackedLava" then
-                val = 804
-            elseif k == "Material" and ek == "Neon" then
-                val = 288
-            elseif k == "Material" and ek == "Glass" then
-                val = 1568
-            elseif k == "Material" and ek == "Asphalt" then
-                val = 1376
-            elseif k == "Material" and ek == "LeafyGrass" then
-                val = 1284
-            elseif k == "Material" and ek == "Salt" then
-                val = 1392
-            elseif k == "Material" and ek == "Limestone" then
-                val = 820
-            elseif k == "Material" and ek == "Pavement" then
-                val = 836
-            elseif k == "HumanoidStateType" and ek == "None" then
-                val = 0
-            elseif k == "HumanoidStateType" and ek == "Dead" then
-                val = 15
-            elseif k == "HumanoidStateType" and ek == "Running" then
-                val = 8
-            elseif k == "HumanoidStateType" and ek == "Jumping" then
-                val = 14
-            elseif k == "HumanoidStateType" and ek == "Freefall" then
-                val = 13
-            elseif k == "HumanoidStateType" and ek == "Climbing" then
-                val = 12
-            elseif k == "HumanoidStateType" and ek == "Swimming" then
-                val = 11
-            elseif k == "HumanoidStateType" and ek == "Seated" then
-                val = 10
-            elseif k == "HumanoidStateType" and ek == "PlatformStanding" then
-                val = 9
-            elseif k == "HumanoidStateType" and ek == "StrafingNoPhysics" then
-                val = 7
-            elseif k == "HumanoidStateType" and ek == "RunningNoPhysics" then
-                val = 6
-            elseif k == "HumanoidStateType" and ek == "Flying" then
-                val = 6
-            elseif k == "HumanoidStateType" and ek == "FallingDown" then
-                val = 5
-            elseif k == "HumanoidStateType" and ek == "Landed" then
-                val = 4
-            elseif k == "HumanoidStateType" and ek == "GettingUp" then
-                val = 3
-            elseif k == "HumanoidStateType" and ek == "Ragdoll" then
-                val = 2
-            elseif k == "HumanoidStateType" and ek == "Physics" then
-                val = 1
             else
                 val = 1
             end
