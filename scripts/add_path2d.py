@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add real Path2D + Path2DControlPoint semantics to kestrel.luau.
+"""Add real Path2D + Path2DControlPoint semantics to catlog.luau.
 
 Path2D is a 2D spline over UDim2 control points. With N points the engine
 models it as a polyline (Roblox uses Catmull-Rom internally, but the UNC
@@ -17,7 +17,7 @@ Control points persist in st.propstore[path].__path2d_points.
 """
 from pathlib import Path
 
-ENGINE = Path('/home/z/my-project/repos/catlog/catlog/kestrel.luau')
+ENGINE = Path('/home/z/my-project/repos/catlog/catlog/catlog.luau')
 src = ENGINE.read_text()
 
 # ---------------------------------------------------------------- type ctor

@@ -5,7 +5,7 @@ a payload that used to leak host files, executed through the real bot
 runner. The engine is the real one and lune must be installed at
 .lune/bin/lune; when it is not (CI on foreign archs, say) the suite skips.
 
-The jail (catlog/kestrel.luau, jailpath) must keep refusing:
+The jail (catlog/catlog.luau, jailpath) must keep refusing:
   - absolute paths                      readfile("/etc/passwd")
   - .. escapes                          readfile("../../x")
   - windows drive letters               readfile("C:/x")

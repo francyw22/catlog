@@ -14,7 +14,7 @@ Real values, straight from Roblox documented defaults and formulas:
 """
 from pathlib import Path
 
-ENGINE = Path('/home/z/my-project/repos/catlog/catlog/kestrel.luau')
+ENGINE = Path('/home/z/my-project/repos/catlog/catlog/catlog.luau')
 src = ENGINE.read_text()
 
 # 1) class-scoped defaults in get_default_property_value

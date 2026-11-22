@@ -992,7 +992,7 @@ local function readbin(path)
     return data
 end
 local pargs = proc.args
-local inputkey = pargs[3] or "bypkestrel"
+local inputkey = pargs[3] or "bypcatlog"
 local placeid = 8916037983
 local px_mark = {}
 local uid_mark = {}
@@ -3529,9 +3529,9 @@ local function cleanpath(txt)
     end
     txt = txt:gsub('[^%s"]+%.luau:%d+:?', "")
     txt = txt:gsub('[^%s"]+%.lua:%d+:?', "")
-    txt = txt:gsub('[^%s"]+kestrel:%d+:?', "")
-    txt = txt:gsub('[^%s"]+kestrel:%d+:?', "")
-    txt = txt:gsub('rootkestrel:%d+:?', "")
+    txt = txt:gsub('[^%s"]+catlog:%d+:?', "")
+    txt = txt:gsub('[^%s"]+catlog:%d+:?', "")
+    txt = txt:gsub('rootcatlog:%d+:?', "")
     txt = txt:gsub('[^%s"]+[Aa]spect[^%s"]*:%d+:?', "")
     txt = txt:gsub("Isolates/.*:%d+:?", "")
     return txt
@@ -3543,13 +3543,13 @@ local function clean_traceback(tb)
     local lines = {}
     for line in tb:gmatch("[^\r\n]+") do
         if
-            not line:find("kestrel.luau")
+            not line:find("catlog.luau")
             and not line:find("lune")
             and not line:find("=[C]: in function 'traceback'")
             and not line:find("=[C]: in function 'info'")
         then
             local cleaned =
-                line:gsub('"[^"]-[/\\]kestrel.luau"', '"kestrel.luau"')
+                line:gsub('"[^"]-[/\\]catlog.luau"', '"catlog.luau"')
             table.insert(lines, cleaned)
         end
     end
@@ -4216,7 +4216,7 @@ local function mkvar(obj, hint, thint, mname)
     if _type(sfv) == "string" then
         nm = sfv .. "_" .. st.lctr
     else
-        nm = "KX_" .. st.lctr
+        nm = "CL_" .. st.lctr
     end
     st.names[nm] = true
     st.reg[obj] = nm
@@ -9275,7 +9275,7 @@ mkpx = function(hint, isroot, parent)
             local ok, info_src = _pcall(dbg.info, 4, "s")
             local is_internal = ok
                 and info_src
-                and (info_src:match("kestrel") or info_src:match("dumpstring"))
+                and (info_src:match("catlog") or info_src:match("dumpstring"))
             if not is_internal then
                 local line_num, line_content = get_current_script_line()
                 if line_num and line_content then
@@ -9315,7 +9315,7 @@ mkpx = function(hint, isroot, parent)
                 local is_internal = ok
                     and info_src
                     and (
-                        info_src:match("kestrel") or info_src:match("dumpstring")
+                        info_src:match("catlog") or info_src:match("dumpstring")
                     )
                 if not is_internal then
                     local line_num, line_content = get_current_script_line()
@@ -14963,7 +14963,7 @@ debug = {
                 is_c = true
             else
                 local ok, src = _pcall(dbg.info, fn, "s")
-                if not ok or src == "[C]" or (src and (src:find("kestrel") or src:find("lune"))) then
+                if not ok or src == "[C]" or (src and (src:find("catlog") or src:find("lune"))) then
                     is_c = true
                 end
             end
@@ -15010,7 +15010,7 @@ debug = {
                         local ok, src = _pcall(dbg.info, fn, "s")
                         local clean_src = (ok and src) or "[C]"
                         if
-                            clean_src:find("kestrel") or clean_src:find("lune")
+                            clean_src:find("catlog") or clean_src:find("lune")
                         then
                             clean_src = "[C]"
                         end
@@ -16245,9 +16245,9 @@ _G.islclosure = islclosure
 _G.isexecutorclosure = isexecutorclosure
 _G.firesignal = firesignal
 _G.replicatesignal = replicatesignal
-local kestrel = {}
-kestrel.__index = kestrel
-function kestrel.reset()
+local catlog = {}
+catlog.__index = catlog
+function catlog.reset()
     st = {
         out = {},
         ind = 0,
@@ -16469,19 +16469,19 @@ function kestrel.reset()
     st.propstore[character].Humanoid = humanoid
     st.services["Players"] = players
 end
-function kestrel.getout()
+function catlog.getout()
     return getout()
 end
-function kestrel.save(fname)
+function catlog.save(fname)
     return saveout(fname)
 end
-function kestrel.callgraph()
+function catlog.callgraph()
     return st.callgraph
 end
-function kestrel.strrefs()
+function catlog.strrefs()
     return st.strrefs
 end
-function kestrel.stats()
+function catlog.stats()
     local cs = 0
     for _ in _pairs(st.cap_strings) do
         cs = cs + 1
@@ -16495,8 +16495,8 @@ function kestrel.stats()
         gassigns = st.gassigns,
     }
 end
-function kestrel.dumpfile(inpath, outpath)
-    kestrel.reset()
+function catlog.dumpfile(inpath, outpath)
+    catlog.reset()
     local t_begin = os.clock()
     lz4compress = lz4compress
     lz4decompress = lz4decompress
@@ -16944,19 +16944,49 @@ function kestrel.dumpfile(inpath, outpath)
     local lang = ".l"
     local links_str = #captured_links > 0 and table.concat(captured_links, "\n")
         or "    (none captured)"
+    local sus_total = 0
+    for _ in _pairs(st.strrefs) do
+        sus_total = sus_total + 1
+    end
+    local api_class_count = 0
+    for _ in _pairs(class_members) do
+        api_class_count = api_class_count + 1
+    end
+    local api_enum_count = 0
+    for _ in _pairs(enum_data) do
+        api_enum_count = api_enum_count + 1
+    end
     table.insert(
         st.out,
         1,
-        "--[[\n    Kestrel decompile\n    "
+        "--[[\n    CatLog decompilation report\n    "
             .. ms_taken
-            .. "ms total analysis\n   engine: kestrel (2026 Studio API dump, 975 classes)\n   usage: " .. lang .. "\n\n   context\n    surface verified against the live API dump\n\n    links\n"
+            .. "ms total analysis\n\n   summary\n    "
+            .. #st.out
+            .. " lines reconstructed | "
+            .. #st.callgraph
+            .. " remote calls traced | "
+            .. sus_total
+            .. " strings resolved | "
+            .. (st.pxid or 0)
+            .. " API proxies mapped\n    surface: 2026 Studio API dump ("
+            .. api_class_count
+            .. " classes / "
+            .. api_enum_count
+            .. " enums)\n\n   usage: "
+            .. lang
+            .. "\n\n   links\n"
             .. links_str
             .. "\n]]"
     )
-return kestrel.save(outpath or cfg.outfile)
+table.insert(st.out, string.format(
+    "\n-- CatLog: %d lines | %dms | surface %d classes / %d enums | engine catlog v3",
+    #st.out, ms_taken, api_class_count, api_enum_count
+))
+return catlog.save(outpath or cfg.outfile)
 end
-function kestrel.dumpstring(code, outpath)
-    kestrel.reset()
+function catlog.dumpstring(code, outpath)
+    catlog.reset()
     local chunk, e = _load(code, "str_input", "t", st.sandbox or _G)
     if not chunk then
         note("load err " .. (e or "unk"))
@@ -16966,7 +16996,7 @@ function kestrel.dumpstring(code, outpath)
         chunk()
     end, function() end)
     if outpath then
-        return kestrel.save(outpath)
+        return catlog.save(outpath)
     end
     return true, getout()
 end
@@ -16977,11 +17007,11 @@ if args2[1] then
     print(string.rep("=", 52))
     print("in  " .. inp)
     print("out " .. outp)
-    print("engine kestrel :: studio-2026 dump")
-    local ok = kestrel.dumpfile(inp, outp)
+    print("engine catlog :: studio-2026 dump")
+    local ok = catlog.dumpfile(inp, outp)
     if ok then
         print("saved to " .. outp)
-        local s = kestrel.stats()
+        local s = catlog.stats()
         print(
             string.format(
                 "lines %d | remotes %d | proxies %d",
@@ -17008,12 +17038,12 @@ else
         return fs.readFile("core/io/obfuscated.lua")
     end)
     if exists then
-        local ok = kestrel.dumpfile("core/io/obfuscated.lua")
+        local ok = catlog.dumpfile("core/io/obfuscated.lua")
         if ok then
             print("saved to " .. cfg.outfile)
         end
     else
-        print("za1k owns yall fr")
+        print("no input file given")
     end
 end
-return kestrel
+return catlog

@@ -182,9 +182,9 @@ class PreflightTests(unittest.TestCase):
             fake.write_text('#!/bin/sh\nexit 0\n')
             fake.chmod(0o755)
             with patch.dict(os.environ, {'LUNE_BIN': str(fake)}), \
-                 patch.object(lune_setup, 'ENGINE', Path('/nonexistent/kestrel.luau')):
+                 patch.object(lune_setup, 'ENGINE', Path('/nonexistent/catlog.luau')):
                 issues = lune_setup.problems()
-            self.assertTrue(any('Kestrel engine' in i for i in issues))
+            self.assertTrue(any('CatLog engine' in i for i in issues))
 
     def test_failure_reason_knows_legacy_and_aspect_formats(self):
         self.assertEqual(

@@ -221,6 +221,7 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
         ("Run status", result.status or "unknown", False),
         ("Time", ui.human_seconds(result.seconds), True),
         ("Output", ui.human_bytes(len(result.output or b"")), True),
+        ("Engine", "catlog · 2026 Studio API surface", True),
     ]
     if result.recovered and not result.output:
         # Only when nothing else survived the run; the .lua result speaks

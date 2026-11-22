@@ -1,8 +1,8 @@
-"""CatLog job runner: the Kestrel engine, validated argv, throwaway workdirs.
+"""CatLog job runner: the CatLog engine, validated argv, throwaway workdirs.
 
 No shell, no user-built command, and no user-controlled filesystem path.
 
-The engine is Aspect (`catlog/kestrel.luau`, the environment logger leaked by
+The engine is CatLog (`catlog/catlog.luau`, the environment logger rebuilt
 @feariosz0 and fixed by neosnappp): it runs the input once inside a mocked
 Roblox/executor environment and writes observed behaviour as readable Luau.
 It is executed with Lune, directly (never through a shell), inside a private
@@ -26,7 +26,7 @@ LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-ENGINE = ROOT / "catlog" / "kestrel.luau"
+ENGINE = ROOT / "catlog" / "catlog.luau"
 APIDUMP = ROOT / "catlog" / "core" / "io" / "apidump.json"
 LUNE = ROOT / ".lune" / "bin" / "lune"
 
@@ -98,11 +98,11 @@ _DIAGNOSTICS = ("core/misc/CRASH.txt", "core/misc/debug_load_err.txt")
 
 
 def _engine_cmd(input_name: str, output_path: Path, timeout: int) -> list[str]:
-    """argv for one Aspect job. The input name is one we chose, never the upload's."""
+    """argv for one CatLog job. The input name is one we chose, never the upload's."""
     if not _lune_bin().is_file():
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
     if not ENGINE.is_file() or not APIDUMP.is_file():
-        raise EngineMissing("the Kestrel engine is missing from this checkout")
+        raise EngineMissing("the CatLog engine is missing from this checkout")
     return [str(_lune_bin()), "run", str(ENGINE),
             input_name, str(output_path)]
 
@@ -146,7 +146,7 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
 
 async def run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua") -> JobResult:
-    """Run the Kestrel engine on ``source`` inside a throwaway directory.
+    """Run the CatLog engine on ``source`` inside a throwaway directory.
 
     The directory is removed **before** this function returns. That matters:
     a ``finally`` that deletes while the result is still an open file would
@@ -169,7 +169,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
         output_path = workdir / JOB_OUTPUT
         cmd = _engine_cmd(safe_name, output_path, timeout)
         # The engine resolves "core/io/apidump.json" relative to the process
-        # cwd, so the job directory gets the Aspect tree: a read-only symlink
+        # cwd, so the job directory gets the CatLog tree: a read-only symlink
         # to the checkout's API dump, and a scratch dir for its diagnostics.
         apidump_link = workdir / "core" / "io" / "apidump.json"
         apidump_link.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +210,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
             return JobResult(False,
                              reason or status or "the engine could not complete the run",
                              None, "", [], time.monotonic() - started)
-        # A script that never compiled is not a dump. Aspect writes the load
+        # A script that never compiled is not a dump. CatLog writes the load
         # failure itself into the dump as a `CRASH IN LOADSTR` line (followed
         # by a `terminated` note), so the engine's exit code alone cannot tell
         # a failed load from a real trace.
@@ -272,7 +272,7 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
     text = stdout + "\n" + stderr
     for line in text.splitlines():
         line = line.strip()
-        # Aspect's own runtime diagnostics: a coroutine that raised inside the
+        # CatLog's own runtime diagnostics: a coroutine that raised inside the
         # sandbox. The line carries the script's error; only known runtime
         # shapes are published.
         if line.startswith("COROUTINE ERROR:"):
@@ -311,7 +311,7 @@ def _status_line(text: str) -> str:
     for line in text.splitlines():
         if line.startswith("[*] "):
             return line[4:].strip()
-    # Aspect reports a successful dump with this line on stdout.
+    # CatLog reports a successful dump with this line on stdout.
     for line in text.splitlines():
         if line.startswith("saved to "):
             return "finished: dump saved"

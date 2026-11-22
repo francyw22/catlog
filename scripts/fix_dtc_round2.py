@@ -19,7 +19,7 @@ All values are Roblox's documented defaults; math (mass, GUID) is real.
 """
 from pathlib import Path
 
-ENGINE = Path('/home/z/my-project/repos/catlog/catlog/kestrel.luau')
+ENGINE = Path('/home/z/my-project/repos/catlog/catlog/catlog.luau')
 src = ENGINE.read_text()
 
 # ---- property defaults (mkpx __index special-cases + class defaults) ----
