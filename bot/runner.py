@@ -109,7 +109,10 @@ def _engine_cmd(input_name: str, output_path: Path, timeout: int) -> list[str]:
 
 # Comment-only diagnostic output is not executable code either. Long bracket
 # comments (`--[[ ... ]]`) are banner text; the real trace carries statements.
-_COMMENT_ONLY = (re.compile(rb'(?:\s*--[^\n]*(?:\n|$))+\s*'),
+# The line-comment pattern must not swallow a `--[[` long bracket: a
+# single-line file that starts with one would otherwise be classified as one
+# giant comment even though real code follows the closing `]]`.
+_COMMENT_ONLY = (re.compile(rb'(?:\s*--(?!\[(?:=*)\[)[^\n]*(?:\n|$))+\s*'),
                  re.compile(rb'\s*--\[(?:=*)\[.*\](?:=*)\]\s*', re.DOTALL))
 
 
@@ -210,12 +213,16 @@ async def run_job(source: bytes, *, timeout: int = 180,
             return JobResult(False,
                              reason or status or "the engine could not complete the run",
                              None, "", [], time.monotonic() - started)
-        # A script that never compiled is not a dump. CatLog writes the load
-        # failure itself into the dump as a `CRASH IN LOADSTR` line (followed
-        # by a `terminated` note), so the engine's exit code alone cannot tell
-        # a failed load from a real trace.
-        if b"CRASH IN LOADSTR" in data:
+        # A script that never compiled is not a dump. The dump is the
+        # script's own source now, so the load failure is detected from
+        # the engine's stdout (`CRASH IN LOADSTR: ...`), not from the file.
+        if "CRASH IN LOADSTR" in stdout_text:
             return JobResult(False, "script compilation failed", None, "", [],
+                             time.monotonic() - started)
+        # A coroutine that raised inside the sandbox is a script error the
+        # script did not catch; the source alone would hide that failure.
+        if "COROUTINE ERROR:" in stdout_text and reason:
+            return JobResult(False, reason, None, "", _read_recovered(workdir, max_output),
                              time.monotonic() - started)
         if len(data) > max_output:
             return JobResult(False,

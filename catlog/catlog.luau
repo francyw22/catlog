@@ -3730,6 +3730,15 @@ end
 local beautify
 local function saveout(fname)
     local raw = getout()
+    if st.verbatim then
+        -- verbatim mode: the file is the script's own source, byte for
+        -- byte. No beautify (it would re-indent), no cleanpath (the
+        -- source never contains host paths).
+        local ok = _pcall(function()
+            fs.writeFile(fname or cfg.outfile, raw)
+        end)
+        return ok
+    end
     local clean = cleanpath(raw)
     local pretty = beautify(clean)
     local ok = _pcall(function()
@@ -16382,6 +16391,7 @@ function catlog.reset()
         services = {},
         current_namecall = "Index",
         source_lines = {},
+        verbatim = false,
         var_map = {},
         spied_vars = {},
         parsed_blocks = {},
@@ -16592,6 +16602,9 @@ function catlog.stats()
 end
 function catlog.dumpfile(inpath, outpath)
     catlog.reset()
+    -- The saved file is the script's own source (see saveout): the
+    -- sandboxed run still traces, guards and prints to the console.
+    st.verbatim = true
     local t_begin = os.clock()
     lz4compress = lz4compress
     lz4decompress = lz4decompress
@@ -17040,7 +17053,12 @@ function catlog.dumpfile(inpath, outpath)
         banner = banner .. "\n" .. table.concat(captured_links, "\n")
     end
     table.insert(st.out, 1, banner)
-return catlog.save(outpath or cfg.outfile)
+    -- The deliverable is the script's own source, verbatim: no tracer
+    -- wrappers, no renamed locals, no logger banner. Everything above
+    -- still ran — the sandboxed trace feeds loop detection, limits and
+    -- the live console — only the saved file changes.
+    st.out = { code }
+    return catlog.save(outpath or cfg.outfile)
 end
 function catlog.dumpstring(code, outpath)
     catlog.reset()

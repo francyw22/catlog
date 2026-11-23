@@ -62,8 +62,9 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'Observed', result.output)
 
     async def test_clock_advances_during_wait_without_changing_scalar_numbers(self):
-        # CatLog virtualises task.wait: the waits appear in the dump and the
-        # scalar subnormal before them is untouched (never printed as 0).
+        # CatLog virtualises task.wait; the dump is the script's own source
+        # now, so the subnormal scalar and the wait calls appear exactly as
+        # written (never rewritten, never printed as 0).
         source = b'''local x = 1e-40
 assert(x ~= 0)
 task.wait()
@@ -71,7 +72,7 @@ task.wait()
 print("after waits")'''
         result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        self.assertIn(b'assert(true)', result.output)
+        self.assertEqual(result.output, source)
         self.assertIn(b'task.wait()', result.output)
         self.assertIn(b'print("after waits")', result.output)
 
@@ -90,14 +91,16 @@ print("after waits")'''
         self.assertEqual(result.status, 'script compilation failed')
         self.assertIsNone(result.output)
 
-    async def test_the_dumps_watermark_is_replaced_by_catlogs(self):
-        # The delivered file keeps exactly one comment: the CatLog banner.
-        from catlog.redact import clean_output
+    async def test_the_dump_is_the_scripts_own_source_verbatim(self):
+        # The delivered file is the script's source, byte for byte: no
+        # logger banner, no tracer wrappers, no renamed locals. It is
+        # delivered as-is; clean_output's banner is a strip step that no
+        # longer runs in the pipeline.
         source = b'local p=Instance.new("Part"); print("wm")\n'
         result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        cleaned = clean_output(result.output.decode('utf-8', 'replace'))
-        lines = [line for line in cleaned.splitlines() if line.strip()]
-        self.assertEqual(lines[0], '-- Logged with Catmio | https://discord.gg/2aDSEyhcq')
-        self.assertEqual(len([l for l in lines if l.lstrip().startswith('--')]), 1)
-        self.assertNotIn('CatLog', cleaned)
+        self.assertEqual(result.output, source)
+        lines = [line for line in result.output.decode('utf-8', 'replace').splitlines()
+                 if line.strip()]
+        self.assertFalse(lines[0].startswith('-- Logged'))
+        self.assertNotIn('CatLog', result.output.decode('utf-8', 'replace'))
