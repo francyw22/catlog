@@ -16222,6 +16222,11 @@ print = function(...)
         out(string.format("print(%s)", q(table_str)))
         return
     end
+    -- Mirror real prints to the real console so user output is visible
+    -- in the terminal (the dump keeps its own trace of every print).
+    if #args > 0 and args[1] ~= nil and _type(args[1]) ~= "function" then
+        _print(_unpack(args))
+    end
     if
         #args == 0
         or (#args == 1 and (args[1] == nil or _type(args[1]) == "function"))
