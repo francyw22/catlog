@@ -24,12 +24,13 @@ Si `/sdcard` no funciona: corre `termux-setup-storage` una vez y reintenta el in
 
 ### Qué instalar lute "en el móvil" significa aquí
 
-`lute` 1.0.0 aarch64 se descarga de [su release oficial](https://github.com/luau-lang/lute/releases/tag/v1.0.0), se verifica su sha256, y queda en `/opt/crock-bin/lute` dentro del contenedor. Ese es el lute de tu móvil — el mismo binario de la release, solo que ARM. Ejecutarlo directo:
+`lute` 1.0.0 aarch64 se descarga de [su release oficial](https://github.com/luau-lang/lute/releases/tag/v1.0.0), se verifica su sha256, y queda en `/opt/crock-bin/lute` dentro del contenedor — además disponible como comando `lute` directo. Ese es el lute de tu móvil — el mismo binario de la release, solo que ARM. Ejecutarlo:
 
 ```bash
 proot-distro login debian
-/opt/crock-bin/lute run tu_script.luau
-/opt/crock-bin/lute --version    # 1.0.0
+lute run tu_script.luau
+lute --version    # 1.0.0
+# (equivalente a la ruta completa: /opt/crock-bin/lute)
 ```
 
 (El `lute` x86_64 de la raíz de la repo es para PC; en el teléfono se usa el de `/opt/crock-bin`.)
@@ -49,7 +50,7 @@ crock /sdcard/Download/roblox_script.lua /sdcard/Download/out.lua
 
 ```bash
 crock -p script.lua out.lua      # fuerza el engine Prometheus (necesita node)
-/opt/crock-bin/lute run x.luau   # lute mismo: correr un .luau
+lute run x.luau            # lute mismo: correr un .luau
 cd /opt/crock/catlog
 python3 router.py in.lua out.lua # auto-detecta el engine
 python3 bot.py                   # menú interactivo: dump / bot / obfuscar
@@ -99,7 +100,7 @@ Un consejo extra: para sacarle jugo al teléfono, cambia el teclado a uno con fi
 | Dump de un script | `crock script.lua out.lua` |
 | Dump desde Descargas | `crock /sdcard/Download/x.lua /sdcard/Download/out.lua` |
 | Engine Prometheus | `crock -p script.lua out.lua` |
-| Usar lute directo | `proot-distro login debian` → `/opt/crock-bin/lute run x.luau` |
+| Usar lute directo | `proot-distro login debian` → `lute run x.luau` |
 | El bot | `proot-distro login debian` → `cd /opt/crock/catlog && /opt/crock/venv/bin/python bot.py` |
 | Menú interactivo | `proot-distro login debian` → `cd /opt/crock/catlog && python3 bot.py` |
 | Actualizar | `cd ~/catlog && git pull && sh scripts/install_mobile.sh` |
