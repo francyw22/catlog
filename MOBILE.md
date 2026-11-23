@@ -93,6 +93,19 @@ Dos razones técnicas, por si las quieres:
 
 Un consejo extra: para sacarle jugo al teléfono, cambia el teclado a uno con fila de símbolos (p.ej. GBoard: números y símbolos siempre visibles), o instala Hacker's Keyboard; editar `.env` y escribir rutas con la AOSP teclado puro es tortura.
 
+## Pegar comandos dentro del contenedor
+
+Al pegar varias líneas de golpe en la sesión de `proot-distro login debian`, la primera línea corre en primer plano y consume las siguientes como stdin: solo la primera y la última llegan a ejecutarse y las demás se pierden (el síntoma típico es `command not found` de algo que sí pegaste). No rompe nada, solo deja la instalación a medias. Dos formas de evitarlo:
+
+- Pega y ejecuta **una línea a la vez**, o
+- Usa una sola línea encadenada con `&&` (instalación manual de lute):
+
+```bash
+mkdir -p /opt/crock-bin /tmp/crock-dl && cd /tmp/crock-dl && wget -q https://github.com/luau-lang/lute/releases/download/v1.0.0/lute-linux-aarch64.zip -O lute-arm.zip && echo "78638a2013f38e365b31272b60853eb74dc0e0e425a71d806c4930ebd004b318  lute-arm.zip" | sha256sum -c && unzip -o -q lute-arm.zip lute -d /opt/crock-bin && chmod +x /opt/crock-bin/lute && ln -sf /opt/crock-bin/lute /usr/local/bin/lute && lute --version
+```
+
+O mejor: sal del contenedor (`exit`) y corre `sh scripts/install_mobile.sh` desde Termux — hace los mismos pasos con verificación sha256 y self-test, sin depender de cómo pegues los comandos.
+
 ## Resumen de comandos
 
 | Quiero | Comando |
