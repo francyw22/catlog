@@ -12978,18 +12978,24 @@ pcall = function(f, ...)
     end
     if #new_lines > 0 then
         _pcall_var_count = _pcall_var_count + 1
-        local okName = "pcall_ok_" .. _pcall_var_count
-        local errName = "pcall_err_" .. _pcall_var_count
+        local okName = "safe_" .. _pcall_var_count
         local pfx = string.rep("    ", st.ind)
-        table.insert(
-            st.out,
-            pfx
-                .. string.format(
-                    "local %s, %s = pcall(function()",
-                    okName,
-                    errName
-                )
-        )
+        if results[1] then
+            table.insert(
+                st.out,
+                pfx .. string.format("local %s = pcall(function()", okName)
+            )
+        else
+            table.insert(
+                st.out,
+                pfx
+                    .. string.format(
+                        "local %s, %s_fault = pcall(function()",
+                        okName,
+                        okName
+                    )
+            )
+        end
         st.ind = st.ind + 1
         for _, line in _ipairs(new_lines) do
             table.insert(st.out, line)
@@ -13034,18 +13040,24 @@ xpcall = function(...)
     end
     if #new_lines > 0 then
         _pcall_var_count = _pcall_var_count + 1
-        local okName = "pcall_ok_" .. _pcall_var_count
-        local errName = "pcall_err_" .. _pcall_var_count
+        local okName = "safe_" .. _pcall_var_count
         local pfx = string.rep("    ", st.ind)
-        table.insert(
-            st.out,
-            pfx
-                .. string.format(
-                    "local %s, %s = xpcall(function()",
-                    okName,
-                    errName
-                )
-        )
+        if res[1] then
+            table.insert(
+                st.out,
+                pfx .. string.format("local %s = xpcall(function()", okName)
+            )
+        else
+            table.insert(
+                st.out,
+                pfx
+                    .. string.format(
+                        "local %s, %s_fault = xpcall(function()",
+                        okName,
+                        okName
+                    )
+            )
+        end
         st.ind = st.ind + 1
         for _, line in _ipairs(new_lines) do
             table.insert(st.out, line)
@@ -15665,13 +15677,19 @@ _G.error = _err
 local _assert = assert
 assert = function(v, ...)
     if get_current_script_line() then
-        local sargs = { ser(v) }
-        local n = select("#", ...)
-        for i = 1, n do
-            local a = select(i, ...)
-            table.insert(sargs, ser(a))
+        -- a passing assert never needs its message in the dump; a failed
+        -- one is a script error, so keep the full call with the message
+        if v then
+            out(string.format("assert(%s)", ser(v)))
+        else
+            local sargs = { ser(v) }
+            local n = select("#", ...)
+            for i = 1, n do
+                local a = select(i, ...)
+                table.insert(sargs, ser(a))
+            end
+            out(string.format("assert(%s)", table.concat(sargs, ", ")))
         end
-        out(string.format("assert(%s)", table.concat(sargs, ", ")))
     end
     return _assert(v, ...)
 end
@@ -16152,7 +16170,7 @@ loadstring = function(code, cname)
             "Luau: exceeded max local registers (200) in function " .. cap_name
         out(
             string.format(
-                "local %s, __lerr_%s = loadstring(%q)",
+                "local %s, %s_fault = loadstring(%q)",
                 varName,
                 varName,
                 code:sub(1, 200)
@@ -16171,7 +16189,7 @@ loadstring = function(code, cname)
     st.lctr = (st.lctr or 0) + 1
     local varName = "load_" .. st.lctr
     local err_str = _type(e) == "string" and e or (_type(chunk) == "string" and chunk or "compile error")
-    out(string.format("local %s, __lerr_%s = loadstring(%q)", varName, varName, code:sub(1,200)))
+    out(string.format("local %s, %s_fault = loadstring(%q)", varName, varName, code:sub(1,200)))
     return nil, err_str
 end
 load = loadstring
