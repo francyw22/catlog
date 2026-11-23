@@ -1,21 +1,23 @@
 # secrets
 .env
 
-# the Luau binaries are built for the host by scripts/build_luau.sh;
-# a binary in the tree would be the wrong architecture on another machine
-.luau-local/
-# Installed local Lune runtime (never commit platform-specific binaries)
-.lune/
-catlog/bin/luau
-catlog/bin/luau-compile
-
-# run artefacts
-*.out.lua
-.recovered/
+# runtime junk
 __pycache__/
 *.pyc
-# core dumps from crashing fake-lune tests, and the probe scripts that
-# scripts/diagnose_lune.sh leaves behind for manual re-running
-# (anchored: catlog/core/ is engine source and MUST be committed)
-/core
-.diagnose-lune/
+.cache/
+.local/
+bot_tmp/
+out.lua
+*.dump.lua
+
+# engine runtime diagnostics (rewritten on every run; dir is kept via .gitkeep)
+core/misc/CRASH.txt
+core/misc/debug_load_err.txt
+
+# node
+v1sexy/node_modules/
+v1sexy/out/
+v1sexy/formatted.lua
+v1sexy/inlined.lua
+v1sexy/localified.lua
+v1sexy/igbro.lua
