@@ -1,4 +1,4 @@
-"""Regression tests for the path-jail hardening of the Aspect engine.
+"""Regression tests for the path-jail hardening of the CatLog engine.
 
 Each test is one door from the pentest battery (scripts/pentest_catlog.py):
 a payload that used to leak host files, executed through the real bot

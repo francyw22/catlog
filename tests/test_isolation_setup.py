@@ -186,7 +186,7 @@ class PreflightTests(unittest.TestCase):
                 issues = lune_setup.problems()
             self.assertTrue(any('CatLog engine' in i for i in issues))
 
-    def test_failure_reason_knows_legacy_and_aspect_formats(self):
+    def test_failure_reason_knows_legacy_and_catlog_formats(self):
         self.assertEqual(
             _failure_reason('', '[*] run status: script error: /tmp/private:1: attempt to compare nil < number\n'),
             'script error: attempt to compare nil < number')

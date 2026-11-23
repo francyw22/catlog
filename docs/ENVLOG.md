@@ -1,6 +1,6 @@
 # Envlog output and failures
 
-The bot uses the Aspect engine (`catlog/4sp3ct.luau`) through
+The bot uses the CatLog engine (`catlog/catlog.luau`) through
 `bot/runner.py`, which spawns Lune directly with hard resource limits and a
 wall-clock timeout. It records supported operations from one execution, not
 original source or untaken branches. The limits are defense in depth, not a

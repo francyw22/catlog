@@ -2,9 +2,9 @@
 
 No shell, no user-built command, and no user-controlled filesystem path.
 
-The engine is CatLog (`catlog/catlog.luau`, the environment logger rebuilt
-@feariosz0 and fixed by neosnappp): it runs the input once inside a mocked
-Roblox/executor environment and writes observed behaviour as readable Luau.
+The engine is CatLog (`catlog/catlog.luau`, the environment logger): it
+runs the input once inside a mocked Roblox/executor environment and writes
+observed behaviour as readable Luau.
 It is executed with Lune, directly (never through a shell), inside a private
 directory that is deleted before this function returns.
 """

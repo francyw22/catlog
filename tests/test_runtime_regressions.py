@@ -45,15 +45,15 @@ class DiagnosticsTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.IsolatedAsyncioTestCase):
-    """Behaviour of the Aspect engine through the bot's runner, for real.
+    """Behaviour of the CatLog engine through the bot's runner, for real.
 
-    Skipped unless the Lune runtime and the Aspect engine are installed and
+    Skipped unless the Lune runtime and the CatLog engine are installed and
     pass their preflight (CI installs them; see the workflow).
     """
 
     def setUp(self):
         if engine_problem():
-            self.skipTest('Lune or the Aspect engine are not installed')
+            self.skipTest('Lune or the CatLog engine are not installed')
 
     async def test_instance_and_print_observed(self):
         source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'
@@ -62,7 +62,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'Observed', result.output)
 
     async def test_clock_advances_during_wait_without_changing_scalar_numbers(self):
-        # Aspect virtualises task.wait: the waits appear in the dump and the
+        # CatLog virtualises task.wait: the waits appear in the dump and the
         # scalar subnormal before them is untouched (never printed as 0).
         source = b'''local x = 1e-40
 assert(x ~= 0)
@@ -100,4 +100,4 @@ print("after waits")'''
         lines = [line for line in cleaned.splitlines() if line.strip()]
         self.assertEqual(lines[0], '-- Logged with Catmio | https://discord.gg/2aDSEyhcq')
         self.assertEqual(len([l for l in lines if l.lstrip().startswith('--')]), 1)
-        self.assertNotIn('Aspect', cleaned)
+        self.assertNotIn('CatLog', cleaned)

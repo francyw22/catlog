@@ -36,9 +36,8 @@ python run.py
 
 ### Runtime requirements
 
-The engine is [Aspect](catlog/) (`catlog/4sp3ct.luau`, the environment
-logger leaked by @feariosz0 on Discord; this copy is the
-`aspect-dumper-full-fixed` build). It needs Lune 0.11.1, built for the host
+The engine is [CatLog](catlog/) (`catlog/catlog.luau`, the environment
+logger). It needs Lune 0.11.1, built for the host
 CPU, looked up at `.lune/bin/lune` or via the absolute `LUNE_BIN` path, and
 `catlog/core/io/apidump.json` (the Roblox API dump its mock is built from).
 `luau-compile` is optional: the bot uses it to double-check its
@@ -191,7 +190,7 @@ reduced environment, the job's private working directory, hard resource
 limits (address space, CPU, process count, file size) and a wall-clock
 timeout. The job directory is throwaway: the engine's `core/io/apidump.json`
 reaches it as a read-only symlink and the script never sees the checkout.
-The Aspect mock blocks `@lune/*` requires and host modules from the traced
+The CatLog mock blocks `@lune/*` requires and host modules from the traced
 script; its sandboxed `request`/`HttpGet` can reach the network, so the outer
 container note above is not optional. On a host with unprivileged
 namespaces you can add your own outer sandbox (systemd-nspawn, Docker, a VM)
@@ -222,7 +221,7 @@ DOCS_URL=
 
 | piece | what it does |
 |---|---|
-| `catlog/` | the engine: Aspect's Roblox-environment logger (`4sp3ct.luau`), the API dump its mock is built from, plus the redaction and preflight helpers |
+| `catlog/` | the engine: CatLog's Roblox-environment logger (`catlog.luau`), the API dump its mock is built from, plus the redaction and preflight helpers |
 | `bot/runner.py` | spawns the bounded Lune engine with resource limits and classifies its run |
 | `catlog/redact.py` | comment cleaning and compile checking for bot output |
 | `bot/` | Discord front end |

@@ -944,6 +944,72 @@ local _xpcall = xpcall
 local _err = error
 local _load = load
 local _loadstr = loadstring or load
+
+-- Roblox's Luau caps each function at 200 local registers (parse-time);
+-- Lune's compiler accepts more, so scripts testing "local v1,...,v201"
+-- would get a chunk where real Roblox returns nil + "Out of local
+-- registers ... exceeded limit 200". loadstring calls this before
+-- returning a compiled chunk to keep that behavior faithful.
+local function over_local_register_cap(code)
+    -- strip comments and string contents so their text never counts
+    local clean = code
+        :gsub("%-%-%[%[.-%]%]", "")
+        :gsub("%-%-[^\n]*", "")
+        :gsub("%[%[.-%]%]", function(s) return (" "):rep(#s) end)
+        :gsub("%b\"\"", function(s) return (" "):rep(#s) end)
+        :gsub("%b''", function(s) return (" "):rep(#s) end)
+
+    local scopes = { 0 }
+    local pos = 1
+    local max_locals = 0
+    local kwords = { "local", "function", "do", "then", "repeat", "end", "until" }
+    while pos <= #clean do
+        local kw, kpos = nil, math.huge
+        for _, pat in _ipairs(kwords) do
+            local s = clean:find("%f[%a_]" .. pat .. "%f[^%w_]", pos)
+            if s and s < kpos then kw, kpos = pat, s end
+        end
+        if not kw then break end
+        if kw == "local" then
+            if clean:match("^%s*function%f[^%w_]", kpos + 5) then
+                scopes[#scopes] = scopes[#scopes] + 1
+                pos = kpos + 5
+            else
+                -- count declared names: commas+1 until '=' or newline
+                local seg = clean:sub(kpos + 5, kpos + 5 + 4000)
+                local stop = seg:find("[=\n\r]")
+                local list = seg:sub(1, (stop or #seg + 1) - 1)
+                local names = 0
+                for _ in list:gmatch(",") do names = names + 1 end
+                scopes[#scopes] = scopes[#scopes] + names + 1
+                pos = kpos + 5 + (stop and stop - 1 or #seg)
+            end
+            max_locals = math.max(max_locals, scopes[#scopes])
+        elseif kw == "function" then
+            -- params of the new function scope count toward its registers
+            table.insert(scopes, 0)
+            local rest = clean:sub(kpos)
+            local params = rest:match("^function[%s%w.:]*%(([^)]*)%)")
+            if params and params ~= "" and params ~= "..." then
+                local p = 0
+                for _ in params:gmatch("[%a_][%w_]*") do p = p + 1 end
+                scopes[#scopes] = scopes[#scopes] + p
+                max_locals = math.max(max_locals, scopes[#scopes])
+            end
+            pos = kpos + 8
+        elseif kw == "do" or kw == "then" or kw == "repeat" then
+            table.insert(scopes, 0)
+            pos = kpos + #kw
+        elseif kw == "end" or kw == "until" then
+            if #scopes > 1 then table.remove(scopes) end
+            pos = kpos + #kw
+        else
+            pos = kpos + #kw
+        end
+    end
+    return max_locals > 200
+end
+
 local _setfenv = setfenv
 local _getfenv = getfenv
 local dbg = debug or {}
@@ -16073,6 +16139,26 @@ loadstring = function(code, cname)
         code = code:gsub("while%s+wait%(%)%s+do%s*end", "while false do end")
         code =
             code:gsub("while%s+task%.wait%(%)%s+do%s*end", "while false do end")
+    end
+    -- Roblox caps each function at 200 local registers; Lune's compiler
+    -- accepts more, so scripts testing "local v1,...,v201" behavior would
+    -- see a chunk where real Roblox returns nil + "Out of local registers
+    -- ... exceeded limit 200". Reject the compile before returning it.
+    if _type(code) == "string" and over_local_register_cap(code) then
+        local cap_name = cname or "loadstring"
+        st.lctr = (st.lctr or 0) + 1
+        local varName = "load_" .. st.lctr
+        local cap_err =
+            "Luau: exceeded max local registers (200) in function " .. cap_name
+        out(
+            string.format(
+                "local %s, __lerr_%s = loadstring(%q)",
+                varName,
+                varName,
+                code:sub(1, 200)
+            )
+        )
+        return nil, cap_err
     end
     local chunk, e = _loadstr(code, cname or "loadstring", "t", env)
     if chunk and _type(chunk) == "function" then

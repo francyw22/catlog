@@ -39,7 +39,7 @@ class TraceDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'print', result.output)
 
     async def test_loadstr_crash_is_compilation_failure(self):
-        # Aspect writes a failed load into the dump itself as a
+        # CatLog writes a failed load into the dump itself as a
         # `CRASH IN LOADSTR` line; that is not a dump of real code.
         result = await self.run_fake_engine(
             b'--[[ banner ]]\nprint("CRASH IN LOADSTR: ", "syntax error")\n')
