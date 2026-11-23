@@ -12654,28 +12654,17 @@ type = function(...)
 end
 reg_c_func(type)
 error = function(msg, lvl)
-    local S = _tostring(msg or "")
-    if S == "" then
-        return
-    end
-    if
-        S:find("Anti%-Tamper")
-        or S:find("env logger")
-        or S:find("tampering")
-        or S:find("Tamper")
-        or S:find("Suspicious")
-        or S:find("invalid Lua signature")
-        or S:find("invalid Lua version")
-        or S:find("invalid Lua format")
-    then
-        out('error("' .. S .. '") -- sus line skipping')
-        return
-    end
-    local s = msg
-    if not s:find("arithmetic") then
-        if msg and S ~= "" then
+    -- Faithful to raw Luau: error(nil)/error()/error("") raise with a nil or
+    -- empty message (pcall returns false + nil/""), they do NOT silently
+    -- return; and no message is special-cased into suppression — that
+    -- spoofed tamper-style checks into passing. The dump still records the
+    -- error call, then the real raise happens below.
+    if _type(msg) == "string" then
+        if not msg:find("arithmetic") then
             out('error("' .. msg .. '")')
         end
+    elseif msg ~= nil then
+        out('error(' .. tostring(msg) .. ')')
     end
     local cleaned = _type(msg) == "string" and cleanpath(msg) or msg
     if lvl then
