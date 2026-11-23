@@ -43,6 +43,16 @@ To run the command-line router directly:
 python3 router.py input.lua output.lua
 ```
 
+## Phone (Android / Termux)
+
+The bundled `lune`/`lute` binaries are x86_64; on a phone the installer downloads the official aarch64 builds of the same versions and runs them in a Debian container (Termux is Bionic and cannot run glibc binaries natively). One command does a dump from anywhere:
+
+```bash
+crock script.lua out.lua
+```
+
+See [MOBILE.md](MOBILE.md) for the full guide — install, daily use, lute on the phone, the bot on the phone, updates and uninstall.
+
 ## Docker
 
 The Dockerfile installs the Linux Lune runtime, copies the native `lute` binary, installs the Python and Node dependencies, and starts the bot with:

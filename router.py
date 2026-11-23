@@ -17,7 +17,14 @@ ROOT = pathlib.Path(__file__).resolve().parent
 V1SEXY = ROOT / "v1sexy"
 
 _local = ("lune.exe" if sys.platform == "win32" else "lune")
-LUNE = ROOT / _local if (ROOT / _local).is_file() else shutil.which("lune") or "lune"
+_LUNE_EMBEDDED = ROOT / _local
+# LUNE_BIN lets a deployment override where the runtime lives: the bundled
+# binary is x86_64 Linux only, so a phone (aarch64, Termux/proot) points this
+# at its own aarch64 build of the same Lune 0.8.9 release instead.
+LUNE = (pathlib.Path(os.environ.get("LUNE_BIN"))
+        if os.environ.get("LUNE_BIN")
+        else _LUNE_EMBEDDED if _LUNE_EMBEDDED.is_file()
+        else shutil.which("lune") or "lune")
 
 TIME_RE = re.compile(r"Finished processing in ([\d.]+) seconds", re.I)
 
