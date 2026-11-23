@@ -115,6 +115,10 @@ case "x$1" in
 esac
 EOF
 chmod +x "$ROOTFS/usr/local/bin/crock"
+# `lute` and `lune` as plain commands inside the container, pointing at the
+# aarch64 binaries (the repo's x86_64 ones never enter the container).
+ln -sf /opt/crock-bin/lute "$ROOTFS/usr/local/bin/lute"
+ln -sf /opt/crock-bin/lune "$ROOTFS/usr/local/bin/lune"
 
 cat > "$ROOTFS/tmp/crock-selftest.sh" <<'EOF'
 set -e
