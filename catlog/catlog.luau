@@ -12978,9 +12978,9 @@ pcall = function(f, ...)
     end
     if #new_lines > 0 then
         _pcall_var_count = _pcall_var_count + 1
-        local okName = "ok_" .. _pcall_var_count
+        local okName = "cat_" .. _pcall_var_count
         _pcall_var_count = _pcall_var_count + 1
-        local errName = "err_" .. _pcall_var_count
+        local errName = "catmio_" .. _pcall_var_count
         local pfx = string.rep("    ", st.ind)
         table.insert(
             st.out,
@@ -13035,9 +13035,9 @@ xpcall = function(...)
     end
     if #new_lines > 0 then
         _pcall_var_count = _pcall_var_count + 1
-        local okName = "ok_" .. _pcall_var_count
+        local okName = "cat_" .. _pcall_var_count
         _pcall_var_count = _pcall_var_count + 1
-        local errName = "err_" .. _pcall_var_count
+        local errName = "catmio_" .. _pcall_var_count
         local pfx = string.rep("    ", st.ind)
         table.insert(
             st.out,
@@ -16109,8 +16109,8 @@ loadstring = function(code, cname)
     if _type(code) ~= "string" then
         local url = st.last_url
         st.last_url = nil
-        st.lctr = (st.lctr or 0) + 1
-        local varName = "load_" .. st.lctr
+        _pcall_var_count = _pcall_var_count + 1
+        local varName = "cat_" .. _pcall_var_count
         if url then
             out(
                 string.format(
@@ -16148,8 +16148,8 @@ loadstring = function(code, cname)
     -- ... exceeded limit 200". Reject the compile before returning it.
     if _type(code) == "string" and over_local_register_cap(code) then
         local cap_name = cname or "loadstring"
-        st.lctr = (st.lctr or 0) + 1
-        local varName = "load_" .. st.lctr
+        _pcall_var_count = _pcall_var_count + 1
+        local varName = "cat_" .. _pcall_var_count
         local cap_err =
             "Luau: exceeded max local registers (200) in function " .. cap_name
         out(
@@ -16165,13 +16165,13 @@ loadstring = function(code, cname)
     local chunk, e = _loadstr(code, cname or "loadstring", "t", env)
     if chunk and _type(chunk) == "function" then
         _pcall(_setfenv, chunk, env)
-        st.lctr = (st.lctr or 0) + 1
-        local varName = "load_" .. st.lctr
+        _pcall_var_count = _pcall_var_count + 1
+        local varName = "cat_" .. _pcall_var_count
         out(string.format("local %s = loadstring(%q)()", varName, code))
         return chunk
     end
-    st.lctr = (st.lctr or 0) + 1
-    local varName = "load_" .. st.lctr
+    _pcall_var_count = _pcall_var_count + 1
+    local varName = "cat_" .. _pcall_var_count
     local err_str = _type(e) == "string" and e or (_type(chunk) == "string" and chunk or "compile error")
     out(string.format("local %s, __lerr_%s = loadstring(%q)", varName, varName, code:sub(1,200)))
     return nil, err_str
