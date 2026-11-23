@@ -4214,12 +4214,11 @@ local function mkvar(obj, hint, thint, mname)
     local sfv = hint or _tostring(obj)
     local nm
     if _type(sfv) == "string" then
-        -- per-name counter: Players_1, Players_2... instead of a global
-        -- counter that makes unrelated services share one climb (Players_1,
-        -- ReplicatedStorage_2, HttpService_3 reads like a mislabeled list)
+        -- first use gets the clean name (Players, HttpService); a numbered
+        -- suffix only appears when the name is taken again (Part, Part_2)
         st.hctr = st.hctr or {}
         st.hctr[sfv] = (st.hctr[sfv] or 0) + 1
-        nm = sfv .. "_" .. st.hctr[sfv]
+        nm = st.hctr[sfv] == 1 and sfv or (sfv .. "_" .. st.hctr[sfv])
     else
         nm = "CL_" .. st.lctr
     end
@@ -8819,7 +8818,7 @@ mkpx = function(hint, isroot, parent)
                     (
                         st.propstore[px]
                         and st.propstore[px].ClassName == "Players"
-                    ) or pn2:match("^Players_%d+$")
+                    ) or pn2:match("^Players_%d*$")
                 then
                     pn2 = 'game:GetService("Players")'
                 end
