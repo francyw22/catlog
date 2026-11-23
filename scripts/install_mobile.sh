@@ -36,7 +36,13 @@ LUTE_ZIP_SHA="78638a2013f38e365b31272b60853eb74dc0e0e425a71d806c4930ebd004b318"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX_="${PREFIX:-/data/data/com.termux/files/usr}"
-ROOTFS="$PREFIX_/var/lib/proot-distro/installed-rootfs/$DISTRO"
+# proot-distro >= 5 keeps containers at containers/<name>/rootfs; older
+# releases used installed-rootfs/<name>. Check both: guessing only the legacy
+# path made the script try to re-install an existing container ("already
+# exists", exit 1 under set -e) instead of reusing it.
+PD_STATE="$PREFIX_/var/lib/proot-distro"
+ROOTFS="$PD_STATE/containers/$DISTRO/rootfs"
+LEGACY_ROOTFS="$PD_STATE/installed-rootfs/$DISTRO"
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -49,13 +55,16 @@ say "[1/7] Termux packages"
 pkg install -y proot-distro tar || die "pkg install failed (network?)"
 command -v tar >/dev/null 2>&1 || die "tar is missing: pkg install tar"
 
-if [ -d "$ROOTFS" ]; then
+if [ -d "$ROOTFS" ] || [ -d "$LEGACY_ROOTFS" ]; then
     say "[2/7] Debian container already present — reusing it"
 else
     say "[2/7] creating the Debian 12 container (downloads ~90 MB)"
     proot-distro install "$DISTRO"
+    # The new layout (containers/<name>/rootfs) is created by current
+    # releases; fall back to the legacy one for older proot-distro.
+    [ -d "$ROOTFS" ] || ROOTFS="$LEGACY_ROOTFS"
 fi
-[ -d "$ROOTFS" ] || die "container rootfs not at the expected path: $ROOTFS
+[ -d "$ROOTFS" ] || die "container rootfs not found under $PD_STATE
 check 'proot-distro list' for where it actually landed"
 
 say "[3/7] Debian packages (python3, node, glibc 2.36)"
