@@ -95,10 +95,12 @@ Un consejo extra: para sacarle jugo al teléfono, cambia el teclado a uno con fi
 
 ## Pegar comandos dentro del contenedor
 
-Al pegar varias líneas de golpe en la sesión de `proot-distro login debian`, la primera línea corre en primer plano y consume las siguientes como stdin: solo la primera y la última llegan a ejecutarse y las demás se pierden (el síntoma típico es `command not found` de algo que sí pegaste). No rompe nada, solo deja la instalación a medias. Dos formas de evitarlo:
+**Primero asegúrate de dónde estás.** La línea de `lute`/`crock` NO funciona en la shell de Termux (prompt `~/catlog $`): ahí `/opt` es read-only y salen errores como `mkdir: cannot create directory '/opt': Read-only file system`. Esos comandos son para **dentro del contenedor Debian** (prompt `root@localhost:~#`), al que se entra con `proot-distro login debian`. Termux solo se usa para: el instalador (`sh scripts/install_mobile.sh`) y el atajo `crock`.
+
+Además, al pegar varias líneas de golpe en la sesión del contenedor, la primera línea corre en primer plano y consume las siguientes como stdin: solo la primera y la última llegan a ejecutarse y las demás se pierden (el síntoma típico es `command not found` de algo que sí pegaste, o un `apt-get` que se traga el resto). No rompe nada, solo deja la instalación a medias. Dos formas de evitarlo:
 
 - Pega y ejecuta **una línea a la vez**, o
-- Usa una sola línea encadenada con `&&` (instalación manual de lute):
+- Usa una sola línea encadenada con `&&` (instalación manual de lute, ya logueado en Debian):
 
 ```bash
 mkdir -p /opt/crock-bin /tmp/crock-dl && cd /tmp/crock-dl && wget -q https://github.com/luau-lang/lute/releases/download/v1.0.0/lute-linux-aarch64.zip -O lute-arm.zip && echo "78638a2013f38e365b31272b60853eb74dc0e0e425a71d806c4930ebd004b318  lute-arm.zip" | sha256sum -c && unzip -o -q lute-arm.zip lute -d /opt/crock-bin && chmod +x /opt/crock-bin/lute && ln -sf /opt/crock-bin/lute /usr/local/bin/lute && lute --version
