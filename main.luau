@@ -12041,26 +12041,43 @@ local efuncs = {
         end
         return st._renv
     end,
-    getfenv = function(lvl)
-        local env = st.sandbox or _G
-        return _setmt({}, {
-            __index = function(t, k)
-                local v = rawget(env, k)
-                if v ~= nil then
-                    return v
-                end
-                return rawget(_G, k)
-            end,
-            __newindex = function(t, k, v)
-                rawset(env, k, v)
-                rawset(_G, k, v)
-            end,
-        })
+    getfenv = function(target)
+        -- Resolve real stack levels rather than silently accepting any number.
+        -- Never return Lune's host environment to the sandboxed script.
+        if target == nil then target = 1 end
+        if _type(target) == "number" then
+            if target ~= target or target < 0 then
+                error("invalid argument #1 to 'getfenv' (level must be non-negative)", 2)
+            end
+            if target == 0 then return st._script_env or st.sandbox end
+            local env = _getfenv(target + 1) -- account for this wrapper
+            if env == st.sandbox or (st._safe_envs and st._safe_envs[env]) then
+                return env
+            end
+            -- pcall and other C frames have a host environment in Lune;
+            -- Roblox exposes the script's global environment instead.
+            local frame = dbg.info(target + 1, "f")
+            if frame and dbg.info(frame, "s") == "[C]" then
+                return st._script_env or st.sandbox
+            end
+            error("invalid argument #1 to 'getfenv' (invalid level)", 2)
+        elseif _type(target) == "function" then
+            local env = _getfenv(target)
+            if env == st.sandbox or (st._safe_envs and st._safe_envs[env]) then
+                return env
+            end
+            -- Built-ins and engine wrappers must not reveal the host globals.
+            return st._script_env or st.sandbox
+        end
+        error("invalid argument #1 to 'getfenv' (number or function expected)", 2)
     end,
     setfenv = function(fn, env)
         if _type(fn) == "function" and _setfenv then
             _setmt(env, { __index = st.sandbox or _G })
-            return _setfenv(fn, env)
+            local result = _setfenv(fn, env)
+            st._safe_envs = st._safe_envs or {}
+            st._safe_envs[env] = true
+            return result
         end
         st.sandbox = env
         return env
@@ -12274,6 +12291,9 @@ local efuncs = {
         end
     end,
 }
+-- The sandbox wrapper represents the native getfenv for the compatibility
+-- debug API; it is still a Luau wrapper, not an actual C closure.
+reg_c_func(efuncs.getfenv)
 local function getinfo(f, options)
     options = options or "nSslf"
     local resolved_f = f
@@ -16884,6 +16904,10 @@ function catlog.dumpfile(inpath, outpath)
         print("load error: " .. _tostring(errfirst or "unknown"))
         return false
     end
+    -- Lune's loader copies the supplied globals into the compiled chunk's
+    -- actual environment. Record that table without exposing host globals.
+    st._script_env = _getfenv(chunk)
+    st._safe_envs = { [st._script_env] = true, [st.sandbox] = true }
     st.t_start = os.clock()
     st.virtual_time = 0
     st.task_queue = {}
