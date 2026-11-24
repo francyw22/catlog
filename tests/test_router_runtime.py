@@ -133,6 +133,28 @@ class RouterRuntimeTests(unittest.TestCase):
             self.assertIn('assert(true', trace)
             self.assertIn('body not observed', trace)
 
+    def test_debug_info_invalid_argument_and_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
+            source.write_text((Path(__file__).parent/'fixtures/debug-info-validation.luau').read_text())
+            ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=15)
+            self.assertTrue(ok, reason)
+            trace = out.read_text()
+            self.assertIn('print("ud")', trace)
+            self.assertNotIn('task.wait()', trace)
+            self.assertNotIn('error(', trace)
+
+    def test_non_yielding_loop_timeout_recovers_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
+            source.write_text('print("before loop"); while true do end')
+            ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=3)
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
+            trace = out.read_text()
+            self.assertIn('INCOMPLETE TRACE', trace)
+            self.assertIn('print("before loop")', trace)
+
     def test_position_independent_elf_interpreter_is_parsed(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'lune'

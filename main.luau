@@ -66,22 +66,22 @@ for _, enum_entry in ipairs(api_dump.Enums or {}) do
     end
     enum_data[ename] = { Items = items, ByName = by_name }
 end
-class_superclass["InternalSyncService"] = "Instance"
-class_members["InternalSyncService"] = {}
-class_superclass["AuroraHandle"] = "Object"
-class_members["AuroraHandle"] = {}
-class_superclass["AuroraScript"] = "LuaSourceContainer"
-class_members["AuroraScript"] = {}
-class_superclass["AuroraScriptService"] = "Instance"
-class_members["AuroraScriptService"] = {}
-class_superclass["InternalSyncItem"] = "Instance"
-class_members["InternalSyncItem"] = {}
-class_superclass["ConversationalAIAcceptanceService"] = "Instance"
-class_members["ConversationalAIAcceptanceService"] = {}
-class_superclass["AuroraService"] = "Instance"
-class_members["AuroraService"] = {}
-class_superclass["EmotesPages"] = "InventoryPages"
-class_members["EmotesPages"] = {}
+class_superclass["InternalSyncService"] = class_superclass["InternalSyncService"] or "Instance"
+class_members["InternalSyncService"] = class_members["InternalSyncService"] or {}
+class_superclass["AuroraHandle"] = class_superclass["AuroraHandle"] or "Object"
+class_members["AuroraHandle"] = class_members["AuroraHandle"] or {}
+class_superclass["AuroraScript"] = class_superclass["AuroraScript"] or "LuaSourceContainer"
+class_members["AuroraScript"] = class_members["AuroraScript"] or {}
+class_superclass["AuroraScriptService"] = class_superclass["AuroraScriptService"] or "Instance"
+class_members["AuroraScriptService"] = class_members["AuroraScriptService"] or {}
+class_superclass["InternalSyncItem"] = class_superclass["InternalSyncItem"] or "Instance"
+class_members["InternalSyncItem"] = class_members["InternalSyncItem"] or {}
+class_superclass["ConversationalAIAcceptanceService"] = class_superclass["ConversationalAIAcceptanceService"] or "Instance"
+class_members["ConversationalAIAcceptanceService"] = class_members["ConversationalAIAcceptanceService"] or {}
+class_superclass["AuroraService"] = class_superclass["AuroraService"] or "Instance"
+class_members["AuroraService"] = class_members["AuroraService"] or {}
+class_superclass["EmotesPages"] = class_superclass["EmotesPages"] or "InventoryPages"
+class_members["EmotesPages"] = class_members["EmotesPages"] or {}
 class_members["WrapLayer"]["TemporaryReferenceId"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Class", Name = "string {🛠️AvatarAppearance} {RobloxEngine}" } }
 class_members["BevelMesh"]["Bulge"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Class", Name = "number" } }
 class_members["BevelMesh"]["Bevel"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Class", Name = "number" } }
@@ -482,7 +482,8 @@ class_members["PackageLink"]["PackageGuid"] = { Type = "Property", ReadOnly = tr
 class_members["PackageLink"]["PackageIdSerialize"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Primitive", Name = "string" } }
 class_members["PackageLink"]["CanAutoUpdate"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Class", Name = "boolean {RobloxEngine}" } }
 class_members["StudioService"]["ShowPlaceVersionHistoryDialog"] = { Type = "Function" }
-class_members["DataModel"]["ReportInGoogleAnalytics"] = { Type = "Function" }
+-- Preserve the Studio-derived entry (including NotScriptable) if present.
+class_members["DataModel"]["ReportInGoogleAnalytics"] = class_members["DataModel"]["ReportInGoogleAnalytics"] or { Type = "Function" }
 class_members["VoiceChatInternal"]["SetSpeakerDevice"] = { Type = "Function" }
 class_members["VoiceChatInternal"]["GetSpeakerDevices"] = { Type = "Function" }
 class_members["UGCValidationService"]["GetImageTransparencyWithByteString"] = { Type = "Function" }
@@ -947,6 +948,7 @@ local _frozen_tables = {}
 local _rawset = rawset
 local _rawequal = rawequal
 local _pcall = pcall
+local _raw_error = error
 local _xpcall = xpcall
 local _err = error
 local _load = load
@@ -3601,6 +3603,20 @@ end
 local _print_history = {}
 local _print_window = 8
 local _loop_count = 0
+-- A yielding scheduler cannot interrupt a tight Luau loop on runtimes that
+-- lack debug.sethook. Keep an explicitly incomplete checkpoint so the outer
+-- process timeout can recover observations already made.
+local function checkpoint_trace(force)
+    if not st._checkpoint_path then return end
+    local now = os.clock()
+    if not force and st._checkpoint_time and now - st._checkpoint_time < 0.5 then return end
+    st._checkpoint_time = now
+    _pcall(function()
+        local header = "-- this was deobfuscated by catmio | https://discord.gg/2aDSEyhcq\n"
+            .. "-- Catmio: INCOMPLETE TRACE; execution was interrupted or is still running.\n"
+        fs.writeFile(st._checkpoint_path, header .. table.concat(st.out, "\n") .. "\n")
+    end)
+end
 local function out(str, noind)
     if st.limit_hit then
         return
@@ -3693,6 +3709,7 @@ local function out(str, noind)
             print(ln)
         end
     end
+    checkpoint_trace(false)
 end
 local function note(str)
     out("-- " .. _tostring(str or ""))
@@ -15017,7 +15034,15 @@ debug = {
         local elapsedTime = os.clock() - currentProfile.startTime
         return currentProfile.label,elapsedTime
     end,
-    info = function(thread_or_funcOrLevel, funcOrLevel_or_opts, opts_or_nil)
+    info = function(...)
+        -- Delegate argument checking to the actual Luau runtime, including
+        -- argument count, thread overload and exact error strings. Discard
+        -- the result: stack presentation below still uses CatLog's model.
+        local valid, validation_error = _pcall(dbg.info, ...)
+        if not valid then
+            _raw_error(validation_error, 0)
+        end
+        local thread_or_funcOrLevel, funcOrLevel_or_opts, opts_or_nil = ...
         local thread, fn, opts
         if _type(thread_or_funcOrLevel) == "thread" then
             thread = thread_or_funcOrLevel
@@ -16954,6 +16979,12 @@ function catlog.dumpfile(inpath, outpath)
     -- actual environment. Record that table without exposing host globals.
     st._script_env = _getfenv(chunk)
     st._safe_envs = { [st._script_env] = true, [st.sandbox] = true }
+    st._checkpoint_path = outpath or cfg.outfile
+    st._checkpoint_time = nil
+    checkpoint_trace(true)
+    -- The first observation should be checkpointed even if followed by an
+    -- infinite non-yielding loop before the next timer tick.
+    st._checkpoint_time = nil
     st.t_start = os.clock()
     st.virtual_time = 0
     st.task_queue = {}
@@ -17062,6 +17093,7 @@ function catlog.dumpfile(inpath, outpath)
     for k, v in _pairs(st.gassigns) do
         out(string.format("_G.%s = %s", safestr(k), ser(v)))
     end
+    st._checkpoint_path = nil
     local banner = "-- this was deobfuscated by catmio | https://discord.gg/2aDSEyhcq"
     table.insert(st.out, 1, banner)
     return catlog.save(outpath or cfg.outfile)

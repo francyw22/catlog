@@ -4,6 +4,7 @@ import logging
 import io
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -194,17 +195,11 @@ async def worker():
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
-            # Deliver every nonempty result, including partial output, using
-            # the same compact message. A partial filename and an in-file
-            # comment keep the limitation visible without a separate warning.
+            # Use the same randomized filename for complete and partial traces.
+            # Incomplete execution remains disclosed inside the attachment.
             if out_path.is_file() and out_path.stat().st_size > 0:
                 data = out_path.read_bytes()
-                safe_name = re.split(r"[/\\]", name)[-1]
-                safe_name = re.sub(r"[^\w. -]", "_", safe_name).strip(" .") or "script"
-                stem = re.sub(r"\.(lua|luau|txt)$", "", safe_name, flags=re.I)
-                if stem.lower().endswith((".lua", ".luau")):
-                    stem = stem.rsplit(".", 1)[0]
-                out_name = stem + (".lua" if ok else ".partial.lua")
+                out_name = f"catmio-{secrets.randbelow(10_000_000):07d}.lua"
                 if not ok:
                     first, separator, rest = data.partition(b"\n")
                     if separator:

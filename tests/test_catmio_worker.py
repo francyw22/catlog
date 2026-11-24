@@ -41,12 +41,12 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0][2], 'script.partial.lua')
+        self.assertRegex(sent[0][2], r'^catmio-\d{7}\.lua$')
         self.assertIn(b'INCOMPLETE TRACE', sent[0][3])
         kwargs = sent[0][1]
         self.assertNotIn('embed', kwargs)
         self.assertEqual(kwargs['content'],
-                         f"**`script.partial.lua`**\n\n`env logger` · `{len(sent[0][3].splitlines())} lines` · `{len(sent[0][3])/1024:.1f} KB` · `1.00s`")
+                         f"**`{sent[0][2]}`**\n\n`env logger` · `{len(sent[0][3].splitlines())} lines` · `{len(sent[0][3])/1024:.1f} KB` · `1.00s`")
 
     async def test_success_uses_requested_format_and_filename(self):
         msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
@@ -70,8 +70,8 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0][0], '**`pasted.lua`**\n\n`env logger` · `2 lines` · `0.0 KB` · `0.76s`')
-        self.assertEqual(sent[0][1], 'pasted.lua')
+        self.assertEqual(sent[0][0], f'**`{sent[0][1]}`**\n\n`env logger` · `2 lines` · `0.0 KB` · `0.76s`')
+        self.assertRegex(sent[0][1], r'^catmio-\d{7}\.lua$')
         self.assertEqual(sent[0][2], b'print(1)\nprint(2)\n')
         self.assertNotIn('embed', sent[0][3])
 
@@ -96,7 +96,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        self.assertEqual(sent[0][1], 'pasted.partial.lua')
+        self.assertRegex(sent[0][1], r'^catmio-\d{7}\.lua$')
         self.assertIn(b'INCOMPLETE TRACE', sent[0][2])
         self.assertIn('`env logger`', sent[0][0])
 
