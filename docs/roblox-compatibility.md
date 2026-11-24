@@ -64,3 +64,41 @@ ISO dates, UTC/local components, constructors and comparisons. Locale-based
 `FormatUniversalTime` and `FormatLocalTime` explicitly raise unsupported
 errors; the object is a Luau table, not native Roblox userdata. Timezone and
 error details may differ from Roblox and have not been verified in Studio.
+
+## Binary Studio plugins: extraction, not decompilation
+
+In Studio version `0.748.0.7481526`, `RobloxStudioBeta.exe` is an x86-64
+Windows PE executable of 223,949,776 bytes. `objdump` shows no COFF symbol
+table and references a separate PDB file that was not included in the bundle.
+It cannot be transformed automatically into the original Luau source: the
+native application contains compiled machine code, not a Luau script.
+
+The 9SliceEditor built-in `.rbxm` was inspected separately. Its binary chunks
+use Zstandard compression. The `Source` properties contained 2,934
+`ModuleScript` and 2 `Script` values of type 0x1d. In that sample all 2,936
+started with byte 14 and contain compiled Luau bytecode, **not text source**.
+They may include bundled dependencies and should not be counted as 2,936
+unique plugins. The old bundled Lune deserializer failed on this model, so
+this inspection used a small reader for the relevant binary chunks instead.
+
+To inspect a plugin's encoded scripts:
+
+```sh
+python3 -m pip install zstandard lz4  # optional dependencies for compressed chunks
+python3 scripts/extract_plugin_bytecode.py /path/to/plugin.rbxm /path/to/new-empty-directory
+```
+
+The output contains indexed `.luau-bytecode` blobs and their SHA-256 hashes;
+it is not decompiled source. The parser does not reconstruct instance paths,
+verify the plugin signature or load/execute its code. Do not run untrusted
+bytecode. The result is research input, **not** installed CatLog functionality;
+Studio APIs, UI, services and permissions would still need implementations and
+validation.
+
+A subsequent scan of all 114 built-in plugin models found 327,757 nonempty
+Source property occurrences. Of these, 321,945 were encoded as type 0x1d
+and began with byte 14; 5,812 were type 0x01 and decoded as UTF-8 text.
+SHA-256 deduplication found 16,848 unique type-0x1d values and 3,407 unique
+text values. Counts include repeated bundled dependencies and are not counts
+of independent features. Scanning binary chunks is not decompilation and does
+not establish that the text runs independently of the Roblox engine.
