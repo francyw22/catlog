@@ -194,47 +194,40 @@ async def worker():
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
-            if ok:
-                data = out_path.read_text(errors="ignore")
-                lines = data.count("\n") + 1
-                e = discord.Embed(color=GOOD, timestamp=datetime.now())
-                e.description = (
-                    f"**`{name}`**\n"
-                    f"`{ENGINE_LABEL[used]}` · `{lines:,} lines` · "
-                    f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`"
-                )
-                e.set_footer(text="Catmio")
-                out_name = re.sub(r"\.(lua|luau|txt)$", "", name, flags=re.I) + ".dump.lua"
-                with open(out_path, "rb") as fh:
-                    await safe_reply(
-                        message,
-                        content=message.author.mention,
-                        embed=e,
-                        file=discord.File(fh, filename=out_name),
-                        mention_author=True,
-                    )
+            # Deliver every nonempty result, including partial output, using
+            # the same compact message. A partial filename and an in-file
+            # comment keep the limitation visible without a separate warning.
+            if out_path.is_file() and out_path.stat().st_size > 0:
+                data = out_path.read_bytes()
+                safe_name = re.split(r"[/\\]", name)[-1]
+                safe_name = re.sub(r"[^\w. -]", "_", safe_name).strip(" .") or "script"
+                stem = re.sub(r"\.(lua|luau|txt)$", "", safe_name, flags=re.I)
+                if stem.lower().endswith((".lua", ".luau")):
+                    stem = stem.rsplit(".", 1)[0]
+                out_name = stem + (".lua" if ok else ".partial.lua")
+                if not ok:
+                    first, separator, rest = data.partition(b"\n")
+                    if separator:
+                        data = first + separator + b"-- Catmio: INCOMPLETE TRACE; execution stopped.\n" + rest
+                    else:
+                        data = b"-- Catmio: INCOMPLETE TRACE; execution stopped.\n" + data
+                lines = len(data.splitlines())
+                label = ENGINE_LABEL.get(used, str(used or "engine"))
+                content = (f"**`{out_name}`**\n\n"
+                           f"`{label}` · `{lines:,} lines` · "
+                           f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`")
+                with io.BytesIO(data) as fh:
+                    await safe_reply(message, content=content,
+                                     file=discord.File(fh, filename=out_name))
                 await unreact(message, "⏳")
-                await react(message, "✅")
             else:
-                label = f"skipped — took over {TIMEOUT}s" if reason == "timeout" else reason
+                # There is nothing to attach: do not claim an output exists.
+                label = f"skipped — took over {TIMEOUT}s" if reason == "timeout" else (reason or "no output was produced")
                 e = discord.Embed(color=WARN if reason == "timeout" else BAD,
                                   timestamp=datetime.now())
                 e.description = f"**`{name}`**\n{label}"
                 e.set_footer(text="Catmio")
-                # A saved trace after a coroutine failure is useful for research,
-                # but must be visibly marked partial, never reported as success.
-                if reason == router.INCOMPLETE_TRACE and out_path.is_file() and out_path.stat().st_size > 100:
-                    stem = re.sub(r"\.(lua|luau|txt)$", "", name, flags=re.I)
-                    data = out_path.read_bytes()
-                    first, separator, rest = data.partition(b"\n")
-                    labeled = first + separator + b"-- Catmio: INCOMPLETE TRACE; execution stopped.\n" + rest
-                    with io.BytesIO(labeled) as fh:
-                        await safe_reply(message, content=message.author.mention, embed=e,
-                                         file=discord.File(fh, filename=stem + ".partial.lua"),
-                                         mention_author=True)
-                else:
-                    await safe_reply(message, content=message.author.mention, embed=e,
-                                     mention_author=True)
+                await safe_reply(message, embed=e)
                 await unreact(message, "⏳")
                 await react(message, "⏱️" if reason == "timeout" else "❌")
 

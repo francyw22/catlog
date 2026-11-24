@@ -12,7 +12,7 @@ spec.loader.exec_module(legacy)
 
 
 class WorkerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_incomplete_trace_is_sent_with_warning(self):
+    async def test_incomplete_trace_is_sent_in_compact_format(self):
         msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
         attachment = SimpleNamespace(read=AsyncMock(return_value=b'print(1)'))
         job = {'message': msg, 'name': 'script.lua.txt', 'att': attachment,
@@ -41,11 +41,87 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0][2], 'script.lua.partial.lua')
+        self.assertEqual(sent[0][2], 'script.partial.lua')
         self.assertIn(b'INCOMPLETE TRACE', sent[0][3])
-        embed = sent[0][1]['embed']
-        self.assertIn('incomplete', embed.description.lower())
-        self.assertEqual(embed.footer.text, 'Catmio')
+        kwargs = sent[0][1]
+        self.assertNotIn('embed', kwargs)
+        self.assertEqual(kwargs['content'],
+                         f"**`script.partial.lua`**\n\n`env logger` · `{len(sent[0][3].splitlines())} lines` · `{len(sent[0][3])/1024:.1f} KB` · `1.00s`")
+
+    async def test_success_uses_requested_format_and_filename(self):
+        msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
+        job = {'message': msg, 'name': 'pasted.lua', 'att': None,
+               'url': None, 'engine': 'envlog', 'code': 'print(1)'}
+        q = asyncio.Queue()
+        await q.put(job)
+        async def ready(): pass
+        def succeed(inp, out, engine):
+            out.write_bytes(b'print(1)\nprint(2)\n')
+            return True, None, 0.76, engine
+        sent = []
+        async def capture(*args, **kwargs):
+            sent.append((kwargs['content'], kwargs['file'].filename, kwargs['file'].fp.read(), kwargs))
+        with patch.object(legacy, 'queue', q), patch.object(legacy.bot, 'wait_until_ready', ready), \
+             patch.object(legacy, 'react', AsyncMock()), patch.object(legacy, 'unreact', AsyncMock()), \
+             patch.object(legacy, 'safe_reply', capture), patch.object(legacy, '_dump_blocking', succeed):
+            task = asyncio.create_task(legacy.worker())
+            await asyncio.wait_for(q.join(), 10)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], '**`pasted.lua`**\n\n`env logger` · `2 lines` · `0.0 KB` · `0.76s`')
+        self.assertEqual(sent[0][1], 'pasted.lua')
+        self.assertEqual(sent[0][2], b'print(1)\nprint(2)\n')
+        self.assertNotIn('embed', sent[0][3])
+
+    async def test_small_partial_file_is_still_attached(self):
+        msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
+        job = {'message': msg, 'name': 'pasted.lua', 'att': None,
+               'url': None, 'engine': 'envlog', 'code': 'print(1)'}
+        q = asyncio.Queue()
+        await q.put(job)
+        async def ready(): pass
+        def incomplete(inp, out, engine):
+            out.write_text('print(1)')
+            return False, 'engine failed', 0.2, engine
+        sent = []
+        async def capture(*args, **kwargs):
+            sent.append((kwargs['content'], kwargs['file'].filename, kwargs['file'].fp.read()))
+        with patch.object(legacy, 'queue', q), patch.object(legacy.bot, 'wait_until_ready', ready), \
+             patch.object(legacy, 'react', AsyncMock()), patch.object(legacy, 'unreact', AsyncMock()), \
+             patch.object(legacy, 'safe_reply', capture), patch.object(legacy, '_dump_blocking', incomplete):
+            task = asyncio.create_task(legacy.worker())
+            await asyncio.wait_for(q.join(), 10)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(sent[0][1], 'pasted.partial.lua')
+        self.assertIn(b'INCOMPLETE TRACE', sent[0][2])
+        self.assertIn('`env logger`', sent[0][0])
+
+    async def test_no_output_does_not_claim_a_file_was_generated(self):
+        msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
+        job = {'message': msg, 'name': 'pasted.lua', 'att': None,
+               'url': None, 'engine': 'envlog', 'code': 'print(1)'}
+        q = asyncio.Queue()
+        await q.put(job)
+        async def ready(): pass
+        def no_output(inp, out, engine):
+            return False, 'compilation failed', 0.2, engine
+        sent = []
+        async def capture(*args, **kwargs):
+            sent.append(kwargs)
+        with patch.object(legacy, 'queue', q), patch.object(legacy.bot, 'wait_until_ready', ready), \
+             patch.object(legacy, 'react', AsyncMock()), patch.object(legacy, 'unreact', AsyncMock()), \
+             patch.object(legacy, 'safe_reply', capture), patch.object(legacy, '_dump_blocking', no_output):
+            task = asyncio.create_task(legacy.worker())
+            await asyncio.wait_for(q.join(), 10)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertNotIn('file', sent[0])
+        self.assertIn('compilation failed', sent[0]['embed'].description)
 
     async def test_l_accepts_large_txt_attachment(self):
         data = b'x' * (1701040)
