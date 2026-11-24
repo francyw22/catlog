@@ -257,7 +257,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # COROUTINE ERROR line is the user-facing status.
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
-                                       "TASK LIMIT REACHED:")) for line in diagnostics):
+                                       "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
                              None, "", [], time.monotonic() - started)
         if reason and reason.startswith("script error:"):
@@ -329,6 +329,8 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             return "a spawned task failed; the trace is incomplete"
         if line.startswith("TASK LIMIT REACHED:"):
             return "the task limit was reached; the trace is incomplete"
+        if line.startswith("FUNCTION BODY NOT OBSERVED:"):
+            return "a function body was not observed; the trace is incomplete"
         if line.startswith("[*] run status: script error:"):
             return _classify_script_error(line.split("script error:", 1)[1])
         if line == "[*] run status: script compilation failed":

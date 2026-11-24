@@ -1,0 +1,12 @@
+local GuiService = game:GetService("GuiService")
+local area = GuiService:GetInsetArea(Enum.ScreenInsets.CoreUISafeInsets)
+assert(typeof(area) == "Rect", "GetInsetArea must return a Rect")
+assert(typeof(area.Min) == "Vector2" and typeof(area.Max) == "Vector2")
+local size = area.Max - area.Min
+assert(typeof(size) == "Vector2" and size.X > 0 and size.Y > 0)
+assert(area.Width == size.X and area.Height == size.Y)
+local custom = Rect.new(Vector2.new(10, 20), Vector2.new(-2, -4))
+assert(custom.Min.X == -2 and custom.Min.Y == -4)
+assert(custom.Max.X == 10 and custom.Max.Y == 20)
+assert(custom.Width == 12 and custom.Height == 24)
+print("inset rect passed")

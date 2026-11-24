@@ -60,6 +60,23 @@ class RouterRuntimeTests(unittest.TestCase):
             self.assertIn('Unable to start', reason)
             self.assertNotIn(str(root), reason)
 
+    def test_external_timeout_recovers_only_new_partial_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
+            source.write_text('print("start")')
+            def timed_out_with_new_output(*args, **kwargs):
+                out.write_text('-- partial\nprint("observed")\n')
+                return None, 'timeout'
+            with patch.object(router, '_spawn', side_effect=timed_out_with_new_output):
+                ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=5)
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
+            self.assertTrue(out.exists())
+            with patch.object(router, '_spawn', return_value=(None, 'timeout')):
+                ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=5)
+            self.assertFalse(ok)
+            self.assertEqual(reason, 'timeout')
+
     def test_internal_timeout_does_not_report_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'input.lua'
@@ -101,6 +118,20 @@ class RouterRuntimeTests(unittest.TestCase):
             ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
             self.assertFalse(ok)
             self.assertEqual(reason, router.INCOMPLETE_TRACE)
+
+    def test_serializing_table_does_not_execute_its_callbacks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
+            source.write_text('local counter=0\n'
+                              'local t={callback=function() counter+=1 end}\n'
+                              'print(t)\n'
+                              'assert(counter == 0, "serialization executed callback")\n')
+            ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
+            trace = out.read_text()
+            self.assertIn('assert(true', trace)
+            self.assertIn('body not observed', trace)
 
     def test_position_independent_elf_interpreter_is_parsed(self):
         with tempfile.TemporaryDirectory() as tmp:

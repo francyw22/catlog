@@ -128,6 +128,11 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     engine = engine or detect(src)
 
     started = time.perf_counter()
+    try:
+        old_stat = out_path.stat()
+        old_output = (old_stat.st_ino, old_stat.st_size, old_stat.st_mtime_ns)
+    except FileNotFoundError:
+        old_output = None
 
     if engine == "prom":
         # main.js resolves ./mods and ./reversing relative to its own dir.
@@ -170,6 +175,17 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         )
 
     if code is None:
+        # The tracer can save a useful partial file before the external
+        # deadline (for example while finalizing lingering tasks). Do not
+        # mistake an old file for output from this run.
+        if engine == "envlog":
+            try:
+                current = out_path.stat()
+                identity = (current.st_ino, current.st_size, current.st_mtime_ns)
+                if current.st_size > 0 and identity != old_output:
+                    return False, INCOMPLETE_TRACE, timeout, engine
+            except FileNotFoundError:
+                pass
         return False, "timeout", timeout, engine
 
     took = time.perf_counter() - started
@@ -182,7 +198,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 
     # The engine may exit 0 and save a partial trace even when the sandbox
     # coroutine failed. Do not label it as a completed deobfuscation.
-    if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log):
+    if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
+                               or "FUNCTION BODY NOT OBSERVED:" in log):
         return False, INCOMPLETE_TRACE, took, engine
     if engine == "envlog" and "run status: script compilation failed" in log:
         return False, "Script compilation failed.", took, engine

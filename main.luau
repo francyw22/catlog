@@ -4340,6 +4340,15 @@ local function ser(val, depth, seen, inline)
     elseif t == "boolean" then
         return _tostring(val)
     elseif t == "function" then
+        if depth > 0 then
+            -- Table members are data, not callbacks to invoke while printing.
+            -- Running them changes script state and can create fake tasks.
+            if not st.function_body_unobserved then
+                st.function_body_unobserved = true
+                _print("FUNCTION BODY NOT OBSERVED: trace is incomplete")
+            end
+            return "function(...) --[[ body not observed ]] end"
+        end
         local saved_len = #st.out
         _pcall(val)
         local new_lines = {}
@@ -8318,6 +8327,19 @@ methods.GetGuiInset = function(self)
     local offset = Vector2.new(0, 0)
     return inset, offset
 end
+-- Approximate the viewport as a single usable rectangle in this headless
+-- mock. Studio documents a Rect return; actual insets depend on the device.
+methods.GetInsetArea = function(self, screenInsets)
+    local pn = st.reg[self] or "GuiService"
+    local view = st.propstore[workspace] and st.propstore[workspace].CurrentCamera
+    view = view and st.propstore[view] and st.propstore[view].ViewportSize
+    local width = view and view.X or 1920
+    local height = view and view.Y or 1080
+    local area = Rect.new(0, 0, width, height)
+    local v = mkvar(area, "insetArea")
+    out(string.format("local %s = %s:GetInsetArea(%s)", v, pn, ser(screenInsets)))
+    return area
+end
 methods.GetRequestQueueSize = function(self)
     local pn = st.reg[self] or "ContentProvider"
     out(string.format("%s:GetRequestQueueSize()", pn))
@@ -10677,6 +10699,24 @@ local function mktypecon(name)
                     )
                     stored.Width = stored.X
                     stored.Height = stored.Y
+                elseif name == "Rect" then
+                    local x1, y1, x2, y2
+                    if args[1] == nil and args[2] == nil then
+                        x1, y1, x2, y2 = 0, 0, 0, 0
+                    elseif _type(args[1]) == "table" and _type(args[2]) == "table"
+                        and typeof(args[1]) == "Vector2" and typeof(args[2]) == "Vector2" then
+                        x1, y1, x2, y2 = args[1].X, args[1].Y, args[2].X, args[2].Y
+                    elseif _type(args[1]) == "number" and _type(args[2]) == "number"
+                        and _type(args[3]) == "number" and _type(args[4]) == "number" then
+                        x1, y1, x2, y2 = args[1], args[2], args[3], args[4]
+                    else
+                        _err("invalid arguments to Rect.new", 2)
+                    end
+                    local minx, miny = math.min(x1, x2), math.min(y1, y2)
+                    local maxx, maxy = math.max(x1, x2), math.max(y1, y2)
+                    stored.Min = Vector2.new(minx, miny)
+                    stored.Max = Vector2.new(maxx, maxy)
+                    stored.Width, stored.Height = maxx - minx, maxy - miny
                 elseif name == "NumberRange" then
                     stored.Min = _tonumber(args[1]) or 0
                     stored.Max = _tonumber(args[2]) or stored.Min
@@ -13073,15 +13113,25 @@ local _invalidated_cache = {}
 local _cc_closures = {}
 task = _setmt({
     wait = function(dur)
-        if dur then
-            st.loopctr = (st.loopctr or 0) + 1
-            if st.loopctr > 100 then
-                error("timeout", 2)
-            end
+        if dur ~= nil and _type(dur) ~= "number" then
+            _err("invalid argument #1 to 'wait' (number expected)", 2)
+        end
+        if dur ~= nil then
             out(string.format("task.wait(%s)", ser(dur)))
         else
             out("task.wait()")
         end
+        -- Yield to the simulated scheduler; immediate nil made real scripts
+        -- take the wrong branch and could leave while-true tasks spinning.
+        local wait_dur = dur or 0.03
+        if wait_dur < 0.015 then wait_dur = 0.015 end
+        if not st._scheduler_running then
+            -- Engine imported by host code: no CatLog coroutine scheduler is
+            -- driving the caller, so do not suspend it permanently.
+            return wait_dur
+        end
+        local elapsed = _cor.yield("wait", wait_dur)
+        return _type(elapsed) == "number" and elapsed or wait_dur
     end,
     spawn = function(f, ...)
         local args = { ... }
@@ -16910,6 +16960,7 @@ function catlog.dumpfile(inpath, outpath)
     cancelled_threads = {}
     local resume_args = {}
     local main_dead = false
+    st._scheduler_running = true
     local ok, rerr = _xpcall(function()
         local co = _cor.create(chunk)
         if _sethook then
@@ -16997,6 +17048,7 @@ function catlog.dumpfile(inpath, outpath)
     end, function(er)
         return cleanpath(_tostring(er))
     end)
+    st._scheduler_running = false
     if not ok then
         note("terminated " .. (rerr or "unknown"))
     end

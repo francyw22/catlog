@@ -42,6 +42,7 @@ class TraceDiagnosticTests(unittest.IsolatedAsyncioTestCase):
     async def test_task_failures_and_limits_are_not_success(self):
         for diagnostic in ('TASK COROUTINE ERROR: arbitrary private content',
                            'TASK LIMIT REACHED: trace is incomplete',
+                           'FUNCTION BODY NOT OBSERVED: trace is incomplete',
                            'COROUTINE ERROR: arbitrary private content'):
             with self.subTest(diagnostic=diagnostic):
                 result = await self.run_fake_engine(b'print("partial")', diagnostic)

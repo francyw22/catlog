@@ -48,3 +48,13 @@ class RenderingTraceTests(unittest.TestCase):
         trace, output = self.run_fixture("builtin-compat.luau")
         self.assertIn('print("builtin compatibility passed")', trace)
         self.assertNotIn('assert(false', trace)
+
+    def test_gui_inset_rect_uses_studio_return_type(self):
+        trace, output = self.run_fixture("gui-inset-rect.luau")
+        self.assertIn('print("inset rect passed")', trace)
+        self.assertNotIn('assert(false', trace)
+
+    def test_task_wait_yields_and_resumes(self):
+        trace, output = self.run_fixture("task-wait-semantics.luau")
+        self.assertIn('print("task wait semantics passed")', trace)
+        self.assertNotIn('assert(false', trace)
