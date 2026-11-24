@@ -37,6 +37,7 @@ from discord.ext import commands
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catlog.redact import clean_output  # noqa: E402
+from catlog.output import brand_lua, random_name, FAILURE_MESSAGE  # noqa: E402
 
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
@@ -196,16 +197,14 @@ def _result_files(payload: bytes, filename: str = "catlog_result.lua") -> list[d
     """One file, or several **whole** ones if the result is too big to upload.
 
     Splitting is done at a safe point by ``chunker``: never inside a string, a
-    long bracket or a comment. Parts are named ``part1..N`` so the order is
-    obvious, and each part is plain text you can concatenate back together.
+    long bracket or a comment. Files are sent in their original order, and
+    each keeps the same random naming scheme.
     """
     if len(payload) <= PART_LIMIT:
-        return [discord.File(fp=io.BytesIO(payload), filename=filename)]
+        return [discord.File(fp=io.BytesIO(payload), filename=random_name(filename))]
     parts = split_safe(payload.decode("utf-8", "replace"), PART_LIMIT)
-    stem = filename.rsplit(".", 1)[0]
     return [discord.File(fp=io.BytesIO(part.encode("utf-8")),
-                         filename=f"{stem}_part{i + 1}.lua")
-            for i, part in enumerate(parts)]
+                         filename=random_name(filename)) for part in parts]
 
 
 def _preview_text(payload: bytes) -> str:
@@ -319,6 +318,8 @@ def register(b: CatLogBot) -> None:
                         payload = clean_output(payload.decode("utf-8", "replace")).encode("utf-8")
                     except Exception:                      # noqa: BLE001
                         LOG.warning("could not strip comments; sending as-is")
+                if payload:
+                    payload = brand_lua(payload)
                 embed = _result_embed(result, source_name, b.cfg)
                 if extras:
                     embed.add_field(
@@ -336,34 +337,18 @@ def register(b: CatLogBot) -> None:
                     # of the archive, untouched, so nothing is lost and no unzip
                     # step is needed on your side.
                     for name, blob in extras[:max(0, 10 - len(files))]:
-                        files.append(discord.File(fp=io.BytesIO(blob), filename=name))
-                    # No .bin payloads alongside the result: what the user asked
-                    # for is the traced source. Fragments only when the run died
-                    # before producing any result of its own.
-                    note = []
-                    if len(files) > 1:
-                        note.append(f"the result is large, so it is in {len(files)} parts")
-                    if extras:
-                        note.append(f"plus {len(extras[:9])} other file(s) from the zip")
-                    content = _preview_text(payload)
-                    if note:
-                        content = (content + "\n\n" if content else "") + "Uploaded: " + ", ".join(note) + "."
-                    await ctx.reply(
-                        content=content or None,
-                        files=files,
-                        view=views.ResultView(owner_id=ctx.author.id, result_bytes=payload,
-                                              output_name=result.output_name or "catlog_result.lua",
-                                              status=result.status, seconds=result.seconds,
-                                              links=b.links))
+                        files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
                     if result.ok:
-                        # On success, the preview + attachment replaces the
-                        # redundant "CatLog finished" embed.
-                        await thinking.delete()
+                        content = (f"**`{files[0].filename}`**\n\n`env logger` · "
+                                   f"`{len(payload.splitlines()):,} lines` · "
+                                   f"`{len(payload)/1024:.1f} KB` · `{result.seconds:.2f}s`")
                     else:
-                        await thinking.edit(embed=embed)
+                        content = f"**`{files[0].filename}`**\n\n{FAILURE_MESSAGE}"
+                    await ctx.reply(content=content, files=files, mention_author=False)
+                    await thinking.delete()
                 else:
                     if result.recovered:
-                        files = [discord.File(fp=io.BytesIO(blob), filename=name)
+                        files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
                                  for name, blob in result.recovered[:10]]
                         await ctx.reply(content="Recovered runtime artifacts (not necessarily original source):",
                                         files=files, mention_author=False)
@@ -450,7 +435,7 @@ def register(b: CatLogBot) -> None:
                     embed=ui.embed("Fetched", f"`{ui.clip(name, 200)}` · "
                                    f"{ui.human_bytes(len(result.data))}",
                                    footer="Sent exactly as received · .l to run it through CatLog"),
-                    file=discord.File(fp=io.BytesIO(result.data), filename=name[:80]))
+                    file=discord.File(fp=io.BytesIO(result.data), filename=random_name(name)))
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()

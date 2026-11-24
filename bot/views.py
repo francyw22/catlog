@@ -9,6 +9,7 @@ from __future__ import annotations
 import discord
 
 from . import ui
+from catlog.output import random_name
 
 # ---------------------------------------------------------------------------
 # Result panel
@@ -39,7 +40,7 @@ class ResultView(discord.ui.View):
     @discord.ui.button(label="Download again", style=discord.ButtonStyle.primary, emoji="📄")
     async def download(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
         await interaction.response.send_message(
-            file=discord.File(fp=_bytes_io(self.result_bytes), filename=self.output_name),
+            file=discord.File(fp=_bytes_io(self.result_bytes), filename=random_name(self.output_name)),
             ephemeral=True)
 
     @discord.ui.button(label="Details", style=discord.ButtonStyle.secondary, emoji="🔎")

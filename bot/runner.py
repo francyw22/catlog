@@ -230,7 +230,8 @@ async def run_job(source: bytes, *, timeout: int = 180,
             await proc.wait()
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            return JobResult(False, "the engine ran out of time", None, "", [],
+            data = output_path.read_bytes() if output_path.is_file() and output_path.stat().st_size <= max_output else None
+            return JobResult(False, "the engine ran out of time", data, "result.lua", [],
                              time.monotonic() - started)
         stdout_text = out.decode("utf-8", "replace")
         stderr_text = err.decode("utf-8", "replace")
@@ -240,7 +241,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
         if proc.returncode:
             return JobResult(False,
                              reason or status or "the engine could not complete the run",
-                             None, "", [], time.monotonic() - started)
+                             data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         # A script that never compiled is not a dump. Aspect writes the load
         # failure itself into the dump as a `CRASH IN LOADSTR` line (followed
         # by a `terminated` note), so the engine's exit code alone cannot tell
@@ -249,7 +250,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
             return JobResult(False, "script compilation failed", None, "", [],
                              time.monotonic() - started)
         if re.search(rb"(?m)^\s*-- (?:timed out after|terminated |file size limit)", data):
-            return JobResult(False, "execution stopped; the trace is incomplete", None, "", [],
+            return JobResult(False, "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [],
                              time.monotonic() - started)
         # A script whose coroutine died on a runtime error is likewise not a
         # success: the engine exits 0 and can still save a partial trace, so
@@ -259,9 +260,9 @@ async def run_job(source: bytes, *, timeout: int = 180,
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
-                             None, "", [], time.monotonic() - started)
+                             data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         if reason and reason.startswith("script error:"):
-            return JobResult(False, reason, None, "", [],
+            return JobResult(False, reason, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [],
                              time.monotonic() - started)
         if len(data) > max_output:
             return JobResult(False,

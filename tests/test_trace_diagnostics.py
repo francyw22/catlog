@@ -47,7 +47,7 @@ class TraceDiagnosticTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(diagnostic=diagnostic):
                 result = await self.run_fake_engine(b'print("partial")', diagnostic)
                 self.assertFalse(result.ok)
-                self.assertIsNone(result.output)
+                self.assertEqual(result.output, b'print(\"partial\")')
                 self.assertNotIn('private content', result.status)
 
     async def test_loadstr_crash_is_compilation_failure(self):

@@ -4,7 +4,6 @@ import logging
 import io
 import os
 import re
-import secrets
 import subprocess
 import sys
 import time
@@ -16,6 +15,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
+from catlog.output import brand_lua, random_name, FAILURE_MESSAGE
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -195,22 +195,18 @@ async def worker():
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
-            # Use the same randomized filename for complete and partial traces.
-            # Incomplete execution remains disclosed inside the attachment.
+            # All dump engines and input types use the same result format.
             if out_path.is_file() and out_path.stat().st_size > 0:
-                data = out_path.read_bytes()
-                out_name = f"catmio-{secrets.randbelow(10_000_000):07d}.lua"
-                if not ok:
-                    first, separator, rest = data.partition(b"\n")
-                    if separator:
-                        data = first + separator + b"-- Catmio: INCOMPLETE TRACE; execution stopped.\n" + rest
-                    else:
-                        data = b"-- Catmio: INCOMPLETE TRACE; execution stopped.\n" + data
+                data = brand_lua(out_path.read_bytes())
+                out_name = random_name("result.lua")
                 lines = len(data.splitlines())
                 label = ENGINE_LABEL.get(used, str(used or "engine"))
-                content = (f"**`{out_name}`**\n\n"
-                           f"`{label}` · `{lines:,} lines` · "
-                           f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`")
+                if ok:
+                    content = (f"**`{out_name}`**\n\n"
+                               f"`{label}` · `{lines:,} lines` · "
+                               f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`")
+                else:
+                    content = f"**`{out_name}`**\n\n{FAILURE_MESSAGE}"
                 with io.BytesIO(data) as fh:
                     await safe_reply(message, content=content,
                                      file=discord.File(fh, filename=out_name))
