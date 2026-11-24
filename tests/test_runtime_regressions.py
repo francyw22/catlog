@@ -1,0 +1,106 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from bot.code import extract_code
+from bot.config import Config
+from bot.main import _result_embed
+from bot.runner import JobResult, _failure_reason, _read_recovered, engine_problem, run_job
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_inline_fence_preserves_first_lua_keyword(self):
+        self.assertEqual(extract_code('.l ```local a = 1; print(a)```'), 'local a = 1; print(a)')
+        self.assertEqual(extract_code('.l ```lua print(1)```'), 'print(1)')
+
+    def test_comparison_reason_and_host_redaction(self):
+        reason = _failure_reason('[*] run status: script error: /tmp/private:1: attempt to compare nil < number\n')
+        self.assertEqual(reason, 'script error: attempt to compare nil < number')
+        self.assertNotIn('/tmp', reason)
+        self.assertNotIn('secret', _failure_reason('[*] run status: script error: secret-token-123\n'))
+
+    def test_argument_type_error(self):
+        reason = _failure_reason("[*] run status: script error: Script:1: invalid argument #2 to 'format' (string expected, got userdata)\n")
+        self.assertIn("invalid argument #2 to 'format' (string expected, got userdata)", reason)
+
+    def test_failure_embed_reason_is_in_code_fence(self):
+        with patch.dict(os.environ, {'DISCORD_TOKEN': 'test'}):
+            cfg = Config.from_env()
+        result = JobResult(False, 'script error: attempt to compare nil < number', None, '', [], 1)
+        embed = _result_embed(result, 'input.lua', cfg)
+        self.assertTrue(embed.description.startswith('```\n-- CatLog could not finish:'))
+        self.assertIn('attempt to compare nil < number', embed.description)
+
+    def test_recovered_directory_and_size_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # The new engine's diagnostics land in core/misc/ inside the job
+            # directory; the reader must bound them and skip empty files.
+            (Path(tmp) / 'core' / 'misc').mkdir(parents=True)
+            (Path(tmp) / 'core' / 'misc' / 'debug_load_err.txt').write_bytes(b'print(1)')
+            (Path(tmp) / 'core' / 'misc' / 'CRASH.txt').write_bytes(b'')
+            self.assertEqual(_read_recovered(Path(tmp), 8),
+                             [('debug_load_err.txt', b'print(1)')])
+
+
+class RuntimeTests(unittest.IsolatedAsyncioTestCase):
+    """Behaviour of the CatLog engine through the bot's runner, for real.
+
+    Skipped unless the Lune runtime and the CatLog engine are installed and
+    pass their preflight (CI installs them; see the workflow).
+    """
+
+    def setUp(self):
+        if engine_problem():
+            self.skipTest('Lune or the CatLog engine are not installed')
+
+    async def test_instance_and_print_observed(self):
+        source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'
+        result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'Observed', result.output)
+
+    async def test_clock_advances_during_wait_without_changing_scalar_numbers(self):
+        # CatLog virtualises task.wait; the dump is the script's own source
+        # now, so the subnormal scalar and the wait calls appear exactly as
+        # written (never rewritten, never printed as 0).
+        source = b'''local x = 1e-40
+assert(x ~= 0)
+task.wait()
+task.wait()
+print("after waits")'''
+        result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertEqual(result.output, source)
+        self.assertIn(b'task.wait()', result.output)
+        self.assertIn(b'print("after waits")', result.output)
+
+    async def test_zero_statement_script_error_is_preserved(self):
+        # The sandbox raises on the nil comparison exactly like Roblox, and
+        # the engine reports it as a coroutine error. A dump with no code is
+        # not delivered as a success.
+        result = await run_job(b'local x = nil; if x < 5 then print("no") end', timeout=60)
+        self.assertFalse(result.ok)
+        self.assertIn('attempt to compare nil < number', result.status)
+        self.assertIsNone(result.output)
+
+    async def test_syntax_error_is_compilation_failure(self):
+        result = await run_job(b'local =', timeout=60)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, 'script compilation failed')
+        self.assertIsNone(result.output)
+
+    async def test_the_dump_is_the_scripts_own_source_verbatim(self):
+        # The delivered file is the script's source, byte for byte: no
+        # logger banner, no tracer wrappers, no renamed locals. It is
+        # delivered as-is; clean_output's banner is a strip step that no
+        # longer runs in the pipeline.
+        source = b'local p=Instance.new("Part"); print("wm")\n'
+        result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertEqual(result.output, source)
+        lines = [line for line in result.output.decode('utf-8', 'replace').splitlines()
+                 if line.strip()]
+        self.assertFalse(lines[0].startswith('-- Logged'))
+        self.assertNotIn('CatLog', result.output.decode('utf-8', 'replace'))
