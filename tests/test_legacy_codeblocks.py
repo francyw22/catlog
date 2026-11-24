@@ -67,6 +67,20 @@ class CodeblockTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('inside.test', stripped)
         self.assertIn('https://outside.test/file.lua', stripped)
 
+    async def test_rendering_probe_in_codeblock_runs_through_legacy_envlog(self):
+        src = (ROOT / "tests" / "fixtures" / "rendering-probe.luau").read_text()
+        jobs = await legacy.gather_jobs(message('.l ```lua\n' + src + '\n```'))
+        self.assertEqual(len(jobs), 1)
+        code = await legacy.fetch_source(jobs[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            inp, out = Path(tmp) / 'script.lua', Path(tmp) / 'trace.lua'
+            inp.write_text(code)
+            ok, why, _, _ = legacy._dump_blocking(inp, out, 'envlog')
+            self.assertTrue(ok, why)
+            trace = out.read_text()
+            self.assertIn('print("ud", "")', trace)
+            self.assertNotIn('print("dtc"', trace)
+
     async def test_pasted_hook_probe_produces_observed_trace(self):
         src = '''local function isHooked()
   local ok, info = pcall(debug.getinfo, getfenv, "S")

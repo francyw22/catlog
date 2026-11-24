@@ -57,6 +57,10 @@ print("hello")
 The resulting file records operations observed while executing in CatLog's
 mock environment. It is not necessarily the original source, a complete
 execution, or the behavior of real Roblox; untaken branches are not recovered.
+Protected calls still run during tracing, but CatLog no longer adds synthetic
+`pcall`/`xpcall` wrappers to the output. Some `do ... end` scopes are inserted
+to keep large traces within Luau's local-variable limit. Without the original
+error handling a trace may compile but fail or behave differently when replayed.
 
 ## Phone (Android / Termux)
 

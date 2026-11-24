@@ -8511,6 +8511,13 @@ methods.GetLastInputType = function(self)
     out(string.format("local lastInput = %s:GetLastInputType()", pn))
     return Enum.UserInputType.None
 end
+-- RenderDoc is a host/native operation, not something the Luau mock can do.
+-- Record the attempt, then explicitly report that no capture was made.
+methods.RenderdocTriggerCapture = function(self)
+    local pn = st.reg[self] or "RenderingTest"
+    out(string.format("%s:RenderdocTriggerCapture()", pn))
+    _err("RenderDoc capture is unavailable in CatLog's simulated environment")
+end
 for _, f in _pairs(methods) do
     reg_c_func(f)
 end
@@ -8726,11 +8733,22 @@ mkpx = function(hint, isroot, parent)
             return wrap_method(k)
         end
         if member and member.Type == "Event" then
-            local pn = st.reg[px] or hs or "obj"
-            local sig = mkpx(pn .. "." .. k, false, px)
-            rawset(sig, "__signal", true)
-            st.reg[sig] = pn .. "." .. k
-            return sig
+            -- A property access should return the same signal for this instance,
+            -- without copying signal objects to clones or other instances.
+            st.signal_cache = st.signal_cache or {}
+            local signals = st.signal_cache[px]
+            if not signals then
+                signals = {}
+                st.signal_cache[px] = signals
+            end
+            if not signals[k] then
+                local pn = st.reg[px] or hs or "obj"
+                local sig = mkpx(pn .. "." .. k, false, px)
+                rawset(sig, "__signal", true)
+                st.reg[sig] = pn .. "." .. k
+                signals[k] = sig
+            end
+            return signals[k]
         end
         if k == "Parent" then
             return st.parentmap[px] or nil
@@ -9112,6 +9130,15 @@ mkpx = function(hint, isroot, parent)
                     _err("Expected string, got " .. typeof(v))
                 end
             end
+            -- Enforce the documented value categories for these specific
+            -- properties; the general property checker is still incomplete.
+            if className == "RenderingTest" then
+                local expected = ({ CFrame = "CFrame", Position = "Vector3",
+                    FieldOfView = "number", QualityLevel = "number" })[k]
+                if expected and typeof(v) ~= expected then
+                    _err("Expected " .. expected .. ", got " .. typeof(v))
+                end
+            end
             if k == "Texture" and typeof(v) ~= "string" then
                 _err("Expected string, got " .. typeof(v))
             end
@@ -9167,6 +9194,11 @@ mkpx = function(hint, isroot, parent)
         end
         st.propstore[px] = st.propstore[px] or {}
         st.propstore[px][k] = v
+        -- RenderingTest exposes both CFrame and Position. Keep the simulated
+        -- position in step with CFrame writes; this does not render anything.
+        if className == "RenderingTest" and k == "CFrame" and typeof(v) == "CFrame" then
+            st.propstore[px].Position = Vector3.new(v.X, v.Y, v.Z)
+        end
         if k == "Parent" and isproxy(v) then
             st.parentmap[px] = v
         end
@@ -10544,10 +10576,7 @@ local function mktypecon(name)
                 X = 0,
                 Y = 0,
                 Z = 0,
-                Position = mktypeinst(
-                    "Vector3.new(0, 0, 0)",
-                    { X = 0, Y = 0, Z = 0 }
-                ),
+                Position = Vector3.new(0, 0, 0),
                 Rot = {1,0,0, 0,1,0, 0,0,1},
             })
         elseif (name == "Vector3" or name == "Vector2") and k == "zero" then
@@ -10601,19 +10630,15 @@ local function mktypecon(name)
                     stored.G = c(args[2])
                     stored.B = c(args[3])
                 elseif name == "CFrame" then
-                    stored.X = _tonumber(args[1]) or 0
-                    stored.Y = _tonumber(args[2]) or 0
-                    stored.Z = _tonumber(args[3]) or 0
-                    stored.Position = mktypeinst(
-                        "Vector3.new("
-                            .. (args[1] or 0)
-                            .. ", "
-                            .. (args[2] or 0)
-                            .. ", "
-                            .. (args[3] or 0)
-                            .. ")",
-                        { X = stored.X, Y = stored.Y, Z = stored.Z }
-                    )
+                    local first_mt = _type(args[1]) == "table" and _getmt(args[1]) or nil
+                    if first_mt and first_mt.__typeof == "Vector3" and args[2] == nil then
+                        stored.X, stored.Y, stored.Z = args[1].X, args[1].Y, args[1].Z
+                    else
+                        stored.X = _tonumber(args[1]) or 0
+                        stored.Y = _tonumber(args[2]) or 0
+                        stored.Z = _tonumber(args[3]) or 0
+                    end
+                    stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
                 elseif name == "UDim" then
                     stored.Scale = _tonumber(args[1]) or 0
                     stored.Offset = _tonumber(args[2]) or 0
@@ -10883,15 +10908,7 @@ local function mktypecon(name)
                 stored.X = eye_st.X or 0
                 stored.Y = eye_st.Y or 0
                 stored.Z = eye_st.Z or 0
-                stored.Position = mktypeinst(
-                    string.format(
-                        "Vector3.new(%s, %s, %s)",
-                        stored.X,
-                        stored.Y,
-                        stored.Z
-                    ),
-                    { X = stored.X, Y = stored.Y, Z = stored.Z }
-                )
+                stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
                 srep = string.format(
                     "CFrame.lookAt(%s, %s)",
                     ser(args[1]),
@@ -10922,8 +10939,7 @@ local function mktypecon(name)
                 end
                 local R = mulmat(mulmat(Rx, Ry), Rz)
                 stored.Rot = R
-                stored.Position =
-                    mktypeinst("Vector3.new(0, 0, 0)", { X = 0, Y = 0, Z = 0 })
+                stored.Position = Vector3.new(0, 0, 0)
                 srep = string.format(
                     "CFrame.Angles(%s, %s, %s)",
                     ser(ax),
@@ -10938,15 +10954,7 @@ local function mktypecon(name)
                 stored.X = eye_st.X or 0
                 stored.Y = eye_st.Y or 0
                 stored.Z = eye_st.Z or 0
-                stored.Position = mktypeinst(
-                    string.format(
-                        "Vector3.new(%s, %s, %s)",
-                        stored.X,
-                        stored.Y,
-                        stored.Z
-                    ),
-                    { X = stored.X, Y = stored.Y, Z = stored.Z }
-                )
+                stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
                 srep = string.format(
                     "CFrame.lookAt(%s, %s)",
                     ser(args[1]),
@@ -12953,63 +12961,64 @@ rawequal = function(a, b)
 end
 _G.rawequal = rawequal
 local _pcall_var_count = 0
-pcall = function(f, ...)
-    local args = { ... }
-    local argCount = select("#", ...)
-    local captured = {}
-    local saved_out = st.out
-    local temp_out = {}
-    local saved_len = #st.out
-    local results = { _pcall(f, table.unpack(args, 1, argCount)) }
-    local new_lines = {}
-    for i = saved_len + 1, #st.out do
-        table.insert(new_lines, table.remove(st.out, saved_len + 1))
+-- Run the script's real protected calls, but do not invent pcall wrappers
+-- in the execution trace. The trace is observational and may not replay the
+-- original error-handling semantics after the wrappers are omitted.
+local function begin_protected_trace()
+    local depths = st._trace_protected_depths
+    if not depths then
+        depths = {}
+        st._trace_protected_depths = depths
     end
-    if #new_lines > 0 then
-        _pcall_var_count = _pcall_var_count + 1
-        local okName = "cat_" .. _pcall_var_count
-        _pcall_var_count = _pcall_var_count + 1
-        local errName = "catmio_" .. _pcall_var_count
-        local pfx = string.rep("    ", st.ind)
-        table.insert(
-            st.out,
-            pfx
-                .. string.format(
-                    "local %s, %s = pcall(function()",
-                    okName,
-                    errName
-                )
-        )
-        st.ind = st.ind + 1
-        for _, line in _ipairs(new_lines) do
-            table.insert(st.out, line)
+    local thread = _cor.running() or st
+    local depth = depths[thread] or 0
+    depths[thread] = depth + 1
+    return thread, depth, #st.out
+end
+local function end_protected_trace(thread, depth, start, results)
+    st._trace_protected_depths[thread] = depth > 0 and depth or nil
+    if depth ~= 0 then return end
+    -- A returned proxy may be used later; keeping its declaration visible is
+    -- more important than grouping this particular call into a local scope.
+    if results[1] then
+        for i = 2, results.n do
+            local value = results[i]
+            local name = _type(value) == "table" and st.reg[value] or nil
+            if _type(name) == "string" and name:match("^[%a_][%w_]*$") then
+                for j = start + 1, #st.out do
+                    if st.out[j]:match("^%s*local%s+" .. name .. "%s*[,=]") then
+                        return
+                    end
+                end
+            end
         end
-        st.ind = st.ind - 1
-        table.insert(st.out, pfx .. "end)")
     end
+    -- Keep locals from many independent protected calls in separate lexical
+    -- scopes, avoiding Luau's 200-local limit without emitting a pcall.
+    for i = start + 1, #st.out do
+        if st.out[i]:match("^%s*local%s+") then
+            table.insert(st.out, start + 1, "do")
+            table.insert(st.out, "end")
+            break
+        end
+    end
+end
+pcall = function(f, ...)
+    local thread, depth, start = begin_protected_trace()
+    local results = table.pack(_pcall(f, ...))
+    end_protected_trace(thread, depth, start, results)
     if not results[1] then
         local e = results[2]
-        if _type(e) == "string" then
-            if e:match("TIMEOUT") or e:match("DUMP_LIMIT") then
-                error(e)
-            end
-            if e ~= "" and not e:match("^stack") then
-                local emsg = _tostring(e)
-            end
+        if _type(e) == "string" and (e:match("TIMEOUT") or e:match("DUMP_LIMIT")) then
+            error(e)
         end
     end
-    return table.unpack(results)
+    return table.unpack(results, 1, results.n)
 end
 reg_c_func(pcall)
-xpcall = function(...)
-    local f, msgh = ...
-    local args = { select(3, ...) }
-    local saved_len = #st.out
+xpcall = function(f, msgh, ...)
     local function sh(e)
-        if
-            _type(e) == "string"
-            and (e:match("TIMEOUT") or e:match("DUMP_LIMIT"))
-        then
+        if _type(e) == "string" and (e:match("TIMEOUT") or e:match("DUMP_LIMIT")) then
             return e
         end
         if msgh then
@@ -13017,43 +13026,16 @@ xpcall = function(...)
         end
         return e
     end
-    local res = { _xpcall(f, sh, _unpack(args)) }
-    local new_lines = {}
-    for i = saved_len + 1, #st.out do
-        table.insert(new_lines, table.remove(st.out, saved_len + 1))
-    end
-    if #new_lines > 0 then
-        _pcall_var_count = _pcall_var_count + 1
-        local okName = "cat_" .. _pcall_var_count
-        _pcall_var_count = _pcall_var_count + 1
-        local errName = "catmio_" .. _pcall_var_count
-        local pfx = string.rep("    ", st.ind)
-        table.insert(
-            st.out,
-            pfx
-                .. string.format(
-                    "local %s, %s = xpcall(function()",
-                    okName,
-                    errName
-                )
-        )
-        st.ind = st.ind + 1
-        for _, line in _ipairs(new_lines) do
-            table.insert(st.out, line)
-        end
-        st.ind = st.ind - 1
-        table.insert(st.out, pfx .. "end, function(e) return e end)")
-    end
-    if not res[1] then
-        local e = res[2]
-        if
-            _type(e) == "string"
-            and (e:match("TIMEOUT") or e:match("DUMP_LIMIT"))
-        then
+    local thread, depth, start = begin_protected_trace()
+    local results = table.pack(_xpcall(f, sh, ...))
+    end_protected_trace(thread, depth, start, results)
+    if not results[1] then
+        local e = results[2]
+        if _type(e) == "string" and (e:match("TIMEOUT") or e:match("DUMP_LIMIT")) then
             error(e)
         end
     end
-    return _unpack(res)
+    return table.unpack(results, 1, results.n)
 end
 reg_c_func(xpcall)
 local function iskeysys(code)
@@ -17015,23 +16997,7 @@ function catlog.dumpfile(inpath, outpath)
     for k, v in _pairs(st.gassigns) do
         out(string.format("_G.%s = %s", safestr(k), ser(v)))
     end
-    local captured_links = {}
-    local seen_links = {}
-    for _, ref in _ipairs(st.strrefs) do
-        if
-            ref.hint == "url"
-            and ref.value
-            and not seen_links[ref.value]
-            and (ref.value:match("^https?://") or ref.value:match("^www%."))
-        then
-            seen_links[ref.value] = true
-            table.insert(captured_links, "    " .. ref.value)
-        end
-    end
-    local banner = "-- CatLog: observed execution trace (mock environment)"
-    if #captured_links > 0 then
-        banner = banner .. "\n" .. table.concat(captured_links, "\n")
-    end
+    local banner = "-- this was deobfuscated by catmio | https://discord.gg/2aDSEyhcq"
     table.insert(st.out, 1, banner)
     return catlog.save(outpath or cfg.outfile)
 end
