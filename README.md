@@ -45,6 +45,9 @@ python3 router.py input.lua output.lua
 
 ## Phone (Android / Termux)
 
+For an **experimental native Termux option without Debian**, see [TERMUX-NATIVO.md](TERMUX-NATIVO.md). It requires a separately published third-party Lune build, explicit consent and Android ARM64 9+. The older Debian/proot setup remains available below.
+
+
 The bundled `lune`/`lute` binaries are x86_64; on a phone the installer downloads the official aarch64 builds of the same versions and runs them in a Debian container (Termux is Bionic and cannot run glibc binaries natively). One command does a dump from anywhere:
 
 ```bash
