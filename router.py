@@ -5,6 +5,7 @@ Two engines live in this repo:
   - prom      node + v1sexy/main.js, the Prometheus deobfuscator
 """
 import os
+import logging
 import pathlib
 import re
 import shutil
@@ -13,6 +14,9 @@ import subprocess
 import sys
 import time
 
+from catlog import binpath, lune_setup
+
+LOG = logging.getLogger("catlog.router")
 ROOT = pathlib.Path(__file__).resolve().parent
 V1SEXY = ROOT / "v1sexy"
 
@@ -94,10 +98,16 @@ def _spawn(cmd, cwd, timeout, env=None):
     else:
         kwargs["start_new_session"] = True
 
-    proc = subprocess.Popen(
-        cmd, cwd=str(cwd), env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kwargs,
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd, cwd=str(cwd), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kwargs,
+        )
+    except OSError:
+        # Do not send host paths or raw exceptions to Discord. ENOENT may also
+        # mean an ELF interpreter is missing even when the file is present.
+        return 127, ("Unable to start the selected runtime. Check its CPU architecture "
+                     "and system loader; on Android use the Debian/proot installer.")
     try:
         log, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -126,13 +136,34 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
             cwd=V1SEXY, timeout=timeout,
         )
     else:
+        lune_path = pathlib.Path(LUNE)
+        # A mobile-only path is often accidentally exported in a PC shell or
+        # Docker container. If it is absent, use the bundled runtime only when
+        # it is executable and its CPU and loader match; warn the operator.
+        # Other explicit LUNE_BIN values are never silently overridden.
+        if (str(lune_path) == "/opt/crock-bin/lune" and not lune_path.is_file()
+                and _LUNE_EMBEDDED.is_file() and os.access(_LUNE_EMBEDDED, os.X_OK)
+                and not binpath.arch_problem(str(_LUNE_EMBEDDED))
+                and not lune_setup._loader_problem(_LUNE_EMBEDDED)):
+            LOG.warning("LUNE_BIN points to an absent mobile container runtime; using compatible bundled Lune")
+            lune_path = _LUNE_EMBEDDED
+        if not lune_path.is_file() or not os.access(lune_path, os.X_OK):
+            return (False, "Lune is missing or not executable. Check LUNE_BIN; "
+                    "/opt/crock-bin/lune exists only inside the Debian container "
+                    "after installation.", time.perf_counter() - started, engine)
+        arch = binpath.arch_problem(str(lune_path))
+        if arch:
+            return False, "Lune is " + arch, time.perf_counter() - started, engine
+        loader_problem = lune_setup._loader_problem(lune_path)
+        if loader_problem:
+            return False, loader_problem, time.perf_counter() - started, engine
         env = os.environ.copy()
         if lute_bin:
             env["HOOKOP_BIN"] = str(lute_bin)
         in_rel = os.path.relpath(in_path, ROOT).replace("\\", "/")
         out_rel = os.path.relpath(out_path, ROOT).replace("\\", "/")
         code, log = _spawn(
-            [str(LUNE), "run", "main.luau", in_rel, out_rel, *extra_args],
+            [str(lune_path), "run", "main.luau", in_rel, out_rel, *extra_args],
             cwd=ROOT, timeout=timeout, env=env,
         )
 

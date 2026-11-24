@@ -217,7 +217,7 @@ class PreflightTests(unittest.TestCase):
                 issues = lune_setup.problems()
         self.assertTrue(issues)
         self.assertIn('glibc', issues[0])
-        self.assertIn('install_termux.sh', issues[0])
+        self.assertIn('install_mobile.sh', issues[0])
 
     def test_missing_loader_exec_failure_is_specific(self):
         # A loader path the parser cannot spot up front (exec OSError errno

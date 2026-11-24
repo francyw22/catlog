@@ -1,5 +1,6 @@
 import aiohttp
 import asyncio
+import logging
 import os
 import re
 import subprocess
@@ -14,6 +15,7 @@ import discord
 import router
 
 # ------------------------------------------------------------------ config from .env
+LOG = logging.getLogger("catlog.legacy_bot")
 ROOT = pathlib.Path(__file__).resolve().parent
 ENV  = ROOT / ".env"
 
@@ -211,8 +213,9 @@ async def worker():
                 await react(message, "⏱️" if reason == "timeout" else "❌")
 
         except Exception as ex:
+            LOG.warning("Job processing failed (%s)", type(ex).__name__)
             e = discord.Embed(color=BAD, timestamp=datetime.now())
-            e.description = f"**`{name}`**\ncouldn't grab that — {ex}"
+            e.description = f"**`{name}`**\ncouldn't read or process that — check the bot logs."
             e.set_footer(text="Crock")
             try:
                 await safe_reply(message, content=message.author.mention, embed=e,

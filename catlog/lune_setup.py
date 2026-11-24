@@ -13,7 +13,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-import binpath
+try:
+    from . import binpath
+except ImportError:  # existing callers may put catlog/ directly on sys.path
+    import binpath
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / 'main.luau'
@@ -39,8 +42,8 @@ def _elf_interpreter(path: str) -> str | None:
     try:
         with open(path, 'rb') as f:
             head = f.read(64)
-            if len(head) < 64 or head[:4] != b'\x7fELF' or head[16:17] == b'\x03':
-                return None                      # not ELF, or ELF shared object
+            if len(head) < 64 or head[:4] != b'\x7fELF':
+                return None                      # not ELF
             phoff = int.from_bytes(head[32:40], 'little')
             phentsize = int.from_bytes(head[54:56], 'little')
             phnum = int.from_bytes(head[56:58], 'little')
@@ -68,9 +71,8 @@ def _loader_problem(lune: Path) -> str | None:
     if not Path(interp).exists():
         if 'ld-linux' in interp or 'ld.so' in interp:
             return ('the Lune binary is a glibc build whose loader ({}) this '
-                    'host does not have; on Termux compile it with '
-                    'scripts/install_termux.sh, or use a binary built for '
-                    'this libc'.format(interp))
+                    'host does not have; on Android use Debian in proot via '
+                    'scripts/install_mobile.sh or a binary built for this libc'.format(interp))
         return ('the Lune binary needs {} as its loader, which this host '
                 'does not have'.format(interp))
     return None
@@ -159,9 +161,8 @@ def _loader_or_exec_failure() -> str:
     """Exec could not even start the binary: loader/libc mismatch, in words."""
     return ('the Lune binary could not be started on this host — its loader or '
             'runtime libraries are missing; on Termux the official glibc '
-            'release cannot run (Bionic), so compile it with '
-            'scripts/install_termux.sh, on other hosts use a build matching '
-            'your libc')
+            'release cannot run (Bionic), so use Debian via '
+            'scripts/install_mobile.sh; on other hosts use a matching libc')
 
 
 def _engine_failure(proc) -> str:

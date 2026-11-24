@@ -127,3 +127,22 @@ O mejor: sal del contenedor (`exit`) y corre `sh scripts/install_mobile.sh` desd
 ## Qué no instala
 
 El ejecutable `RobloxStudioBeta.exe` es Windows x86-64, no un binario Android ARM64. La instalación anterior no lo ejecuta ni añade Studio al envlogger. Wine y Box64 podrían servir como capas de compatibilidad en algunas configuraciones, pero no hacen que Studio y CatLog sean el mismo programa ni garantizan que funcione en tu móvil.
+
+## Error: `/opt/crock-bin/lune` no existe
+
+Esa ruta pertenece al contenedor Debian que crea el instalador; no es la ruta
+normal de Termux ni de un PC o contenedor Docker. `No such file or directory`
+también puede indicar que existe el ejecutable pero falta su cargador glibc.
+
+1. En Termux, desde la copia actualizada de la repo, ejecuta
+   `sh scripts/install_mobile.sh` y comprueba que termina sin errores.
+2. Abre Debian con `proot-distro login debian` y comprueba
+   `/opt/crock-bin/lune --version`.
+3. En esa misma sesión de Debian, entra en `/opt/crock/catlog`, exporta
+   `LUNE_BIN=/opt/crock-bin/lune` y arranca el bot como se indica arriba.
+
+Si ejecutas el bot en un PC o Docker, **no configures esa ruta del móvil**;
+elimina el `LUNE_BIN` incorrecto de su entorno o configuración y reinicia el
+proceso. Como medida de compatibilidad, el router recurre al Lune incluido
+solo cuando falta esa ruta móvil y el binario local coincide con la CPU y el
+cargador. Otros valores de `LUNE_BIN` erróneos siguen dando error explícito.
