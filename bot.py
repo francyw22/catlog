@@ -329,13 +329,9 @@ async def on_message(message):
     # -- help and support --
     if content == ".help":
         e = discord.Embed(title="Catmio · Help", color=ACCENT,
-                          description="Choose a command and send a file, code block, link, or reply to a script.")
-        e.add_field(name=f"{PREFIX} · Execution trace", value="Run a script in the simulated environment.", inline=False)
-        e.add_field(name=".d · Select an engine", value="Choose automatic detection, the tracer, or Prometheus.", inline=False)
-        e.add_field(name=".prom · Prometheus", value="Use the Prometheus deobfuscator directly.", inline=False)
-        e.add_field(name=".support · Support", value="Get the Catmio server invite.", inline=False)
-        e.add_field(name=".help · Help", value="Show this menu.", inline=False)
-        e.set_footer(text="Catmio · Results can be incomplete")
+                          description=f"`{PREFIX}`\n`.d`\n`.prom`\n`.help`")
+        e.add_field(name=".support", value="Get the Catmio server invite.", inline=False)
+        e.set_footer(text="Catmio")
         await safe_reply(message, embed=e)
         return
 

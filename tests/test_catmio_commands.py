@@ -25,6 +25,9 @@ class CommandsTests(unittest.IsolatedAsyncioTestCase):
         rendered = str(embed.to_dict()).lower()
         self.assertIn('catmio', rendered)
         self.assertIn('.support', rendered)
+        self.assertEqual(embed.description, f"`{legacy.PREFIX}`\n`.d`\n`.prom`\n`.help`")
+        self.assertEqual([(f.name, f.value) for f in embed.fields],
+                         [('.support', 'Get the Catmio server invite.')])
         for word in ('.cfg', '.envlog', 'crock', 'ky6r', '6vf0'):
             self.assertNotIn(word, rendered)
 

@@ -392,8 +392,9 @@ def register(b: CatLogBot) -> None:
 
     @b.command(name="help")
     async def help_cmd(ctx: commands.Context) -> None:
-        view = views.HelpView(prefix_hint=".", links=b.links)
-        await ctx.reply(embed=view.page_embed(), view=view)
+        await ctx.reply(embed=ui.embed(
+            "Catmio · Help", "`.l`\n`.get`\n`.detect`\n`.links`\n`.ticket`\n`.help`",
+            fields=[(".support", "Get the Catmio server invite.", False)]))
 
     @b.command(name="links")
     async def links_cmd(ctx: commands.Context) -> None:

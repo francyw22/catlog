@@ -12,7 +12,7 @@ def random_name(filename: str = "result.lua") -> str:
     suffix = Path(filename).suffix.lower()
     if not re.fullmatch(r"\.[a-z0-9]{1,10}", suffix):
         suffix = ".lua"
-    return f"catmio-{secrets.randbelow(10_000_000):07d}{suffix}"
+    return f"catmio'{secrets.randbelow(10_000_000):07d}{suffix}"
 
 
 def brand_lua(data: bytes) -> bytes:
