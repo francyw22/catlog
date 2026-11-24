@@ -11553,7 +11553,7 @@ do
         return op_orig_index(t, k)
     end
 end
-DateTime = mktypecon("DateTime")
+DateTime = require("./core/io/datetime")
 Font = mktypecon("Font")
 SharedTable = {
     new = function(t)

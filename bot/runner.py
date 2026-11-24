@@ -197,6 +197,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
         hash_link = workdir / "core" / "io" / "hash"
         if not hash_link.exists():
             hash_link.symlink_to(ROOT / "core" / "io" / "hash")
+        # DateTime compatibility uses a local module; stage it alongside hash.
+        datetime_link = workdir / "core" / "io" / "datetime"
+        if not datetime_link.exists():
+            datetime_link.symlink_to(ROOT / "core" / "io" / "datetime")
         (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
         # PATH is inherited (not secret, and Termux lives at /data/data/...),
         # everything else is dropped: no tokens, proxies or home paths leak in.

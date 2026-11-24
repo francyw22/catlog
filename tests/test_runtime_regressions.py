@@ -55,6 +55,15 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         if engine_problem():
             self.skipTest('Lune or the CatLog engine are not installed')
 
+    async def test_datetime_available_in_isolated_job(self):
+        source = b'''local d = DateTime.fromUnixTimestampMillis(1709210096789)
+assert(typeof(d) == "DateTime")
+assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
+'''
+        result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertEqual(result.output, source)
+
     async def test_instance_and_print_observed(self):
         source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'
         result = await run_job(source, timeout=60)

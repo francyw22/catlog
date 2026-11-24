@@ -59,6 +59,22 @@ assert(getfenv(f) == custom)
 assert(f() == 42)
 ''')
 
+    def test_datetime_core_utc_and_roundtrip(self):
+        self.run_script('''
+local d = DateTime.fromIsoDate("2024-02-29T12:34:56.789Z")
+assert(typeof(d) == "DateTime")
+assert(d.UnixTimestampMillis == 1709210096789)
+assert(d.UnixTimestamp == 1709210096)
+assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
+local t = d:ToUniversalTime()
+assert(t.Year == 2024 and t.Month == 2 and t.Day == 29 and t.Millisecond == 789)
+assert(DateTime.fromUnixTimestampMillis(-1):ToIsoDate() == "1969-12-31T23:59:59.999Z")
+assert(DateTime.fromIsoDate("2024-01-01T12:00:00+02:00"):ToIsoDate() == "2024-01-01T10:00:00.000Z")
+assert(DateTime.fromUniversalTime(2024, 2, 29, 12, 34, 56, 789) == d)
+assert(DateTime.fromIsoDate("invalid") == nil)
+assert(not pcall(function() d.UnixTimestamp = 7 end))
+''')
+
     def test_user_reported_probe(self):
         # debug.getinfo is an executor extension, not the Roblox debug.info API.
         # CatLog models this extension; its reported C category is synthetic.

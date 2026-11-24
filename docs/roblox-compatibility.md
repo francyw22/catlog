@@ -40,3 +40,27 @@ Run `python3 -m unittest discover -s tests -p 'test_environment_compatibility.py
 Tests run scripts through the sandbox and check for coroutine errors, not just
 the process exit code. They use Lune as a reference for the invalid-level
 behaviour; no execution against a live Roblox Studio instance is claimed.
+
+## Importing Studio's Lua source for research
+
+For the nested 34-package bundle created from the official release:
+
+```sh
+python3 scripts/import_studio.py /path/to/bundle.zip /path/to/new-empty-directory
+```
+
+The importer verifies the two source archives against the bundle's package
+manifest, rejects unsafe paths and extracts only `.lua` / `.luau` files into
+`scripts/` and `luapackages/`. Hash checks detect corruption but do not prove
+that the manifest or bundle is authentic: use official downloads. The files
+are reference material, not installed Roblox modules: no imported code is
+executed, exposed to the sandbox, or silently added to this repository. They
+may depend on Roblox-only services and remain subject to their licenses. This
+is not a conversion of the native engine, compiled `.rbxm` plugins or assets.
+
+`DateTime` now has a partial Luau adapter built from the API documentation
+shipped in Studio, backed by Lune's datetime library. It supports timestamps,
+ISO dates, UTC/local components, constructors and comparisons. Locale-based
+`FormatUniversalTime` and `FormatLocalTime` explicitly raise unsupported
+errors; the object is a Luau table, not native Roblox userdata. Timezone and
+error details may differ from Roblox and have not been verified in Studio.
