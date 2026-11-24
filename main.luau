@@ -3637,7 +3637,7 @@ local function out(str, noind)
         local first_half = {}
         local second_half = {}
         for i = 1, half do first_half[i] = _print_history[i] end
-        for i = half + 1, _print_window - 1 do second_half[i - half] = _print_history[i] end
+        for i = half + 1, _print_window do second_half[i - half] = _print_history[i] end
         local repeated = true
         for i = 1, #second_half do
             if second_half[i] ~= first_half[i] then
@@ -9709,8 +9709,8 @@ local function mktypecon(name)
             s.Scale = s.Scale or 0
             s.Offset = s.Offset or 0
         elseif name == "UDim2" then
-            s.X = s.X or { Scale = 0, Offset = 0 }
-            s.Y = s.Y or { Scale = 0, Offset = 0 }
+            s.X = s.X or UDim.new()
+            s.Y = s.Y or UDim.new()
             s.Width = s.X
             s.Height = s.Y
         elseif name == "Color3" then
@@ -9718,13 +9718,11 @@ local function mktypecon(name)
             s.G = s.G or 0
             s.B = s.B or 0
         elseif name == "CFrame" then
-            s.X = s.X or 0
-            s.Y = s.Y or 0
-            s.Z = s.Z or 0
-            s.Position = s.Position
-                or (Vector3 and Vector3.new(s.X, s.Y, s.Z))
-                or { X = 0, Y = 0, Z = 0 }
-            s.Rotation = s.Rotation or 0
+            s.X = s.X or (s.Position and s.Position.X) or 0
+            s.Y = s.Y or (s.Position and s.Position.Y) or 0
+            s.Z = s.Z or (s.Position and s.Position.Z) or 0
+            s.Position = s.Position or Vector3.new(s.X, s.Y, s.Z)
+            s.Rot = s.Rot or {1,0,0, 0,1,0, 0,0,1}
         elseif name == "Ray" then
             s.Origin = s.Origin
                 or (Vector3 and Vector3.new(0, 0, 0))
@@ -9778,6 +9776,12 @@ local function mktypecon(name)
                     end
                 end
                 return mktypeinst("(" .. trep .. ".Unit)", unit_stored)
+            end
+            if name == "CFrame" and k == "Rotation" then
+                return mktypeinst("(" .. trep .. ".Rotation)", {
+                    X = 0, Y = 0, Z = 0, Rot = tstored.Rot,
+                    Position = Vector3.new(0, 0, 0),
+                })
             end
             if k == "X" or k == "Y" or k == "Z" or k == "W" then
                 return 0
@@ -10304,30 +10308,8 @@ local function mktypecon(name)
                             local ay = rawget(ast.Y, "__stored") or {}
                             local bx = rawget(bst.X, "__stored") or {}
                             local by = rawget(bst.Y, "__stored") or {}
-                            rst.X = mktypeinst(
-                                "UDim.new("
-                                    .. ((ax.Scale or 0) + (bx.Scale or 0))
-                                    .. ", "
-                                    .. ((ax.Offset or 0) + (bx.Offset or 0))
-                                    .. ")",
-                                {
-                                    Scale = (ax.Scale or 0) + (bx.Scale or 0),
-                                    Offset = (ax.Offset or 0)
-                                        + (bx.Offset or 0),
-                                }
-                            )
-                            rst.Y = mktypeinst(
-                                "UDim.new("
-                                    .. ((ay.Scale or 0) + (by.Scale or 0))
-                                    .. ", "
-                                    .. ((ay.Offset or 0) + (by.Offset or 0))
-                                    .. ")",
-                                {
-                                    Scale = (ay.Scale or 0) + (by.Scale or 0),
-                                    Offset = (ay.Offset or 0)
-                                        + (by.Offset or 0),
-                                }
-                            )
+                            rst.X = UDim.new((ax.Scale or 0) + (bx.Scale or 0), (ax.Offset or 0) + (bx.Offset or 0))
+                            rst.Y = UDim.new((ay.Scale or 0) + (by.Scale or 0), (ay.Offset or 0) + (by.Offset or 0))
                             rst.Width = rst.X
                             rst.Height = rst.Y
                         end
@@ -10348,30 +10330,8 @@ local function mktypecon(name)
                             local ay = rawget(ast.Y, "__stored") or {}
                             local bx = rawget(bst.X, "__stored") or {}
                             local by = rawget(bst.Y, "__stored") or {}
-                            rst.X = mktypeinst(
-                                "UDim.new("
-                                    .. ((ax.Scale or 0) - (bx.Scale or 0))
-                                    .. ", "
-                                    .. ((ax.Offset or 0) - (bx.Offset or 0))
-                                    .. ")",
-                                {
-                                    Scale = (ax.Scale or 0) - (bx.Scale or 0),
-                                    Offset = (ax.Offset or 0)
-                                        - (bx.Offset or 0),
-                                }
-                            )
-                            rst.Y = mktypeinst(
-                                "UDim.new("
-                                    .. ((ay.Scale or 0) - (by.Scale or 0))
-                                    .. ", "
-                                    .. ((ay.Offset or 0) - (by.Offset or 0))
-                                    .. ")",
-                                {
-                                    Scale = (ay.Scale or 0) - (by.Scale or 0),
-                                    Offset = (ay.Offset or 0)
-                                        - (by.Offset or 0),
-                                }
-                            )
+                            rst.X = UDim.new((ax.Scale or 0) - (bx.Scale or 0), (ax.Offset or 0) - (bx.Offset or 0))
+                            rst.Y = UDim.new((ay.Scale or 0) - (by.Scale or 0), (ay.Offset or 0) - (by.Offset or 0))
                             rst.Width = rst.X
                             rst.Height = rst.Y
                         end
@@ -10452,6 +10412,15 @@ local function mktypecon(name)
                 local ast = rawget(a, "__stored") or {}
                 local bst = rawget(b, "__stored") or {}
                 local rst = {}
+                if typeof(b) == "Vector3" then
+                    local r = ast.Rot
+                    local x, y, z = bst.X or 0, bst.Y or 0, bst.Z or 0
+                    return Vector3.new(
+                        (ast.X or 0) + r[1]*x + r[2]*y + r[3]*z,
+                        (ast.Y or 0) + r[4]*x + r[5]*y + r[6]*z,
+                        (ast.Z or 0) + r[7]*x + r[8]*y + r[9]*z
+                    )
+                end
                 local function apply(rot, v)
                     if not rot or not v then
                         return { X = 0, Y = 0, Z = 0 }
@@ -10597,9 +10566,14 @@ local function mktypecon(name)
                     return (ast.Scale or 0) == (bst.Scale or 0)
                         and (ast.Offset or 0) == (bst.Offset or 0)
                 elseif name == "CFrame" then
-                    return (ast.X or 0) == (bst.X or 0)
-                        and (ast.Y or 0) == (bst.Y or 0)
-                        and (ast.Z or 0) == (bst.Z or 0)
+                    if (ast.X or 0) ~= (bst.X or 0)
+                        or (ast.Y or 0) ~= (bst.Y or 0)
+                        or (ast.Z or 0) ~= (bst.Z or 0) then return false end
+                    local ar, br = ast.Rot, bst.Rot
+                    for i = 1, 9 do
+                        if ar[i] ~= br[i] then return false end
+                    end
+                    return true
                 end
             end
             return rawequal(a, b)
@@ -10637,7 +10611,7 @@ local function mktypecon(name)
             end
             return inst
         elseif (name == "Vector3" or name == "Vector2") and k == "one" then
-            local stored = {X=1,Y=1,Z=1,Magnitude=math.sqrt(3)}
+            local stored = {X=1,Y=1,Z=1,Magnitude=math.sqrt(name == "Vector2" and 2 or 3)}
             local inst = mktypeinst(name .. ".one", stored)
             local inst_mt = _getmt(inst)
             if inst_mt then
@@ -10687,32 +10661,21 @@ local function mktypecon(name)
                         stored.Z = _tonumber(args[3]) or 0
                     end
                     stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
+                    -- The 12-number overload supplies the rotation matrix row-major.
+                    if #args == 12 then
+                        stored.Rot = {}
+                        for i = 1, 9 do stored.Rot[i] = _tonumber(args[i + 3]) or 0 end
+                    end
                 elseif name == "UDim" then
                     stored.Scale = _tonumber(args[1]) or 0
                     stored.Offset = _tonumber(args[2]) or 0
                 elseif name == "UDim2" then
-                    stored.X = mktypeinst(
-                        "UDim.new("
-                            .. (args[1] or 0)
-                            .. ", "
-                            .. (args[2] or 0)
-                            .. ")",
-                        {
-                            Scale = _tonumber(args[1]) or 0,
-                            Offset = _tonumber(args[2]) or 0,
-                        }
-                    )
-                    stored.Y = mktypeinst(
-                        "UDim.new("
-                            .. (args[3] or 0)
-                            .. ", "
-                            .. (args[4] or 0)
-                            .. ")",
-                        {
-                            Scale = _tonumber(args[3]) or 0,
-                            Offset = _tonumber(args[4]) or 0,
-                        }
-                    )
+                    if typeof(args[1]) == "UDim" and typeof(args[2]) == "UDim" then
+                        stored.X, stored.Y = args[1], args[2]
+                    else
+                        stored.X = UDim.new(_tonumber(args[1]) or 0, _tonumber(args[2]) or 0)
+                        stored.Y = UDim.new(_tonumber(args[3]) or 0, _tonumber(args[4]) or 0)
+                    end
                     stored.Width = stored.X
                     stored.Height = stored.Y
                 elseif name == "Rect" then
@@ -10970,16 +10933,28 @@ local function mktypecon(name)
                     ser(v_val)
                 )
             elseif k == "lookAt" and name == "CFrame" then
-                local eye_st = args[1] and rawget(args[1], "__stored") or {}
-                stored.X = eye_st.X or 0
-                stored.Y = eye_st.Y or 0
-                stored.Z = eye_st.Z or 0
-                stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
-                srep = string.format(
-                    "CFrame.lookAt(%s, %s)",
-                    ser(args[1]),
-                    ser(args[2])
-                )
+                local eye, target = args[1], args[2]
+                if typeof(eye) ~= "Vector3" or typeof(target) ~= "Vector3" then
+                    _err("CFrame.lookAt expects Vector3 positions", 2)
+                end
+                local up = args[3] or Vector3.new(0, 1, 0)
+                if typeof(up) ~= "Vector3" then _err("CFrame.lookAt expects a Vector3 up vector", 2) end
+                local dx, dy, dz = target.X-eye.X, target.Y-eye.Y, target.Z-eye.Z
+                local len = math.sqrt(dx*dx + dy*dy + dz*dz)
+                if len > 1e-12 then
+                    dx, dy, dz = dx/len, dy/len, dz/len
+                    -- right = forward cross up, back = -forward
+                    local rx, ry, rz = dy*up.Z-dz*up.Y, dz*up.X-dx*up.Z, dx*up.Y-dy*up.X
+                    local rlen = math.sqrt(rx*rx + ry*ry + rz*rz)
+                    if rlen > 1e-12 then
+                        rx, ry, rz = rx/rlen, ry/rlen, rz/rlen
+                        local ux, uy, uz = (-dy)*rz-(-dz)*ry, (-dz)*rx-(-dx)*rz, (-dx)*ry-(-dy)*rx
+                        stored.Rot = {rx,ux,-dx, ry,uy,-dy, rz,uz,-dz}
+                    end
+                end
+                stored.X, stored.Y, stored.Z = eye.X, eye.Y, eye.Z
+                stored.Position = Vector3.new(eye.X, eye.Y, eye.Z)
+                srep = "CFrame.lookAt(" .. as .. ")"
             elseif k == "Angles" and name == "CFrame" then
                 local ax = _tonumber(args[1]) or 0
                 local ay = _tonumber(args[2]) or 0
@@ -11015,28 +10990,11 @@ local function mktypecon(name)
             elseif k == "now" and name == "DateTime" then
                 stored.UnixTimestamp = os.time()
                 stored.UnixTimestampMillis = os.time() * 1000
-            elseif k == "lookAt" and name == "CFrame" then
-                local eye_st = args[1] and rawget(args[1], "__stored") or {}
-                stored.X = eye_st.X or 0
-                stored.Y = eye_st.Y or 0
-                stored.Z = eye_st.Z or 0
-                stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
-                srep = string.format(
-                    "CFrame.lookAt(%s, %s)",
-                    ser(args[1]),
-                    ser(args[2])
-                )
             elseif k == "fromScale" and name == "UDim2" then
                 local sx = _tonumber(args[1]) or 0
                 local sy = _tonumber(args[2]) or 0
-                stored.X = mktypeinst(
-                    "UDim.new(" .. sx .. ", 0)",
-                    { Scale = sx, Offset = 0 }
-                )
-                stored.Y = mktypeinst(
-                    "UDim.new(" .. sy .. ", 0)",
-                    { Scale = sy, Offset = 0 }
-                )
+                stored.X = UDim.new(sx, 0)
+                stored.Y = UDim.new(sy, 0)
                 stored.Width = stored.X
                 stored.Height = stored.Y
                 srep =
@@ -11044,14 +11002,8 @@ local function mktypecon(name)
             elseif k == "fromOffset" and name == "UDim2" then
                 local ox = _tonumber(args[1]) or 0
                 local oy = _tonumber(args[2]) or 0
-                stored.X = mktypeinst(
-                    "UDim.new(0, " .. ox .. ")",
-                    { Scale = 0, Offset = ox }
-                )
-                stored.Y = mktypeinst(
-                    "UDim.new(0, " .. oy .. ")",
-                    { Scale = 0, Offset = oy }
-                )
+                stored.X = UDim.new(0, ox)
+                stored.Y = UDim.new(0, oy)
                 stored.Width = stored.X
                 stored.Height = stored.Y
                 srep =
