@@ -16,15 +16,16 @@ class TraceDiagnosticTests(unittest.IsolatedAsyncioTestCase):
     code in the output is.
     """
 
-    async def run_fake_engine(self, output):
+    async def run_fake_engine(self, output, diagnostic=""):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'fake.py'
             script.write_text(
                 'import pathlib,sys\n'
-                'pathlib.Path(sys.argv[1]).write_bytes(bytes.fromhex(sys.argv[2]))\n')
+                'pathlib.Path(sys.argv[1]).write_bytes(bytes.fromhex(sys.argv[2]))\n'
+                'print(sys.argv[3])\n')
             with patch.object(runner, '_engine_cmd',
                               side_effect=lambda input_name, out, timeout:
-                              [sys.executable, str(script), str(out), output.hex()]):
+                              [sys.executable, str(script), str(out), output.hex(), diagnostic]):
                 return await runner.run_job(b'input', timeout=5)
 
     async def test_comment_only_error_is_not_success(self):
@@ -37,6 +38,16 @@ class TraceDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         result = await self.run_fake_engine(b'-- diagnostic\nprint("observed")\n')
         self.assertTrue(result.ok)
         self.assertIn(b'print', result.output)
+
+    async def test_task_failures_and_limits_are_not_success(self):
+        for diagnostic in ('TASK COROUTINE ERROR: arbitrary private content',
+                           'TASK LIMIT REACHED: trace is incomplete',
+                           'COROUTINE ERROR: arbitrary private content'):
+            with self.subTest(diagnostic=diagnostic):
+                result = await self.run_fake_engine(b'print("partial")', diagnostic)
+                self.assertFalse(result.ok)
+                self.assertIsNone(result.output)
+                self.assertNotIn('private content', result.status)
 
     async def test_loadstr_crash_is_compilation_failure(self):
         # Aspect writes a failed load into the dump itself as a

@@ -255,6 +255,11 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # success: the engine exits 0 and can still save a partial trace, so
         # the exit code can't tell it from a clean run. The reason from the
         # COROUTINE ERROR line is the user-facing status.
+        diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
+        if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
+                                       "TASK LIMIT REACHED:")) for line in diagnostics):
+            return JobResult(False, reason or "execution stopped; the trace is incomplete",
+                             None, "", [], time.monotonic() - started)
         if reason and reason.startswith("script error:"):
             return JobResult(False, reason, None, "", [],
                              time.monotonic() - started)
@@ -320,6 +325,10 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             detail = line[len("COROUTINE ERROR:"):].strip()
             detail = re.sub(r'^runtime error:\s*\[string[^\]]*\]:\d+:\s*', '', detail)
             return _classify_script_error(detail)
+        if line.startswith("TASK COROUTINE ERROR:"):
+            return "a spawned task failed; the trace is incomplete"
+        if line.startswith("TASK LIMIT REACHED:"):
+            return "the task limit was reached; the trace is incomplete"
         if line.startswith("[*] run status: script error:"):
             return _classify_script_error(line.split("script error:", 1)[1])
         if line == "[*] run status: script compilation failed":

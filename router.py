@@ -182,7 +182,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 
     # The engine may exit 0 and save a partial trace even when the sandbox
     # coroutine failed. Do not label it as a completed deobfuscation.
-    if engine == "envlog" and "COROUTINE ERROR:" in log:
+    if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log):
         return False, INCOMPLETE_TRACE, took, engine
     if engine == "envlog" and "run status: script compilation failed" in log:
         return False, "Script compilation failed.", took, engine

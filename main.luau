@@ -5133,6 +5133,10 @@ local function run_task_item(item)
     end
     st.task_exec_count = (st.task_exec_count or 0) + 1
     if st.task_exec_count > 50 then
+        if not st.task_limit_reported then
+            st.task_limit_reported = true
+            _print("TASK LIMIT REACHED: trace is incomplete")
+        end
         return
     end
     local thread = item.thread
@@ -5174,6 +5178,9 @@ local function run_task_item(item)
     out("end)")
     st.in_cb = false
     local ok = res[1]
+    if not ok then
+        _print("TASK COROUTINE ERROR:", res[2])
+    end
     if ok then
         if _cor.status(thread) == "suspended" then
             local yield_type = res[2]
@@ -13107,6 +13114,9 @@ task = _setmt({
         out("end)")
         st.in_cb = false
         local ok = res[1]
+        if not ok then
+            _print("TASK COROUTINE ERROR:", res[2])
+        end
         if ok then
             if _cor.status(thread) == "suspended" then
                 local yield_type = res[2]

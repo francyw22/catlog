@@ -83,6 +83,25 @@ class RouterRuntimeTests(unittest.TestCase):
             self.assertEqual(reason, router.INCOMPLETE_TRACE)
             self.assertTrue(out.exists())
 
+    def test_spawned_and_deferred_errors_are_not_success(self):
+        for code in ('task.spawn(function() error("task boom") end)',
+                     'task.defer(function() error("defer boom") end)'):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as tmp:
+                source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
+                source.write_text(code)
+                ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
+                self.assertFalse(ok)
+                self.assertEqual(reason, router.INCOMPLETE_TRACE)
+                self.assertTrue(out.exists())
+
+    def test_task_limit_is_not_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
+            source.write_text('for i=1,55 do task.defer(function() print(i) end) end')
+            ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
+
     def test_position_independent_elf_interpreter_is_parsed(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'lune'
