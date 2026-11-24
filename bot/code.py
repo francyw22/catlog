@@ -16,10 +16,21 @@ from __future__ import annotations
 
 import re
 
-# ```lang\n ... ```  |  ```lang ... ```  |  ``` ... ```  (unclosed at the end)
-FENCE = re.compile(r"```[ \t]*([A-Za-z0-9_+-]{0,20})[ \t]*\r?\n(.*?)(?:```|\Z)", re.S)
-FENCE_NO_NEWLINE = re.compile(r"```[ \t]*([A-Za-z0-9_+-]{0,20})[ \t]+([^`]+?)(?:```|\Z)", re.S)
+# Find fenced blocks with or without a language tag or a final newline.
+FENCE = re.compile(r"```(.*?)(?:```|\Z)", re.S)
 INLINE = re.compile(r"`([^`\n]+)`")
+LANGUAGES = {"lua", "luau", "lua5.1", "lua51"}
+
+
+def _fenced_body(raw: str) -> str:
+    raw = raw.replace("\r\n", "\n")
+    first, newline, rest = raw.partition("\n")
+    if newline and first.strip().lower() in LANGUAGES | {""}:
+        return rest.strip("\n")
+    # A language tag can also be followed by code on the same line.
+    match = re.match(r"^[ \t]*(lua|luau|lua5\.1|lua51)[ \t]+", raw, re.I)
+    return (raw[match.end():] if match else raw).strip("\n")
+
 
 MIN_CODE = 3            # fewer characters than this is not a script
 
@@ -45,13 +56,8 @@ def extract_code(content: str, prefix: str = ".") -> str:
     if not text.strip():
         return ""
 
-    blocks = [body for _tag, body in FENCE.findall(text)]
-    for tag, body in FENCE_NO_NEWLINE.findall(text):
-        # In ```local x = ...``` the first word is code, not a language tag.
-        if tag in {"local", "return", "if", "for", "while", "function", "do", "repeat"}:
-            body = tag + " " + body
-        blocks.append(body)
-    blocks = [b.strip("\n") for b in blocks if b and b.strip()]
+    blocks = [_fenced_body(raw) for raw in FENCE.findall(text)]
+    blocks = [b for b in blocks if b.strip()]
 
     # a fenced block that was opened but never closed is caught by FENCE's \Z
     if blocks:

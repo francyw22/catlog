@@ -62,7 +62,8 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
 '''
         result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        self.assertEqual(result.output, source)
+        self.assertIn(b'assert(true)', result.output)
+        self.assertNotEqual(result.output, source)
 
     async def test_instance_and_print_observed(self):
         source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'
@@ -71,9 +72,8 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
         self.assertIn(b'Observed', result.output)
 
     async def test_clock_advances_during_wait_without_changing_scalar_numbers(self):
-        # CatLog virtualises task.wait; the dump is the script's own source
-        # now, so the subnormal scalar and the wait calls appear exactly as
-        # written (never rewritten, never printed as 0).
+        # CatLog virtualises task.wait; the trace records the waits and
+        # the successful subnormal assertion, not the original source.
         source = b'''local x = 1e-40
 assert(x ~= 0)
 task.wait()
@@ -81,7 +81,8 @@ task.wait()
 print("after waits")'''
         result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        self.assertEqual(result.output, source)
+        self.assertNotEqual(result.output, source)
+        self.assertIn(b'assert(true)', result.output)
         self.assertIn(b'task.wait()', result.output)
         self.assertIn(b'print("after waits")', result.output)
 
@@ -100,16 +101,26 @@ print("after waits")'''
         self.assertEqual(result.status, 'script compilation failed')
         self.assertIsNone(result.output)
 
-    async def test_the_dump_is_the_scripts_own_source_verbatim(self):
-        # The delivered file is the script's source, byte for byte: no
-        # logger banner, no tracer wrappers, no renamed locals. It is
-        # delivered as-is; clean_output's banner is a strip step that no
-        # longer runs in the pipeline.
+    async def test_trace_records_observed_execution_not_original_source(self):
         source = b'local p=Instance.new("Part"); print("wm")\n'
         result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
-        self.assertEqual(result.output, source)
-        lines = [line for line in result.output.decode('utf-8', 'replace').splitlines()
-                 if line.strip()]
-        self.assertFalse(lines[0].startswith('-- Logged'))
-        self.assertNotIn('CatLog', result.output.decode('utf-8', 'replace'))
+        self.assertNotEqual(result.output, source)
+        self.assertIn(b'Instance.new("Part")', result.output)
+        self.assertIn(b'print("wm")', result.output)
+
+    async def test_user_hook_probe_outputs_observed_ud(self):
+        source = b'''local function isHooked()
+    local ok, info = pcall(debug.getinfo, getfenv, "S")
+    if ok and info and info.what ~= "C" then return true end
+    local ok2, res = pcall(getfenv, 9999)
+    if ok2 and type(res) == "table" then return true end
+    return false
+end
+if isHooked() then print("dtc") else print("ud") end
+'''
+        result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'print("ud")', result.output)
+        self.assertNotIn(b'print("dtc")', result.output)
+        self.assertNotEqual(result.output, source)

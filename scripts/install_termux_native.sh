@@ -40,14 +40,14 @@ chmod 700 "$tmp/lune"
 export LD_LIBRARY_PATH="$PREFIX_/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LUNE_LUAU_JIT=0
 "$tmp/lune" --version
-printf 'assert(11 * 4 == 44)\n' > "$tmp/probe.lua"
+printf 'assert(11 * 4 == 44)\nprint("catlog_native_probe")\n' > "$tmp/probe.lua"
 "$tmp/lune" run "$ROOT/main.luau" "$tmp/probe.lua" "$tmp/out.lua" > "$tmp/probe.log" 2>&1 || {
     cat "$tmp/probe.log" >&2; echo 'Lune engine smoke test failed.' >&2; exit 1;
 }
 if grep -Eq 'COROUTINE ERROR|run status: script compilation failed|failed check error output' "$tmp/probe.log"; then
     cat "$tmp/probe.log" >&2; echo 'Lune engine smoke test failed.' >&2; exit 1
 fi
-cmp "$tmp/probe.lua" "$tmp/out.lua" >/dev/null || { echo 'Output mismatch during smoke test.' >&2; exit 1; }
+grep -F 'print("catlog_native_probe")' "$tmp/out.lua" >/dev/null || { echo 'Expected trace marker missing during smoke test.' >&2; exit 1; }
 mkdir -p "$PREFIX_/bin"
 mv "$tmp/lune" "$PREFIX_/bin/catlog-lune"
 chmod 700 "$PREFIX_/bin/catlog-lune"

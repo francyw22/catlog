@@ -16317,6 +16317,8 @@ _G.replicatesignal = replicatesignal
 local catlog = {}
 catlog.__index = catlog
 function catlog.reset()
+    _print_history = {}
+    _loop_count = 0
     st = {
         out = {},
         ind = 0,
@@ -16567,9 +16569,8 @@ function catlog.stats()
 end
 function catlog.dumpfile(inpath, outpath)
     catlog.reset()
-    -- The saved file is the script's own source (see saveout): the
-    -- sandboxed run still traces, guards and prints to the console.
-    st.verbatim = true
+    -- Save the trace produced by the sandbox, not the original input.
+    st.verbatim = false
     local t_begin = os.clock()
     lz4compress = lz4compress
     lz4decompress = lz4decompress
@@ -17027,16 +17028,11 @@ function catlog.dumpfile(inpath, outpath)
             table.insert(captured_links, "    " .. ref.value)
         end
     end
-    local banner = "-- Logged with Catmio | https://discord.gg/2aDSEyhcq"
+    local banner = "-- CatLog: observed execution trace (mock environment)"
     if #captured_links > 0 then
         banner = banner .. "\n" .. table.concat(captured_links, "\n")
     end
     table.insert(st.out, 1, banner)
-    -- The deliverable is the script's own source, verbatim: no tracer
-    -- wrappers, no renamed locals, no logger banner. Everything above
-    -- still ran — the sandboxed trace feeds loop detection, limits and
-    -- the live console — only the saved file changes.
-    st.out = { code }
     return catlog.save(outpath or cfg.outfile)
 end
 function catlog.dumpstring(code, outpath)

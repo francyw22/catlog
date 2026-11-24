@@ -17,7 +17,7 @@ class MobileInstallerTests(unittest.TestCase):
         self.assertNotIn('rm -rf "$ROOTFS/opt/crock/catlog"', source)
         self.assertIn("--exclude='./.env'", source)
 
-    def test_engine_self_test_accepts_current_verbatim_output_and_catches_failures(self):
+    def test_engine_self_test_checks_trace_and_catches_failures(self):
         source = SCRIPT.read_text()
         marker = 'cat > "$ROOTFS/tmp/crock-selftest.sh" <<\'EOF\'\n'
         guest = source.split(marker, 1)[1].split('\nEOF', 1)[0]

@@ -43,6 +43,21 @@ To run the command-line router directly:
 python3 router.py input.lua output.lua
 ```
 
+## Discord code blocks and execution traces
+
+Send `.l` followed by a Discord code block, or reply with `.l` to a message
+containing one. `.envlog` also uses the execution tracer. For example:
+
+````text
+.l ```lua
+print("hello")
+```
+````
+
+The resulting file records operations observed while executing in CatLog's
+mock environment. It is not necessarily the original source, a complete
+execution, or the behavior of real Roblox; untaken branches are not recovered.
+
 ## Phone (Android / Termux)
 
 For an **experimental native Termux option without Debian**, see [TERMUX-NATIVO.md](TERMUX-NATIVO.md). It requires a separately published third-party Lune build, explicit consent and Android ARM64 9+. The older Debian/proot setup remains available below.

@@ -41,7 +41,7 @@ from catlog.redact import clean_output  # noqa: E402
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
 from .chunker import split_safe  # noqa: E402
-from .code import extract_code, has_code  # noqa: E402
+from .code import extract_code, has_code, FENCE, INLINE  # noqa: E402
 from .fetch import fetch, find_url  # noqa: E402
 from .config import Config
 from .detector import best as detect_obfuscator
@@ -162,6 +162,10 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
             return None, attachment.filename, "I cannot read that file"
         return data, attachment.filename, ""
     pasted = extract_code(ctx.message.content, ".")
+    if not pasted:
+        reference = getattr(ctx.message, "reference", None)
+        replied = getattr(reference, "resolved", None)
+        pasted = extract_code(getattr(replied, "content", "") or "", ".")
     if pasted:
         return pasted.encode("utf-8"), "pasted.lua", ""
     url = find_url(_strip_code(ctx.message.content))
@@ -176,7 +180,7 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
 
 def _strip_code(content: str) -> str:
     """The message without its code blocks, so a URL inside the script is not a link."""
-    return extract_code(content, ".") and content.split("```")[0] or content
+    return INLINE.sub("", FENCE.sub("", content))
 
 
 async def _download(attachment: discord.Attachment) -> bytes | None:

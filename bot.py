@@ -13,6 +13,7 @@ import aiohttp
 import discord
 
 import router
+from bot.code import extract_code, FENCE, INLINE
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -47,7 +48,7 @@ BAD     = 0xED4245
 WARN    = 0xFEE75C
 
 URL_RE  = re.compile(r"https?://[^\s<>()]+", re.I)
-OK_EXT  = (".lua", ".txt")
+OK_EXT  = (".lua", ".luau", ".txt")
 
 ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus"}
 
@@ -126,7 +127,16 @@ async def gather_jobs(message) -> list[dict]:
                 jobs.append({"name": att.filename, "att": att, "url": None})
 
         text = getattr(src, "content", "") or ""
-        for url in URL_RE.findall(text):
+        # Accept pasted Discord code blocks (including blocks in a reply).
+        # The URL search must not treat URLs *inside* a script as more jobs.
+        code = extract_code(text, ".")
+        if code and len(code.encode("utf-8")) <= MAX_DL:
+            key = ("code", code)
+            if key not in seen:
+                seen.add(key)
+                jobs.append({"name": "pasted.lua", "att": None, "url": None, "code": code})
+        outside_code = INLINE.sub("", FENCE.sub("", text))
+        for url in URL_RE.findall(outside_code):
             url = url.rstrip(".,)`'\"")
             if url in CMD_ENGINE or url in seen:
                 continue
@@ -139,6 +149,8 @@ async def gather_jobs(message) -> list[dict]:
 
 
 async def fetch_source(job) -> str:
+    if job.get("code") is not None:
+        return job["code"]
     if job["att"] is not None:
         return (await job["att"].read()).decode("utf-8", "ignore")
     url = _raw_url(job["url"])
@@ -190,7 +202,7 @@ async def worker():
                     f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`"
                 )
                 e.set_footer(text="Crock")
-                out_name = re.sub(r"\.(lua|txt)$", "", name, flags=re.I) + ".dump.lua"
+                out_name = re.sub(r"\.(lua|luau|txt)$", "", name, flags=re.I) + ".dump.lua"
                 with open(out_path, "rb") as fh:
                     await safe_reply(
                         message,
@@ -323,7 +335,7 @@ async def on_message(message):
         e.description = (
             "hosted by me made by @6vf0\n\n"
             "**Commands:**\n"
-            f"`{PREFIX}` + attach `.lua`/`.txt` — dump a script (env logger)\n"
+            f"`{PREFIX}` + attach `.lua`/`.luau`/`.txt` or paste a code block — trace a script\n"
             f"`{PREFIX} <raw-url>` — dump from a link\n"
             f"`{PREFIX}` (reply to script) — dump the replied script\n"
             "`.d` — pick the deobfuscator from a menu\n"
@@ -368,7 +380,7 @@ async def on_message(message):
         jobs = await gather_jobs(message)
         if not jobs:
             e = discord.Embed(color=ACCENT, description=(
-                "attach a `.lua`/`.txt`, drop a raw link, or reply to one with `.d`."
+                "attach a `.lua`/`.luau`/`.txt`, paste a code block, drop a raw link, or reply with `.d`."
             ))
             e.set_footer(text="Crock")
             await safe_reply(message, embed=e)
@@ -393,7 +405,7 @@ async def on_message(message):
     jobs = await gather_jobs(message)
     if not jobs:
         e = discord.Embed(color=ACCENT, description=(
-            f"attach a `.lua`/`.txt`, drop a raw link, or reply to one with `{cmd}`."
+            f"attach a `.lua`/`.luau`/`.txt`, paste a code block, drop a raw link, or reply with `{cmd}`."
         ))
         e.set_footer(text="Crock")
         await safe_reply(message, embed=e)

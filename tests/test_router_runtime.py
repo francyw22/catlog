@@ -22,7 +22,8 @@ class RouterRuntimeTests(unittest.TestCase):
                  self.assertLogs('catlog.router', level='WARNING'):
                 ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
             self.assertTrue(ok, reason)
-            self.assertEqual(source.read_bytes(), out.read_bytes())
+            self.assertIn(b'assert(true)', out.read_bytes())
+            self.assertNotEqual(source.read_bytes(), out.read_bytes())
 
     def test_missing_explicit_path_does_not_silently_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:

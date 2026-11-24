@@ -134,19 +134,17 @@ cat > "$ROOTFS/tmp/crock-selftest.sh" <<'EOF'
 set -e
 cd /opt/crock/catlog
 export LUNE_BIN=/opt/crock-bin/lune
-printf 'local m = 11\nlocal function twice(n) return n * m end\nassert(twice(4) == 44)\n' > /tmp/probe.lua
-# Current CatLog writes the input source verbatim; it does not print evaluated
-# expressions to the output file. Inspect the engine log too because it can
-# report a coroutine failure while returning exit status zero.
+printf 'local m = 11\nlocal function twice(n) return n * m end\nassert(twice(4) == 44)\nprint("catlog_mobile_probe")\n' > /tmp/probe.lua
+# Inspect the engine log too: a coroutine failure may still return exit 0.
 /opt/crock-bin/lune run main.luau /tmp/probe.lua /tmp/probe_out.lua > /tmp/probe_engine.log 2>&1
 if grep -Eq 'COROUTINE ERROR|run status: script compilation failed|failed check error output' /tmp/probe_engine.log; then
     cat /tmp/probe_engine.log >&2
     echo "self-test failed: the engine reported an error" >&2
     exit 1
 fi
-cmp /tmp/probe.lua /tmp/probe_out.lua >/dev/null \
-  || { echo "self-test failed: output did not match the input source" >&2; exit 1; }
-echo "self-test OK: engine ran the assertion and saved the input source"
+grep -F 'print("catlog_mobile_probe")' /tmp/probe_out.lua >/dev/null \
+  || { echo "self-test failed: expected trace marker is missing" >&2; exit 1; }
+echo "self-test OK: engine ran the assertion and wrote an execution trace"
 
 # Optional: the Discord bot, in a venv (Debian's pip is externally managed).
 if [ -f requirements.txt ]; then
@@ -183,8 +181,8 @@ chmod +x "$PREFIX_/bin/crock"
 
 printf 'local k = 6\nlocal function add(n) return n + k end\nprint(add(7))\n' > "$HOME/.crock_probe.lua"
 "$PREFIX_/bin/crock" "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
-cmp "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua" >/dev/null \
-  || die "smoke test failed: crock output did not match the input source"
+grep -F 'print(13)' "$HOME/.crock_probe_out.lua" >/dev/null \
+  || die "smoke test failed: expected trace output was missing"
 rm -f "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
 say "smoke test OK: crock works straight from Termux"
 

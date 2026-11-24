@@ -245,7 +245,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
             return JobResult(False, "script compilation failed", None, "", [],
                              time.monotonic() - started)
         # A script whose coroutine died on a runtime error is likewise not a
-        # success: the engine exits 0 and still saves the verbatim source, so
+        # success: the engine exits 0 and can still save a partial trace, so
         # the exit code can't tell it from a clean run. The reason from the
         # COROUTINE ERROR line is the user-facing status.
         if reason and reason.startswith("script error:"):

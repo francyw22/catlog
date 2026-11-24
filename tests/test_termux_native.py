@@ -56,7 +56,8 @@ class NativeTermuxTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn('COROUTINE ERROR', result.stdout)
             self.assertTrue(out.is_file(), result.stdout + result.stderr)
-            self.assertEqual(inp.read_bytes(), out.read_bytes())
+            self.assertIn(b'assert(true)', out.read_bytes())
+            self.assertNotEqual(inp.read_bytes(), out.read_bytes())
 
 
 if __name__ == '__main__': unittest.main()
