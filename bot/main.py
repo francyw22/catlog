@@ -6,7 +6,7 @@ Commands
 ``.get``    fetch a script from a link and send it back, untouched
 ``.detect``  (with an attachment) name the obfuscator, nothing is executed
 ``.links``   every official link
-``.support`` open a private support ticket (modal) plus the support link
+``.support`` send the support server invite
 ``.help``    commands and how to reach a human (two pages)
 
 Security rules enforced here
@@ -255,8 +255,11 @@ def register(b: CatLogBot) -> None:
     @b.command(name="l")
     async def dump(ctx: commands.Context) -> None:
         """Dump an obfuscated script in a fake environment that tries to be as Roblox as possible."""
+        reference = getattr(ctx.message, "reference", None)
+        replied = getattr(reference, "resolved", None)
+        replied_code = has_code(getattr(replied, "content", "") or "")
         if (_attachment_of(ctx) is None and not find_url(ctx.message.content)
-                and not has_code(ctx.message.content)):
+                and not has_code(ctx.message.content) and not replied_code):
             await ctx.reply(embed=ui.embed(
                 "Attach a file, paste the code, or send a link",
                 "Use `.l` with the script attached, pasted inside a code block, as a "
@@ -413,7 +416,7 @@ def register(b: CatLogBot) -> None:
 
     @b.command(name="support")
     async def support(ctx: commands.Context) -> None:
-        await ctx.reply(embed=views.support_embed(b.links))
+        await ctx.reply(b.links.get("Support server", "https://discord.gg/2aDSEyhcq"))
 
     @b.command(name="ticket")
     async def ticket(ctx: commands.Context) -> None:

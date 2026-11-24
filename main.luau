@@ -922,6 +922,7 @@ local cancelled_threads = {}
 local c_functions = {}
 local writefile_store = {}
 local _require = require
+local _newproxy = newproxy
 local _type = type
 local _typeof = typeof
 local _tostring = tostring
@@ -1409,7 +1410,9 @@ local cfg = {
     outfile = "core/io/dumped_output.lua",
     verbose = false,
     trace_cbs = true,
-    timeout = 30,
+    -- The launcher can allow more time on slower devices, while still keeping
+    -- an outer wall-clock limit. Standalone runs keep the historical default.
+    timeout = math.clamp(tonumber((proc.env or {}).CATMIO_ENGINE_TIMEOUT) or 30, 1, 1800),
     maxrepeat = 12,
     mindeobf = 150,
     maxsize = 10 * 1024 * 1024,
@@ -15878,9 +15881,9 @@ _setmt(_G, {
         rawset(t, k, v)
     end,
 })
-_G.newproxy = function(hmt)
-    return mkpx("newproxy", false)
-end
+-- Lune/Luau already provides real newproxy userdata and metatables.
+-- A fake Instance proxy breaks Lua code using __call, __len and __gc.
+_G.newproxy = _newproxy
 _G.settings = function()
     -- stable singleton across calls (real GlobalSettings shape)
     if st.settings_singleton == nil then
@@ -16992,7 +16995,7 @@ function catlog.dumpfile(inpath, outpath)
         cs = cs + 1
     end
     if cs > 0 then
-        note("captured " .. cs .. " decrypted strings")
+        note("observed " .. cs .. " string values or fragments")
     end
     for k, v in _pairs(st.gassigns) do
         out(string.format("_G.%s = %s", safestr(k), ser(v)))

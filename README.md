@@ -46,7 +46,7 @@ python3 router.py input.lua output.lua
 ## Discord code blocks and execution traces
 
 Send `.l` followed by a Discord code block, or reply with `.l` to a message
-containing one. `.envlog` also uses the execution tracer. For example:
+containing one. For example:
 
 ````text
 .l ```lua
@@ -67,10 +67,10 @@ error handling a trace may compile but fail or behave differently when replayed.
 For an **experimental native Termux option without Debian**, see [TERMUX-NATIVO.md](TERMUX-NATIVO.md). It requires a separately published third-party Lune build, explicit consent and Android ARM64 9+. The older Debian/proot setup remains available below.
 
 
-The bundled `lune`/`lute` binaries are x86_64; on a phone the installer downloads the official aarch64 builds of the same versions and runs them in a Debian container (Termux is Bionic and cannot run glibc binaries natively). One command does a dump from anywhere:
+The bundled `lune`/`lute` binaries are x86_64; on a phone the installer downloads the official aarch64 builds of the same versions and runs them in a Debian container (Termux is Bionic and cannot run glibc binaries natively). After running the Debian installer, one command does a dump from anywhere (the old `crock` alias remains for compatibility):
 
 ```bash
-crock script.lua out.lua
+catmio script.lua out.lua
 ```
 
 See [MOBILE.md](MOBILE.md) for the full guide — install, daily use, lute on the phone, the bot on the phone, updates and uninstall.

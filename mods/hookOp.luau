@@ -536,7 +536,7 @@ function unparser:readstatementF(statement, args)
         end
 
         local code =
-            callFormat("FORINFO(%d,%s,%s%s)", forId, from, to, stepCode) --> feed info into Crock
+            callFormat("FORINFO(%d,%s,%s%s)", forId, from, to, stepCode) --> feed info into Catmio
         
         --code = code .. `for {var}={callFormat("FORSTEP1(%d)", forId)},{callFormat("FORSTEP2(%d)", forId)}{stepCode} do {var}+={callFormat("FORSTEP3(%d)", forId)}; {self:readstatement(statement.body, true)}end`
         code = code .. `for {var}={callFormat("FORSTEP1(%d)", forId)},{callFormat("FORSTEP2(%d)", forId)}{stepCode} do {body}end`

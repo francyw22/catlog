@@ -90,7 +90,7 @@ class HelpView(discord.ui.View):
                     (".get", "Fetch the script behind a link and send it back exactly as it "
                              "was served, without running anything.", False),
                     (".detect", "Name the obfuscator used — nothing is executed.", False),
-                    (".support", "Open a private ticket with a link you can share.", False),
+                    (".support", "Get the Catmio support server invite.", False),
                     (".links", "Every official link for this bot.", False),
                 ],
                 footer="Page 1/2 · use the buttons to switch")

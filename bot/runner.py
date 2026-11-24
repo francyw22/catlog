@@ -210,7 +210,11 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # native brk produces no stderr. The interpreter is plenty for the
         # engine's static analysis, so we always decide, never inherit.
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-               "LUNE_LUAU_JIT": "0"}
+               "LUNE_LUAU_JIT": "0",
+               "CATMIO_ENGINE_TIMEOUT": os.environ.get("CATMIO_ENGINE_TIMEOUT", str(max(1, timeout - 3)))}
+        # Native Termux Lune needs the Termux libc++ library directory.
+        if os.environ.get("LD_LIBRARY_PATH"):
+            env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(workdir), env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -243,6 +247,9 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # a failed load from a real trace.
         if b"CRASH IN LOADSTR" in data:
             return JobResult(False, "script compilation failed", None, "", [],
+                             time.monotonic() - started)
+        if re.search(rb"(?m)^\s*-- (?:timed out after|terminated |file size limit)", data):
+            return JobResult(False, "execution stopped; the trace is incomplete", None, "", [],
                              time.monotonic() - started)
         # A script whose coroutine died on a runtime error is likewise not a
         # success: the engine exits 0 and can still save a partial trace, so

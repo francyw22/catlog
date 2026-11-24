@@ -13,7 +13,7 @@ que el mock sea 1:1 con Roblox.
   no la versión oficial de Lune. El instalador descarga una versión concreta y
   verifica SHA-256; eso comprueba que el archivo coincide con el esperado, no
   que el autor o el ejecutable sean seguros. Revísalo antes de aceptar.
-- No instala `lute` Android. `.l` y `.envlog` usan Lune; `.prom` y la opción
+- No instala `lute` Android. `.l` usa Lune; `.prom` y la opción
   Prometheus de `.d` usan Node y `luau-web`. Si dependes de funciones externas
   que necesiten el binario `lute`, no estarán cubiertas por este modo.
 - El instalador prueba el motor y la carga de `luau-web` en tu dispositivo.
@@ -46,11 +46,16 @@ sh scripts/start_termux_bot.sh
 ```
 
 La sesión debe seguir activa para que Discord responda. En el servidor y canal
-configurados podrás usar `.l`, `.envlog`, `.d`, `.prom`, `.cfg` y `.help`;
+configurados podrás usar `.l`, `.d`, `.prom`, `.support` y `.help`;
 `.l` necesita un adjunto, enlace o respuesta a un mensaje con script. El
 launcher fija `LUNE_BIN` al ejecutable Android y evita una ruta antigua de
 `/opt/crock-bin/lune`. Conceder el intent Message Content al bot también puede
 ser necesario en el portal de Discord.
+
+Los archivos grandes pueden tardar más en móviles. `TIMEOUT` en `.env` limita
+los segundos por trabajo (el valor predeterminado es 300); no se cambia tu
+configuración existente. Si el motor se detiene, el bot marca la traza como
+incompleta en lugar de anunciarla como una desofuscación terminada.
 
 ## Comprobaciones y límites
 

@@ -82,7 +82,7 @@ class Config:
         return cls(
             token=token,
             guild_id=_int("GUILD_ID", 0, 0, 10 ** 20) or None if guild else None,
-            support_server=os.environ.get("SUPPORT_SERVER", "").strip(),
+            support_server=os.environ.get("SUPPORT_SERVER", "").strip() or "https://discord.gg/2aDSEyhcq",
             website=os.environ.get("WEBSITE", "").strip(),
             source_repo=os.environ.get("SOURCE_REPO", "").strip(),
             docs_url=os.environ.get("DOCS_URL", "").strip(),

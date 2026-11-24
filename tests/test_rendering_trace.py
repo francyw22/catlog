@@ -38,3 +38,8 @@ class RenderingTraceTests(unittest.TestCase):
         trace, output = self.run_fixture("studio-audit-regression.luau")
         self.assertIn('print("studio audit regression passed")', trace)
         self.assertNotIn('assert(false', trace)
+
+    def test_native_newproxy_metatable_semantics(self):
+        trace, output = self.run_fixture("newproxy-semantics.luau")
+        self.assertIn('print("newproxy semantics passed")', trace)
+        self.assertNotIn('assert(false', trace)

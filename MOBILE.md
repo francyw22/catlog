@@ -18,7 +18,7 @@ cd ~/catlog            # donde esté la repo en el teléfono
 sh scripts/install_mobile.sh
 ```
 
-El instalador hace todo solo: instala `proot-distro`, crea un contenedor Debian 12, instala python3/node, descarga los binarios aarch64 oficiales de Lune y Lute **verificados con sha256**, copia la repo dentro del contenedor, corre un self-test del motor, e instala el comando `crock` en ambos lados. Al final corre un smoke test desde Termux, así que si termina sin error, todo funciona.
+El instalador hace todo solo: instala `proot-distro`, crea un contenedor Debian 12, instala python3/node, descarga los binarios aarch64 oficiales de Lune y Lute **verificados con sha256**, copia la repo dentro del contenedor, corre un self-test del motor, e instala el comando `catmio` en ambos lados (y conserva `crock` como alias de compatibilidad). Al final corre un smoke test desde Termux, así que si termina sin error, todo funciona.
 
 Si `/sdcard` no funciona: corre `termux-setup-storage` una vez y reintenta el installer.
 
@@ -40,16 +40,16 @@ lute --version    # 1.0.0
 **Dump desde Termux (lo más simple):**
 
 ```bash
-crock script.lua out.lua
-crock /sdcard/Download/roblox_script.lua /sdcard/Download/out.lua
+catmio script.lua out.lua
+catmio /sdcard/Download/roblox_script.lua /sdcard/Download/out.lua
 ```
 
-`crock` existe en ambos lados: desde Termux invoca al del contenedor con tus rutas tal cual (el home y `/sdcard` se montan con la misma ruta, sin traducción).
+`catmio` existe en ambos lados: desde Termux invoca al del contenedor con tus rutas tal cual (el home y `/sdcard` se montan con la misma ruta, sin traducción).
 
 **Otros usos, dentro del contenedor** (`proot-distro login debian`):
 
 ```bash
-crock -p script.lua out.lua      # fuerza el engine Prometheus (necesita node)
+catmio -p script.lua out.lua      # fuerza el engine Prometheus (necesita node)
 lute run x.luau            # lute mismo: correr un .luau
 cd /opt/crock/catlog
 python3 router.py in.lua out.lua # auto-detecta el engine
@@ -66,7 +66,7 @@ export LUNE_BIN=/opt/crock-bin/lune HOOKOP_BIN=/opt/crock-bin/lute
 /opt/crock/venv/bin/python bot.py      # o bot.py bot para arrancar directo
 ```
 
-Un bot corriendo en el móvil debe estar SIEMPRE encendido para responder; como la pantalla suele bloquearse y Termux muere con la app, usa **adquirir wakelock** en Termux (notificación) o corre el bot en el PC y deja el móvil solo para dumps manuales con `crock`.
+Un bot corriendo en el móvil debe estar SIEMPRE encendido para responder; como la pantalla suele bloquearse y Termux muere con la app, usa **adquirir wakelock** en Termux (notificación) o corre el bot en el PC y deja el móvil solo para dumps manuales con `catmio`.
 
 Un detalle honesto: los dumps van un poco más lento en el teléfono que en un PC (proot añade una capa) — pero es un solo dump puntual, no un batch.
 
@@ -113,9 +113,9 @@ O mejor: sal del contenedor (`exit`) y corre `sh scripts/install_mobile.sh` desd
 
 | Quiero | Comando |
 | --- | --- |
-| Dump de un script | `crock script.lua out.lua` |
+| Dump de un script | `catmio script.lua out.lua` |
 | Dump desde Descargas | `crock /sdcard/Download/x.lua /sdcard/Download/out.lua` |
-| Engine Prometheus | `crock -p script.lua out.lua` |
+| Engine Prometheus | `catmio -p script.lua out.lua` |
 | Usar lute directo | `proot-distro login debian` → `lute run x.luau` |
 | El bot | `proot-distro login debian` → `cd /opt/crock/catlog && /opt/crock/venv/bin/python bot.py` |
 | Menú interactivo | `proot-distro login debian` → `cd /opt/crock/catlog && python3 bot.py` |

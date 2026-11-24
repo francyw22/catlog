@@ -125,6 +125,8 @@ case "x$1" in
 esac
 EOF
 chmod +x "$ROOTFS/usr/local/bin/crock"
+# New name; keep the old executable as a compatibility alias.
+ln -sf crock "$ROOTFS/usr/local/bin/catmio"
 # `lute` and `lune` as plain commands inside the container, pointing at the
 # aarch64 binaries (the repo's x86_64 ones never enter the container).
 ln -sf /opt/crock-bin/lute "$ROOTFS/usr/local/bin/lute"
@@ -159,7 +161,7 @@ say "[6/7] self-test inside the container (a real dump)"
 guest sh /tmp/crock-selftest.sh
 rm -f "$ROOTFS/tmp/crock-selftest.sh"
 
-say "[7/7] the crock command on the Termux side + smoke test"
+say "[7/7] the catmio command on the Termux side + smoke test"
 # bash for proper quoting of phone paths (Termux ships bash).
 cat > "$PREFIX_/bin/crock" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/bash
@@ -178,23 +180,24 @@ done
 exec proot-distro login --bind "$HOME:$HOME" debian -- crock "${args[@]}"
 EOF
 chmod +x "$PREFIX_/bin/crock"
+ln -sf crock "$PREFIX_/bin/catmio"
 
 printf 'local k = 6\nlocal function add(n) return n + k end\nprint(add(7))\n' > "$HOME/.crock_probe.lua"
-"$PREFIX_/bin/crock" "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
+"$PREFIX_/bin/catmio" "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
 grep -F 'print(13)' "$HOME/.crock_probe_out.lua" >/dev/null \
   || die "smoke test failed: expected trace output was missing"
 rm -f "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
-say "smoke test OK: crock works straight from Termux"
+say "smoke test OK: catmio works straight from Termux"
 
 say ""
 say "done. from Termux, anywhere:"
-say "    crock script.lua out.lua"
-say "    crock /sdcard/Download/script.lua /sdcard/Download/out.lua"
+say "    catmio script.lua out.lua"
+say "    catmio /sdcard/Download/script.lua /sdcard/Download/out.lua"
 say "    (run termux-setup-storage once if /sdcard paths are wanted)"
 say "inside the container (proot-distro login debian):"
-say "    crock -p script.lua out.lua              Prometheus engine (needs node)"
+say "    catmio -p script.lua out.lua              Prometheus engine (needs node)"
 say "    /opt/crock-bin/lute run file.luau         lute itself"
 say "    cd /opt/crock/catlog && /opt/crock/venv/bin/python bot.py   the bot"
 say "after git pull on the phone, re-run this installer: it refreshes the"
 say "container copy and re-runs both tests (a few minutes, downloads cached)."
-say "uninstall everything: proot-distro reset debian && rm \$PREFIX/bin/crock"
+say "uninstall everything: proot-distro reset debian && rm \$PREFIX/bin/catmio \$PREFIX/bin/crock"

@@ -60,6 +60,29 @@ class RouterRuntimeTests(unittest.TestCase):
             self.assertIn('Unable to start', reason)
             self.assertNotIn(str(root), reason)
 
+    def test_internal_timeout_does_not_report_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'input.lua'
+            out = Path(tmp) / 'out.lua'
+            source.write_text('print("start")')
+            def fake_spawn(*args, **kwargs):
+                out.write_text('-- banner\nprint("partial")\n-- timed out after 5s')
+                return 0, 'saved to output'
+            with patch.object(router, '_spawn', side_effect=fake_spawn):
+                ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
+
+    def test_coroutine_failure_is_not_reported_as_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'input.lua'
+            out = Path(tmp) / 'out.lua'
+            source.write_text('print("start"); error("boom")')
+            ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=30)
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
+            self.assertTrue(out.exists())
+
     def test_position_independent_elf_interpreter_is_parsed(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'lune'

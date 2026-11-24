@@ -72,7 +72,7 @@ class EngineSandboxTests(unittest.TestCase):
         self.assertTrue(cmd[4].endswith('result.lua'))
         env = captured['env']
         self.assertNotIn('DISCORD_TOKEN', env)
-        self.assertEqual(set(env), {'PATH', 'LUNE_LUAU_JIT'})
+        self.assertEqual(set(env), {'PATH', 'LUNE_LUAU_JIT', 'CATMIO_ENGINE_TIMEOUT'} | ({'LD_LIBRARY_PATH'} if os.environ.get('LD_LIBRARY_PATH') else set()))
         self.assertEqual(env['LUNE_LUAU_JIT'], '0')
         # cwd is the throwaway job directory, and the engine's tree was staged
         # into it (symlinked API dump, diagnostics dir) before the spawn.
@@ -89,7 +89,7 @@ class EngineSandboxTests(unittest.TestCase):
             captured = self._spy_job()
         self.assertEqual(captured['env'],
                          {'PATH': '/data/data/com.termux/files/usr/bin',
-                          'LUNE_LUAU_JIT': '0'})
+                          'LUNE_LUAU_JIT': '0', 'CATMIO_ENGINE_TIMEOUT': '2', **({'LD_LIBRARY_PATH': os.environ['LD_LIBRARY_PATH']} if os.environ.get('LD_LIBRARY_PATH') else {})})
         self.assertNotIn('DISCORD_TOKEN', captured['env'])
         self.assertNotIn('HOME', captured['env'])
 

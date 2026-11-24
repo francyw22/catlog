@@ -1,6 +1,7 @@
 import aiohttp
 import asyncio
 import logging
+import io
 import os
 import re
 import subprocess
@@ -34,7 +35,8 @@ TOKEN      = _env("DISCORD_TOKEN", "ur bot token")
 # Configure the channel explicitly in .env; do not embed a real channel ID in source.
 CHANNEL_ID = int(_env("CHANNEL_ID", "0"))
 PREFIX     = _env("PREFIX", ".l")
-TIMEOUT    = int(_env("TIMEOUT", "100"))
+TIMEOUT    = int(_env("TIMEOUT", "300"))
+SUPPORT_URL = _env("SUPPORT_SERVER", "https://discord.gg/2aDSEyhcq").strip() or "https://discord.gg/2aDSEyhcq"
 MAX_DL     = int(_env("MAX_DL", str(8 * 1024 * 1024)))
 
 _default_lute = "lute.exe" if sys.platform == "win32" else "lute"
@@ -52,8 +54,8 @@ OK_EXT  = (".lua", ".luau", ".txt")
 
 ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus"}
 
-# .l always uses the original env logger; .d prompts, .prom/.envlog force one.
-CMD_ENGINE = {PREFIX: "envlog", ".prom": "prom", ".envlog": "envlog"}
+# .l uses the execution tracer; .d prompts and .prom forces Prometheus.
+CMD_ENGINE = {PREFIX: "envlog", ".prom": "prom"}
 
 # many script hosts 403 the default aiohttp UA — look like a browser
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -201,7 +203,7 @@ async def worker():
                     f"`{ENGINE_LABEL[used]}` · `{lines:,} lines` · "
                     f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`"
                 )
-                e.set_footer(text="Crock")
+                e.set_footer(text="Catmio")
                 out_name = re.sub(r"\.(lua|luau|txt)$", "", name, flags=re.I) + ".dump.lua"
                 with open(out_path, "rb") as fh:
                     await safe_reply(
@@ -218,9 +220,21 @@ async def worker():
                 e = discord.Embed(color=WARN if reason == "timeout" else BAD,
                                   timestamp=datetime.now())
                 e.description = f"**`{name}`**\n{label}"
-                e.set_footer(text="Crock")
-                await safe_reply(message, content=message.author.mention, embed=e,
-                                 mention_author=True)
+                e.set_footer(text="Catmio")
+                # A saved trace after a coroutine failure is useful for research,
+                # but must be visibly marked partial, never reported as success.
+                if reason == router.INCOMPLETE_TRACE and out_path.is_file() and out_path.stat().st_size > 100:
+                    stem = re.sub(r"\.(lua|luau|txt)$", "", name, flags=re.I)
+                    data = out_path.read_bytes()
+                    first, separator, rest = data.partition(b"\n")
+                    labeled = first + separator + b"-- Catmio: INCOMPLETE TRACE; execution stopped.\n" + rest
+                    with io.BytesIO(labeled) as fh:
+                        await safe_reply(message, content=message.author.mention, embed=e,
+                                         file=discord.File(fh, filename=stem + ".partial.lua"),
+                                         mention_author=True)
+                else:
+                    await safe_reply(message, content=message.author.mention, embed=e,
+                                     mention_author=True)
                 await unreact(message, "⏳")
                 await react(message, "⏱️" if reason == "timeout" else "❌")
 
@@ -228,7 +242,7 @@ async def worker():
             LOG.warning("Job processing failed (%s)", type(ex).__name__)
             e = discord.Embed(color=BAD, timestamp=datetime.now())
             e.description = f"**`{name}`**\ncouldn't read or process that — check the bot logs."
-            e.set_footer(text="Crock")
+            e.set_footer(text="Catmio")
             try:
                 await safe_reply(message, content=message.author.mention, embed=e,
                                  mention_author=True)
@@ -300,7 +314,7 @@ class EnginePicker(discord.ui.View):
 
         label = "auto-detect" if engine is None else ENGINE_LABEL[engine]
         e = discord.Embed(color=ACCENT, description=f"running **{label}**...")
-        e.set_footer(text="Crock")
+        e.set_footer(text="Catmio")
         try:
             await interaction.response.edit_message(embed=e, view=None)
         except discord.HTTPException:
@@ -328,24 +342,21 @@ async def on_message(message):
 
     content = message.content.strip()
 
-    # -- .help command --
+    # -- help and support --
     if content == ".help":
-        e = discord.Embed(color=ACCENT, timestamp=datetime.now())
-        e.title = "ky6r thing"
-        e.description = (
-            "hosted by me made by @6vf0\n\n"
-            "**Commands:**\n"
-            f"`{PREFIX}` + attach `.lua`/`.luau`/`.txt` or paste a code block — trace a script\n"
-            f"`{PREFIX} <raw-url>` — dump from a link\n"
-            f"`{PREFIX}` (reply to script) — dump the replied script\n"
-            "`.d` — pick the deobfuscator from a menu\n"
-            "`.prom` — force the Prometheus deobfuscator\n"
-            "`.envlog` — force the Luau env logger\n"
-            "`.help` — show this message\n"
-            "`.cfg` — show current env logger settings\n\n"
-        )
-        e.set_footer(text="Crock · hosted by me made by @6vf0")
+        e = discord.Embed(title="Catmio · Help", color=ACCENT,
+                          description="Choose a command and send a file, code block, link, or reply to a script.")
+        e.add_field(name=f"{PREFIX} · Execution trace", value="Run a script in the simulated environment.", inline=False)
+        e.add_field(name=".d · Select an engine", value="Choose automatic detection, the tracer, or Prometheus.", inline=False)
+        e.add_field(name=".prom · Prometheus", value="Use the Prometheus deobfuscator directly.", inline=False)
+        e.add_field(name=".support · Support", value="Get the Catmio server invite.", inline=False)
+        e.add_field(name=".help · Help", value="Show this menu.", inline=False)
+        e.set_footer(text="Catmio · Results can be incomplete")
         await safe_reply(message, embed=e)
+        return
+
+    if content == ".support":
+        await safe_reply(message, f"Catmio support: {SUPPORT_URL}")
         return
 
     # -- .cfg command --
@@ -369,7 +380,7 @@ async def on_message(message):
             "`while_limit` → `1,500,000`\n\n"
             "Pass settings as extra args: `.l script.lua debug hookOp=false`"
         )
-        e.set_footer(text="Crock · hosted by me made by @6vf0")
+        e.set_footer(text="Catmio")
         await safe_reply(message, embed=e)
         return
 
@@ -382,7 +393,7 @@ async def on_message(message):
             e = discord.Embed(color=ACCENT, description=(
                 "attach a `.lua`/`.luau`/`.txt`, paste a code block, drop a raw link, or reply with `.d`."
             ))
-            e.set_footer(text="Crock")
+            e.set_footer(text="Catmio")
             await safe_reply(message, embed=e)
             return
 
@@ -392,13 +403,13 @@ async def on_message(message):
         e = discord.Embed(color=ACCENT, timestamp=datetime.now())
         e.title = "pick a deobfuscator"
         e.description = f"{names}\n\nchoose which engine to run:"
-        e.set_footer(text="Crock · only you can pick · times out in 60s")
+        e.set_footer(text="Catmio · only you can pick · times out in 60s")
 
         view = EnginePicker(message, jobs)
         view.prompt = await safe_reply(message, embed=e, view=view)
         return
 
-    if cmd not in CMD_ENGINE:
+    if cmd == ".envlog" or cmd not in CMD_ENGINE:
         return
     engine = CMD_ENGINE[cmd]
 
@@ -407,24 +418,14 @@ async def on_message(message):
         e = discord.Embed(color=ACCENT, description=(
             f"attach a `.lua`/`.luau`/`.txt`, paste a code block, drop a raw link, or reply with `{cmd}`."
         ))
-        e.set_footer(text="Crock")
+        e.set_footer(text="Catmio")
         await safe_reply(message, embed=e)
         return
 
     await enqueue(message, jobs, engine)
 
 
-BANNER = r"""
-  _____                _    ____
- / ____|              | |  / __ \
-| |     _ __ ___  __ _| | | |  | |_ __ ___   __ _ _ __
-| |    | '__/ _ \/ _` | | | |  | | '_ ` _ \ / _` | '_ \
-| |____| | |  __/ (_| | | | |__| | | | | | | (_| | |_) |
- \_____|_|  \___|\__,_|_|  \____/|_| |_| |_|\__,_| .__/
-                                                 | |
-                                                 |_|
-  hosted by me made by @6vf0
-"""
+BANNER = "\n  CATMIO\n  Script tracing and deobfuscation\n"
 
 
 def run_bot_forever():

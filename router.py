@@ -17,6 +17,7 @@ import time
 from catlog import binpath, lune_setup
 
 LOG = logging.getLogger("catlog.router")
+INCOMPLETE_TRACE = "Execution stopped in the simulated environment; the trace is incomplete."
 ROOT = pathlib.Path(__file__).resolve().parent
 V1SEXY = ROOT / "v1sexy"
 
@@ -158,6 +159,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         if loader_problem:
             return False, loader_problem, time.perf_counter() - started, engine
         env = os.environ.copy()
+        env.setdefault("CATMIO_ENGINE_TIMEOUT", str(max(1, int(timeout) - 3)))
         if lute_bin:
             env["HOOKOP_BIN"] = str(lute_bin)
         in_rel = os.path.relpath(in_path, ROOT).replace("\\", "/")
@@ -178,12 +180,22 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     if code != 0 or not out_path.exists():
         return False, _reason(log), took, engine
 
+    # The engine may exit 0 and save a partial trace even when the sandbox
+    # coroutine failed. Do not label it as a completed deobfuscation.
+    if engine == "envlog" and "COROUTINE ERROR:" in log:
+        return False, INCOMPLETE_TRACE, took, engine
+    if engine == "envlog" and "run status: script compilation failed" in log:
+        return False, "Script compilation failed.", took, engine
+
     # The Luau engine signals failure in-band by prefixing the output file.
     if engine == "envlog":
         head = out_path.read_text(errors="ignore")[:6]
         if head.startswith("--err"):
             reason = out_path.read_text(errors="ignore")[5:].strip()
             return False, reason[:300] or "engine error", took, engine
+        trace = out_path.read_text(errors="ignore")
+        if re.search(r"(?m)^\s*-- (?:timed out after|terminated |file size limit)", trace):
+            return False, INCOMPLETE_TRACE, took, engine
 
     return True, None, took, engine
 
