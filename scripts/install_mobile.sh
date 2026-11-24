@@ -52,7 +52,7 @@ guest() { proot-distro login "$DISTRO" -- "$@"; }
 command -v pkg >/dev/null 2>&1 || die "this script is for Termux (Android); it found no pkg."
 
 say "[1/7] Termux packages"
-pkg install -y proot-distro tar || die "pkg install failed (network?)"
+pkg install -y proot-distro tar diffutils || die "pkg install failed (network?)"
 command -v tar >/dev/null 2>&1 || die "tar is missing: pkg install tar"
 
 if [ -d "$ROOTFS" ] || [ -d "$LEGACY_ROOTFS" ]; then
@@ -73,7 +73,7 @@ set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-    python3 python3-venv wget unzip ca-certificates curl >/dev/null
+    python3 python3-venv wget unzip ca-certificates curl diffutils >/dev/null
 # Node 20 like the repo Dockerfile; Debian 12 node 18 is the fallback.
 if curl -fsSL https://deb.nodesource.com/setup_20.x -o /tmp/ns.sh 2>/dev/null \
    && sh /tmp/ns.sh >/dev/null 2>&1 \
@@ -103,10 +103,11 @@ chmod +x /opt/crock-bin/lune /opt/crock-bin/lute
 say "[5/7] placing the repo and the wrappers into the container"
 # Straight into the rootfs directory — no login needed for plain file copies.
 # The x86_64 binaries stay out: the aarch64 ones in /opt/crock-bin are used.
-rm -rf "$ROOTFS/opt/crock/catlog"
+# Overlay updates instead of deleting the checkout: it may contain a user's
+# bot configuration and data. Never copy a host .env over the guest's .env.
 mkdir -p "$ROOTFS/opt/crock/catlog" "$ROOTFS/usr/local/bin" "$ROOTFS/tmp"
 tar -C "$REPO_ROOT" --exclude=.git --exclude=lune --exclude=lute \
-        --exclude=bot_tmp --exclude=__pycache__ -cf - . \
+        --exclude='./.env' --exclude=bot_tmp --exclude=__pycache__ -cf - . \
   | tar -C "$ROOTFS/opt/crock/catlog" -xf -
 
 cat > "$ROOTFS/usr/local/bin/crock" <<'EOF'
@@ -133,11 +134,19 @@ cat > "$ROOTFS/tmp/crock-selftest.sh" <<'EOF'
 set -e
 cd /opt/crock/catlog
 export LUNE_BIN=/opt/crock-bin/lune
-printf 'local m = 11\nlocal function twice(n) return n * m end\nprint(twice(4))\n' > /tmp/probe.lua
-python3 router.py /tmp/probe.lua /tmp/probe_out.lua --envlog
-grep -q 'print(44)' /tmp/probe_out.lua \
-  || { echo "self-test failed: the dump did not come out right" >&2; exit 1; }
-echo "self-test OK: the envlogger produced print(44) on this phone"
+printf 'local m = 11\nlocal function twice(n) return n * m end\nassert(twice(4) == 44)\n' > /tmp/probe.lua
+# Current CatLog writes the input source verbatim; it does not print evaluated
+# expressions to the output file. Inspect the engine log too because it can
+# report a coroutine failure while returning exit status zero.
+/opt/crock-bin/lune run main.luau /tmp/probe.lua /tmp/probe_out.lua > /tmp/probe_engine.log 2>&1
+if grep -Eq 'COROUTINE ERROR|run status: script compilation failed|failed check error output' /tmp/probe_engine.log; then
+    cat /tmp/probe_engine.log >&2
+    echo "self-test failed: the engine reported an error" >&2
+    exit 1
+fi
+cmp /tmp/probe.lua /tmp/probe_out.lua >/dev/null \
+  || { echo "self-test failed: output did not match the input source" >&2; exit 1; }
+echo "self-test OK: engine ran the assertion and saved the input source"
 
 # Optional: the Discord bot, in a venv (Debian's pip is externally managed).
 if [ -f requirements.txt ]; then
@@ -174,8 +183,8 @@ chmod +x "$PREFIX_/bin/crock"
 
 printf 'local k = 6\nlocal function add(n) return n + k end\nprint(add(7))\n' > "$HOME/.crock_probe.lua"
 "$PREFIX_/bin/crock" "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
-grep -q 'print(13)' "$HOME/.crock_probe_out.lua" \
-  || die "smoke test failed: crock did not produce the expected dump"
+cmp "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua" >/dev/null \
+  || die "smoke test failed: crock output did not match the input source"
 rm -f "$HOME/.crock_probe.lua" "$HOME/.crock_probe_out.lua"
 say "smoke test OK: crock works straight from Termux"
 

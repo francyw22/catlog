@@ -1,10 +1,10 @@
 # Usar el envlogger desde el móvil
 
-El envlogger corre completo en un teléfono Android con Termux. El bot de Discord, el CLI y ambos engines funcionan igual que en un PC; solo hay que instalarlo una vez.
+El envlogger puede ejecutarse en un teléfono Android ARM64 con Termux y Debian en proot. Esta guía instala CatLog, **no Roblox Studio**: no convierte el ejecutable de Windows a ARM ni incorpora el motor propietario de Roblox. La compatibilidad del mock sigue siendo parcial.
 
 La pieza clave: el móvil es **aarch64 (ARM)**, y los binarios que van dentro de la repo (`lune`, `lute`) son x86_64, pensados para PC. Los oficiales aarch64 de [Lune 0.8.9](https://github.com/lune-org/lune/releases/tag/v0.8.9) y [Lute 1.0.0](https://github.com/luau-lang/lute/releases/tag/v1.0.0) sí existen, pero son glibc — y Termux es Bionic, así que no pueden correr nativos. La solución es un contenedor Debian dentro de Termux (proot-distro), donde esos binarios corren tal cual salieron, sin compilar nada ni rootear el teléfono.
 
-Los mismos binarios que instala este setup fueron probados de punta a punta antes de escribirse esta guía: un dump real de un script de prueba produjo la salida correcta.
+El instalador ejecuta una prueba en el propio teléfono. No se ha verificado esta revisión en todos los modelos Android; el resultado depende del dispositivo y del entorno.
 
 ## Instalación (una sola vez, ~15-25 min)
 
@@ -18,7 +18,7 @@ cd ~/catlog            # donde esté la repo en el teléfono
 sh scripts/install_mobile.sh
 ```
 
-El instalador hace todo solo: instala `proot-distro`, crea un contenedor Debian 12, instala python3/node, descarga los binarios aarch64 oficiales de Lune y Lute **verificados con sha256**, copia la repo dentro del contenedor, corre un self-test que ejecuta un dump real, e instala el comando `crock` en ambos lados. Al final corre un smoke test desde Termux, así que si termina sin error, todo funciona.
+El instalador hace todo solo: instala `proot-distro`, crea un contenedor Debian 12, instala python3/node, descarga los binarios aarch64 oficiales de Lune y Lute **verificados con sha256**, copia la repo dentro del contenedor, corre un self-test del motor, e instala el comando `crock` en ambos lados. Al final corre un smoke test desde Termux, así que si termina sin error, todo funciona.
 
 Si `/sdcard` no funciona: corre `termux-setup-storage` una vez y reintenta el installer.
 
@@ -62,6 +62,7 @@ python3 bot.py                   # menú interactivo: dump / bot / obfuscar
 proot-distro login debian
 cd /opt/crock/catlog
 cp .env.example .env && nano .env     # DISCORD_TOKEN y CHANNEL_ID
+export LUNE_BIN=/opt/crock-bin/lune HOOKOP_BIN=/opt/crock-bin/lute
 /opt/crock/venv/bin/python bot.py      # o bot.py bot para arrancar directo
 ```
 
@@ -76,7 +77,7 @@ cd ~/catlog && git pull
 sh scripts/install_mobile.sh    # refresca la copia del contenedor y re-testea
 ```
 
-Re-ejecutar el instalador es seguro: reusa el contenedor existente y solo repite downloads/sha256-checks/tests (~5 min).
+Al repetirlo, el instalador reutiliza el contenedor y copia la versión actual sobre la anterior. Conserva el `.env` y los archivos que ya existan en el contenedor; al no borrar archivos antiguos, pueden quedar archivos obsoletos. Hace de nuevo descargas, comprobaciones y pruebas.
 
 ## Desinstalar todo
 
@@ -122,3 +123,7 @@ O mejor: sal del contenedor (`exit`) y corre `sh scripts/install_mobile.sh` desd
 | Desinstalar | `proot-distro reset debian` |
 
 (En la tabla, "proot-drops" era un typo mío; el comando real siempre es `proot-distro login debian`.)
+
+## Qué no instala
+
+El ejecutable `RobloxStudioBeta.exe` es Windows x86-64, no un binario Android ARM64. La instalación anterior no lo ejecuta ni añade Studio al envlogger. Wine y Box64 podrían servir como capas de compatibilidad en algunas configuraciones, pero no hacen que Studio y CatLog sean el mismo programa ni garantizan que funcione en tu móvil.
