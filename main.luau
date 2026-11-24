@@ -914,6 +914,8 @@ end
 local function is_roblox_class(className)
     return class_members[className] ~= nil
 end
+-- Roblox bit32 uses unsigned 32-bit semantics; keep it separate from LuaJIT bit.
+local _native_bit32 = bit32
 local _cor = coroutine
 local get_event_mock_args
 local get_default_property_value
@@ -4826,7 +4828,7 @@ end
 hstr.char = function(...)
     local ok, r = _pcall(_sc, ...)
     if not ok then
-        return ""
+        _err(r, 0)
     end
     if cfg.cap_str then
         local args = { ... }
@@ -4924,11 +4926,9 @@ local function wrap_table_func(fname, f)
         return f(t, ...)
     end
 end
-htbl.concat = wrap_table_func("concat", function(t, sep)
-    local ok, r = _pcall(table.concat, t, sep or "")
-    if not ok then
-        return ""
-    end
+htbl.concat = wrap_table_func("concat", function(t, sep, i, j)
+    -- Preserve optional range arguments and propagate invalid-element errors.
+    local r = table.concat(t, sep, i, j)
     if _type(r) == "string" then
         local rl = #r
         if rl > 100 then
@@ -15511,7 +15511,7 @@ local hcor = {
     end,
 }
 _G.bit = blib
-_G.bit32 = blib
+_G.bit32 = _native_bit32
 _G.string = hstr
 _G.table = htbl
 _G.coroutine = hcor
@@ -16640,7 +16640,7 @@ function catlog.dumpfile(inpath, outpath)
         coroutine = hcor,
         os = _G.os,
         bit = blib,
-        bit32 = blib,
+        bit32 = _native_bit32,
         utf8 = _G.utf8,
         debug = efuncs.debug,
         buffer = _G.buffer,

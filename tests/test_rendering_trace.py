@@ -43,3 +43,8 @@ class RenderingTraceTests(unittest.TestCase):
         trace, output = self.run_fixture("newproxy-semantics.luau")
         self.assertIn('print("newproxy semantics passed")', trace)
         self.assertNotIn('assert(false', trace)
+
+    def test_standard_library_compatibility(self):
+        trace, output = self.run_fixture("builtin-compat.luau")
+        self.assertIn('print("builtin compatibility passed")', trace)
+        self.assertNotIn('assert(false', trace)
