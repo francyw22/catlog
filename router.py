@@ -40,6 +40,13 @@ NOISE_RE = re.compile(r"^\s*(?:at\s|\^+\s*$|Node\.js v|$)")
 
 
 def _reason(log: str) -> str:
+    # Lune writes a stack footer after the real failure. Reporting the last
+    # line used to expose only "[Stack End]" and no useful explanation.
+    low = log.lower()
+    if "error requiring module" in low or "no file exists at the path" in low:
+        return "Catmio could not load its runtime files. Update the complete project and restart the bot."
+    if "[stack begin]" in low or "[stack end]" in low:
+        return "The engine stopped before producing a file. Check the runtime and installation."
     m = ERR_RE.search(log)
     if m:
         return m.group(0).strip()[:300]

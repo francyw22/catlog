@@ -958,7 +958,9 @@ local _load = load
 -- the compiler's own error (same wording Roblox reports), not a synthetic
 -- pre-check, so chunks that legitimately compile still pass through.
 local _loadstr = loadstring or load
-if _type(_loadstr) ~= "function" and _luau and _luau.load then
+-- Lune 0.10 exposes global loadstring, but that function ignores the
+-- environment argument. Prefer luau.load so scripts receive our sandbox.
+if _luau and _type(_luau.load) == "function" then
     _loadstr = function(source, chunkname, _mode, env)
         local options = { debugName = chunkname or "=(load)" }
         if _type(env) == "table" then

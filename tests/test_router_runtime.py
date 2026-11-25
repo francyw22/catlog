@@ -60,6 +60,16 @@ class RouterRuntimeTests(unittest.TestCase):
             self.assertIn('Unable to start', reason)
             self.assertNotIn(str(root), reason)
 
+    def test_lune_stack_footer_is_not_the_user_error(self):
+        log = 'error requiring module "./data": could not resolve child component "data"\n[Stack Begin]\n[Stack End]\n'
+        reason = router._reason(log)
+        self.assertIn('runtime files', reason)
+        self.assertNotIn('[Stack End]', reason)
+        self.assertNotIn('./data', reason)
+        reason = router._reason('other error\n[Stack Begin]\n[Stack End]\n')
+        self.assertIn('before producing a file', reason)
+        self.assertNotIn('[Stack End]', reason)
+
     def test_external_timeout_recovers_only_new_partial_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'

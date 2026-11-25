@@ -25,3 +25,13 @@ no se han comparado con un Studio real. Pueden existir otros probes con `dtc`.
 ./lune run tests/grapheme-conformance.luau
 python -m unittest discover -s tests -p 'test_grapheme_compatibility.py' -v
 ```
+
+## Compatibilidad con Lune 0.8.9 y 0.10.9
+
+El módulo de directorio se resuelve de forma diferente en ambas versiones; el
+cargador admite los dos formatos. En 0.10.9 se usa `@lune/luau.load` para
+entregar explícitamente el entorno del script, porque el `loadstring` global
+no acepta ese entorno como cuarto argumento. La ruta de Discord simulada y la
+suite Unicode se probaron en Linux x86-64 con ambos ejecutables. El ejecutable
+Android y su dispositivo no se probaron aquí. Para la prueba adicional del
+worker con 0.10.9, poner la ruta de ese binario en `CATMIO_LUNE_0109`.

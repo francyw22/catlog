@@ -1,7 +1,12 @@
 -- Unicode 15.1 extended grapheme clusters, derived from the UCD tables.
 -- This is a compatibility implementation; Roblox's exact Unicode version and
 -- boundary/error semantics have not been independently measured in Studio.
-local data = require("./data")
+-- Lune 0.8 resolves init.luau relative to this directory; 0.10 resolves
+-- the directory module as its parent. Support both resolution conventions.
+local ok, data = pcall(function() return require("./data") end)
+if not ok then
+    data = require("./graphemes/data")
+end
 local native_utf8 = utf8
 local native_byte = string.byte
 local native_type = type
