@@ -30,6 +30,9 @@ class EnvironmentCompatibilityTests(unittest.TestCase):
             self.assertNotIn("run status: script compilation failed", log, log)
             self.assertTrue(output.is_file(), log)
 
+    def test_audio_random_datetime_behavior(self):
+        self.run_script((ROOT / 'tests/fixtures/audio-random-datetime.luau').read_text(encoding='utf-8'))
+
     def test_probe22_continued_behavior(self):
         self.run_script((ROOT / 'tests/fixtures/probe22-continued.luau').read_text(encoding='utf-8'))
 
@@ -75,7 +78,7 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
 local t = d:ToUniversalTime()
 assert(t.Year == 2024 and t.Month == 2 and t.Day == 29 and t.Millisecond == 789)
 assert(DateTime.fromUnixTimestampMillis(-1):ToIsoDate() == "1969-12-31T23:59:59.999Z")
-assert(DateTime.fromIsoDate("2024-01-01T12:00:00+02:00"):ToIsoDate() == "2024-01-01T10:00:00.000Z")
+assert(DateTime.fromIsoDate("2024-01-01T12:00:00+02:00"):ToIsoDate() == "2024-01-01T10:00:00Z")
 assert(DateTime.fromUniversalTime(2024, 2, 29, 12, 34, 56, 789) == d)
 assert(DateTime.fromIsoDate("invalid") == nil)
 assert(not pcall(function() d.UnixTimestamp = 7 end))

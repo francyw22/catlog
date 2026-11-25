@@ -65,6 +65,15 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
         self.assertIn(b'assert(true)', result.output)
         self.assertNotEqual(result.output, source)
 
+    async def test_random_module_in_isolated_job(self):
+        source = b'''local a = Random.new(12345)
+assert(a:NextInteger(1, 1000) == 904)
+assert(typeof(a:NextUnitVector()) == "Vector3")
+print("random module staged")'''
+        result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'random module staged', result.output)
+
     async def test_instance_and_print_observed(self):
         source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'
         result = await run_job(source, timeout=60)

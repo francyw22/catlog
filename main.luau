@@ -5790,9 +5790,21 @@ methods.GetService = function(self, sname)
     local pn = st.reg[self] or "game"
     out(string.format("local %s = game:GetService(%s)", v, q(ss)))
     if ss == "CoreGui" then
-        local rg = mkpx("RobloxGui", false, obj)
-        st.propstore[rg] = { ClassName = "ScreenGui", Name = "RobloxGui" }
-        st.parentmap[rg] = obj
+        -- Representative client UI shells, informed by Studio CoreScripts;
+        -- no widgets, rendering, or claims about a live player's CoreGui.
+        local screens = {
+            { name = "RobloxGui", order = 0, inset = false, reset = true },
+            { name = "PlayerList", order = 1, inset = true, reset = true },
+            { name = "ExperienceChat", order = -1, inset = false, reset = false },
+            { name = "RobloxPromptGui", order = 9, inset = false, reset = true },
+        }
+        for _, spec in _ipairs(screens) do
+            local screen = mkpx(spec.name, false, obj)
+            st.propstore[screen] = { ClassName = "ScreenGui", Name = spec.name,
+                Enabled = true, ResetOnSpawn = spec.reset, IgnoreGuiInset = spec.inset,
+                DisplayOrder = spec.order, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }
+            st.parentmap[screen] = obj
+        end
     end
     if ss == "Players" then
         local lp = mkpx("LocalPlayer", false, obj)
@@ -8346,26 +8358,28 @@ methods.SetInspectMenuEnabled = function(self, value)
     st.propstore[self]._inspect_menu_enabled = value
 end
 methods.SetCoreGuiEnabled = function(self, ctype, enabled)
-    local pn = st.reg[self] or "StarterGui"
-    out(
-        string.format(
-            "%s:SetCoreGuiEnabled(%s, %s)",
-            pn,
-            ser(ctype),
-            ser(enabled)
-        )
-    )
+    if typeof(ctype) ~= "EnumItem" or ctype.EnumType ~= Enum.CoreGuiType or _type(enabled) ~= "boolean" then
+        _err("expected CoreGuiType and boolean", 2)
+    end
+    local values = st.propstore[self]._coreGuiEnabled or {}
+    st.propstore[self]._coreGuiEnabled = values
+    if ctype == Enum.CoreGuiType.All then
+        for _, item in _ipairs(Enum.CoreGuiType:GetEnumItems()) do values[item.Name] = enabled end
+    else
+        values[ctype.Name] = enabled
+    end
+    out(string.format("%s:SetCoreGuiEnabled(%s, %s)", st.reg[self] or "StarterGui", ser(ctype), ser(enabled)))
 end
 methods.GetCoreGuiEnabled = function(self, ctype)
-    local pn = st.reg[self] or "StarterGui"
-    out(
-        string.format(
-            "local coreGuiEnabled = %s:GetCoreGuiEnabled(%s)",
-            pn,
-            ser(ctype)
-        )
-    )
-    return true
+    if typeof(ctype) ~= "EnumItem" or ctype.EnumType ~= Enum.CoreGuiType then _err("expected CoreGuiType", 2) end
+    local values = st.propstore[self]._coreGuiEnabled or {}
+    if ctype == Enum.CoreGuiType.All then
+        for _, item in _ipairs(Enum.CoreGuiType:GetEnumItems()) do
+            if item.Name ~= "All" and values[item.Name] == false then return false end
+        end
+        return true
+    end
+    return values[ctype.Name] ~= false
 end
 methods.GetInstanceAddedSignal = function(self, tag)
     local pn = st.reg[self] or "CollectionService"
@@ -8667,6 +8681,117 @@ methods.RenderdocTriggerCapture = function(self)
     out(string.format("%s:RenderdocTriggerCapture()", pn))
     _err("RenderDoc capture is unavailable in CatLog's simulated environment")
 end
+-- Audio graph simulation. No audio is rendered or captured. Pin names below
+-- follow the documented classes; unknown classes are rejected explicitly.
+do
+local audio_many_pins = { "Left", "Right", "Center", "SurroundLeft", "SurroundRight",
+    "BackLeft", "BackRight", "Sub", "TopLeft", "TopRight", "TopBackLeft", "TopBackRight" }
+local audio_pin_shapes = {
+    AudioDeviceInput = { false, true }, AudioDeviceOutput = { true, false },
+    AudioPlayer = { false, true }, AudioTextToSpeech = { false, true },
+    AudioEmitter = { true, false }, AudioListener = { false, true },
+    AudioAnalyzer = { true, false }, AudioSpeechToText = { true, false },
+    AudioFader = { true, true }, AudioCompressor = { true, true },
+    AudioChorus = { true, true }, AudioDistortion = { true, true },
+    AudioEcho = { true, true }, AudioEqualizer = { true, true },
+    AudioFilter = { true, true }, AudioFlanger = { true, true },
+    AudioReverb = { true, true }, AudioChannelSplitter = { true, true },
+    AudioChannelMixer = { true, true },
+}
+local function audio_pins(instance, output)
+    local props = st.propstore[instance]
+    local class = props and props.ClassName
+    local shape = audio_pin_shapes[class]
+    if not shape then _err("audio pins unavailable for " .. safestr(class), 2) end
+    local pins = {}
+    if shape[output and 2 or 1] then pins[1] = output and "Output" or "Input" end
+    if class == "AudioCompressor" and not output then table.insert(pins, "Sidechain") end
+    if (class == "AudioChannelSplitter" and output) or (class == "AudioChannelMixer" and not output) then
+        for _, pin in _ipairs(audio_many_pins) do table.insert(pins, pin) end
+    end
+    return pins
+end
+local function audio_endpoint_valid(instance, name, output)
+    local props = st.propstore[instance]
+    if not props or props.__destroyed or not audio_pin_shapes[props.ClassName] then return false end
+    return table.find(audio_pins(instance, output), name) ~= nil
+end
+local function audio_wire_valid(props)
+    return props and props.ClassName == "Wire" and not props.__destroyed
+        and audio_endpoint_valid(props.SourceInstance, props.SourceName or "Output", true)
+        and audio_endpoint_valid(props.TargetInstance, props.TargetName or "Input", false)
+end
+methods._audio_wire_connected = function(wire)
+    local props = st.propstore[wire]
+    if not audio_wire_valid(props) then return false end
+    -- Detect cycles in the simulated topology, never report a cyclic connection
+    -- as connected. Roblox may resolve simultaneous cycles differently.
+    local target, source = props.TargetInstance, props.SourceInstance
+    local queue, seen = {target}, { [target] = true }
+    local i = 1
+    while i <= #queue do
+        local node = queue[i]; i = i + 1
+        if rawequal(node, source) then return false end
+        for other, otherprops in _pairs(st.propstore) do
+            if not rawequal(other, wire) and audio_wire_valid(otherprops)
+                and rawequal(otherprops.SourceInstance, node) and not seen[otherprops.TargetInstance] then
+                seen[otherprops.TargetInstance] = true
+                table.insert(queue, otherprops.TargetInstance)
+            end
+        end
+    end
+    return true
+end
+methods.GetInputPins = function(self) return audio_pins(self, false) end
+methods.GetOutputPins = function(self) return audio_pins(self, true) end
+methods.GetConnectedWires = function(self, pin)
+    if _type(pin) ~= "string" then _err("pin must be a string", 2) end
+    local result = {}
+    for wire, props in _pairs(st.propstore) do
+        if methods._audio_wire_connected(wire) and
+            ((rawequal(props.SourceInstance, self) and props.SourceName == pin) or
+             (rawequal(props.TargetInstance, self) and props.TargetName == pin)) then
+            table.insert(result, wire)
+        end
+    end
+    return result
+end
+methods.SetUserIdAccessList = function(self, ids)
+    if _type(ids) ~= "table" then _err("expected a list of user IDs", 2) end
+    local copy = {}
+    for i, id in _ipairs(ids) do
+        if _type(id) ~= "number" or id % 1 ~= 0 then _err("user IDs must be integers", 2) end
+        copy[i] = id
+    end
+    st.propstore[self]._userIdAccessList = copy
+end
+methods.GetUserIdAccessList = function(self)
+    return table.clone(st.propstore[self]._userIdAccessList or {})
+end
+methods.GetSpectrum = function(self)
+    -- A disconnected analyzer has no incoming audio in this simulated runtime.
+    -- Connected signal processing is not implemented, so do not invent bins.
+    if #methods.GetConnectedWires(self, "Input") ~= 0 then
+        _err("audio spectrum unavailable for connected simulated audio", 2)
+    end
+    return {}
+end
+-- A limited rich-text projection, not a full rendering or localization engine.
+methods._content_text = function(text, rich)
+    if not rich then return text end
+    local supported = { b=true, i=true, u=true, s=true, font=true, stroke=true,
+        smallcaps=true, uppercase=true, sc=true, uc=true }
+    text = text:gsub("<([^<>]+)>", function(tag)
+        local name = tag:match("^%s*/?%s*([%a]+)")
+        name = name and name:lower()
+        if name == "br" and tag:match("^%s*[Bb][Rr]%s*/%s*$") then return "\n" end
+        if name and supported[name] then return "" end
+        return "<" .. tag .. ">"
+    end)
+    local entities = { lt="<", gt=">", quot='"', apos="'", amp="&" }
+    return (text:gsub("&([%a]+);", function(entity) return entities[entity] or ("&"..entity..";") end))
+end
+end -- audio and rich-text helper scope
 for _, f in _pairs(methods) do
     reg_c_func(f)
 end
@@ -8779,6 +8904,16 @@ mkpx = function(hint, isroot, parent)
         end
         if member and member.Type == "Function" then
             return wrap_method(k)
+        end
+        if className == "Wire" and k == "Connected" then
+            return methods._audio_wire_connected(px)
+        end
+        if className == "Wire" and (k == "SourceInstance" or k == "TargetInstance") then
+            return st.propstore[px][k]
+        end
+        if k == "ContentText" and (className == "TextLabel" or className == "TextButton" or className == "TextBox") then
+            local props = st.propstore[px]
+            return methods._content_text(props.Text or "", props.RichText == true)
         end
         if st.propstore[px] and st.propstore[px][k] ~= nil then
             return st.propstore[px][k]
@@ -11748,36 +11883,8 @@ end
 _G.Faces = Faces
 _G.Axes = Axes
 _G.PathWaypoint = PathWaypoint
-Random = {
-    new = function(seed)
-        -- real LCG state object; typeof answers "Random" like the engine
-        local obj = {}
-        local s = _tonumber(seed) or os.clock()
-        local rndmt = { __typeof = "Random" }
-        rndmt.__index = obj
-        _setmt(obj, rndmt)
-        function obj:NextNumber(mn, mx)
-            mn = mn or 0
-            mx = mx or 1
-            s = (s * 1103515245 + 12345) % 2147483648
-            return mn + (s / 2147483648) * (mx - mn)
-        end
-        function obj:NextInteger(mn, mx)
-            mn = mn or 1
-            mx = mx or 100
-            return math.floor(obj:NextNumber(mn, mx + 1))
-        end
-        function obj:NextUnitVector()
-            return Vector3.new(0, 1, 0)
-        end
-        return obj
-    end,
-}
-_setmt(Random, {
-    __call = function(t, s)
-        return t.new(s)
-    end,
-})
+-- Random uses independent PCG state; it is a simulation, not native Roblox.
+Random = require("./core/io/random").bindVector3(Vector3)
 local enum_cache = {}
 Enum = mkpx("Enum", true)
 local Enum_mt = _getmt(Enum)
@@ -11977,6 +12084,14 @@ Instance = {
         st.propstore[obj] = { ClassName = cs, Name = cs }
         if cs == "Part" then
             st.propstore[obj].Size = Vector3.new(4, 1.2, 2)
+        elseif cs == "Wire" then
+            st.propstore[obj].SourceName, st.propstore[obj].TargetName = "Output", "Input"
+        elseif cs == "AudioFader" or cs == "AudioDeviceInput" then
+            st.propstore[obj].Volume = 1
+        elseif cs == "UIGradient" then
+            st.propstore[obj].Color = ColorSequence.new(Color3.new(1, 1, 1))
+            st.propstore[obj].Transparency = NumberSequence.new(0)
+            st.propstore[obj].Offset = Vector2.new(0, 0)
         end
         local v = mkvar(obj, cs)
         if parent then
