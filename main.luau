@@ -916,6 +916,7 @@ local function is_roblox_class(className)
     return class_members[className] ~= nil
 end
 -- Roblox bit32 uses unsigned 32-bit semantics; keep it separate from LuaJIT bit.
+local _native_buffer = buffer
 local _native_bit32 = bit32
 local _cor = coroutine
 local get_event_mock_args
@@ -6579,6 +6580,9 @@ methods.GetDescendants = function(self)
     st.getdesc_pending = { parent = pn, objects = descs }
     return descs
 end
+methods.IsLoaded = function(self)
+    return true
+end
 methods.GetTags = function(self, inst)
     if
         st.propstore[self]
@@ -9935,6 +9939,17 @@ local function mktypecon(name)
 
                 local rst = {}
                 local method = safestr(k)
+                if name == "UDim2" and (method == "Lerp" or method == "lerp") then
+                    local other, alpha = args[1], args[2]
+                    if typeof(other) ~= "UDim2" or _type(alpha) ~= "number" then
+                        _err("UDim2:Lerp expects a UDim2 and number", 2)
+                    end
+                    local x, y, ox, oy = tstored.X, tstored.Y, other.X, other.Y
+                    return UDim2.new(x.Scale + (ox.Scale - x.Scale) * alpha,
+                        math.round(x.Offset + (ox.Offset - x.Offset) * alpha),
+                        y.Scale + (oy.Scale - y.Scale) * alpha,
+                        math.round(y.Offset + (oy.Offset - y.Offset) * alpha))
+                end
                 if name == "Vector3" or name == "Vector2" then
                     if
                         (method == "Lerp" or method == "lerp")
@@ -10600,6 +10615,9 @@ local function mktypecon(name)
                 rawset(inst, "__stored", stored)
             end
             return inst
+        elseif (name == "Vector3" or name == "Vector2") and (k == "xAxis" or k == "yAxis" or (name == "Vector3" and k == "zAxis")) then
+            local stored = { X = k == "xAxis" and 1 or 0, Y = k == "yAxis" and 1 or 0, Z = k == "zAxis" and 1 or 0, Magnitude = 1 }
+            return mktypeinst(name .. "." .. k, stored)
         elseif (name == "Vector3" or name == "Vector2") and k == "one" then
             local stored = {X=1,Y=1,Z=1,Magnitude=math.sqrt(name == "Vector2" and 2 or 3)}
             local inst = mktypeinst(name .. ".one", stored)
@@ -10945,6 +10963,25 @@ local function mktypecon(name)
                 stored.X, stored.Y, stored.Z = eye.X, eye.Y, eye.Z
                 stored.Position = Vector3.new(eye.X, eye.Y, eye.Z)
                 srep = "CFrame.lookAt(" .. as .. ")"
+            elseif k == "fromAxisAngle" and name == "CFrame" then
+                local axis, angle = args[1], args[2]
+                if typeof(axis) ~= "Vector3" or _type(angle) ~= "number" then
+                    _err("CFrame.fromAxisAngle expects a Vector3 and number", 2)
+                end
+                local x, y, z = axis.X, axis.Y, axis.Z
+                local mag = math.sqrt(x*x + y*y + z*z)
+                if mag == 0 then _err("CFrame.fromAxisAngle expects a nonzero axis", 2) end
+                x, y, z = x/mag, y/mag, z/mag
+                local c, sn = math.cos(angle), math.sin(angle)
+                local q = 1 - c
+                stored.Rot = {
+                    c+x*x*q, x*y*q-z*sn, x*z*q+y*sn,
+                    y*x*q+z*sn, c+y*y*q, y*z*q-x*sn,
+                    z*x*q-y*sn, z*y*q+x*sn, c+z*z*q,
+                }
+                stored.X, stored.Y, stored.Z = 0, 0, 0
+                stored.Position = Vector3.new(0, 0, 0)
+                srep = "CFrame.fromAxisAngle(" .. as .. ")"
             elseif k == "Angles" and name == "CFrame" then
                 local ax = _tonumber(args[1]) or 0
                 local ay = _tonumber(args[2]) or 0
@@ -11016,15 +11053,26 @@ do
     local bc_mt = {}
     local bc_name_to_num = {}
     local bc_num_to_name = {}
+    local ok_native, native_roblox = _pcall(_require, "@lune/roblox")
+    local native_brickcolor = ok_native and native_roblox.BrickColor or nil
     for i, name in _ipairs(all_brickcolors) do
-        bc_name_to_num[name] = i
-        bc_num_to_name[i] = name
+        local id = i
+        if native_brickcolor then
+            local ok, color = _pcall(native_brickcolor.new, name)
+            if ok and color.Name == name then id = color.Number end
+        end
+        bc_name_to_num[name] = id
+        bc_num_to_name[id] = name
     end
     local function make_bc(name_or_num)
         local px, pmeta = mktblpx()
         local name = _type(name_or_num) == "string" and name_or_num
             or (bc_num_to_name[name_or_num] or "Medium stone grey")
         local num = bc_name_to_num[name] or 1
+        if native_brickcolor and _type(name_or_num) == "number" then
+            local ok, color = _pcall(native_brickcolor.new, name_or_num)
+            if ok then name, num = color.Name, color.Number end
+        end
         local bc_rgb = {
             ["White"] = { 242/255, 243/255, 243/255 },
             ["Grey"] = { 161/255, 165/255, 162/255 },
@@ -11235,6 +11283,13 @@ do
             ["Hot pink"] = { 0.973, 0.427, 0.859 },
         }
         local rgb = bc_rgb[name] or { 0.639, 0.635, 0.647 }
+        if native_brickcolor then
+            local ok, color = _pcall(native_brickcolor.new, name)
+            if ok then
+                name, num = color.Name, color.Number
+                rgb = { color.Color.R, color.Color.G, color.Color.B }
+            end
+        end
         rawset(
             px,
             "__stored",
@@ -11283,7 +11338,7 @@ do
                 if _type(arg) == "string" then
                     return make_bc(arg)
                 elseif _type(arg) == "number" then
-                    return make_bc(bc_num_to_name[arg] or "Medium stone grey")
+                    return make_bc(arg)
                 else
                     local cs = nil
                     if isproxy(arg) then
@@ -11357,7 +11412,7 @@ do
         if _type(arg) == "string" then
             return make_bc(arg)
         elseif _type(arg) == "number" then
-            return make_bc(bc_num_to_name[arg] or "Medium stone grey")
+            return make_bc(arg)
         else
             local cs = nil
             if isproxy(arg) then
@@ -15512,7 +15567,15 @@ _G.bit32 = _native_bit32
 _G.string = hstr
 _G.table = htbl
 _G.coroutine = hcor
-_G.math = math
+-- Lune 0.8 predates math.lerp. Keep the native library isolated and add
+-- the Luau-specified endpoint-preserving interpolation when absent.
+_G.math = table.clone(math)
+_G.math.lerp = math.lerp or function(a, b, t)
+    if _type(a) ~= "number" or _type(b) ~= "number" or _type(t) ~= "number" then
+        _err("math.lerp expects three numbers", 2)
+    end
+    return t == 1 and b or a + (b - a) * t
+end
 _G.os = {
     clock = os.clock,
     time = os.time,
@@ -15944,62 +16007,59 @@ _G.collectgarbage = function(opt, arg)
     return 0
 end
 _G.LuaphContinue = function() end
-_G.buffer = {
-    create = function(sz)
-        local r = mkpx("buffer", false)
-        local v = mkvar(r, "buf")
-        out(string.format("local %s = buffer.create(%s)", v, ser(sz)))
-        st.propstore[r] = st.propstore[r] or {}
-        st.propstore[r]._bufstr = string.rep("\0", sz or 0)
-        return r
-    end,
-    fromstring = function(s)
-        local r = mkpx("buffer", false)
-        local v = mkvar(r, "buf")
-        out(string.format("local %s = buffer.fromstring(%s)", v, ser(s)))
-        st.propstore[r] = st.propstore[r] or {}
-        st.propstore[r]._bufstr = _type(s) == "string" and s or ""
-        return r
-    end,
-    tostring = function(b)
-        if isproxy(b) and st.propstore[b] and st.propstore[b]._bufstr then
-            return st.propstore[b]._bufstr
+-- Keep buffer proxies for trace serialization, but delegate actual binary
+-- operations and bounds/type checks to Lune's native Luau buffer library.
+_G.buffer = {}
+do
+    local native = _native_buffer
+    local function get_buffer(value)
+        if not isproxy(value) or not st.propstore[value] or _type(st.propstore[value]._bufstr) ~= "string" then
+            _err("buffer expected", 3)
         end
-        return ""
-    end,
-    len = function(b)
-        if isproxy(b) and st.propstore[b] and st.propstore[b]._bufstr then
-            return #st.propstore[b]._bufstr
+        return native.fromstring(st.propstore[value]._bufstr)
+    end
+    local function make_buffer(bytes, expr)
+        local proxy = mkpx("buffer", false)
+        st.propstore[proxy]._bufstr = bytes
+        local v = mkvar(proxy, "buf")
+        out("local " .. v .. " = " .. expr)
+        return proxy
+    end
+    _G.buffer.create = function(size)
+        local b = native.create(size)
+        return make_buffer(native.tostring(b), "buffer.create(" .. ser(size) .. ")")
+    end
+    _G.buffer.fromstring = function(value)
+        local b = native.fromstring(value)
+        return make_buffer(native.tostring(b), "buffer.fromstring(" .. ser(value) .. ")")
+    end
+    _G.buffer.tostring = function(b) return native.tostring(get_buffer(b)) end
+    _G.buffer.len = function(b) return native.len(get_buffer(b)) end
+    for _, name in _ipairs({"readi8", "readu8", "readi16", "readu16", "readi32", "readu32", "readf32", "readf64", "readstring"}) do
+        _G.buffer[name] = function(b, ...) return native[name](get_buffer(b), ...) end
+    end
+    for _, name in _ipairs({"writei8", "writeu8", "writei16", "writeu16", "writei32", "writeu32", "writef32", "writef64", "writestring", "fill"}) do
+        _G.buffer[name] = function(b, ...)
+            local nb = get_buffer(b)
+            local args = _pack(...)
+            native[name](nb, _unpack(args, 1, args.n))
+            st.propstore[b]._bufstr = native.tostring(nb)
+            local recorded = { ser(b) }
+            for i = 1, args.n do table.insert(recorded, ser(args[i])) end
+            out("buffer." .. name .. "(" .. table.concat(recorded, ", ") .. ")")
         end
-        return 0
-    end,
-    readi8 = function(b, o) return 0 end,
-    readu8 = function(b, o) return 0 end,
-    readi16 = function(b, o) return 0 end,
-    readu16 = function(b, o) return 0 end,
-    readi32 = function(b, o) return 0 end,
-    readu32 = function(b, o) return 0 end,
-    readf32 = function(b, o) return 0.0 end,
-    readf64 = function(b, o) return 0.0 end,
-    readstring = function(b, o, n)
-        if isproxy(b) and st.propstore[b] and st.propstore[b]._bufstr then
-            local s = st.propstore[b]._bufstr
-            return s:sub((o or 0)+1, (o or 0)+(n or #s))
-        end
-        return ""
-    end,
-    writei8 = function() end,
-    writeu8 = function() end,
-    writei16 = function() end,
-    writeu16 = function() end,
-    writei32 = function() end,
-    writeu32 = function() end,
-    writef32 = function() end,
-    writef64 = function() end,
-    writestring = function() end,
-    copy = function() end,
-    fill = function() end,
-}
+    end
+    _G.buffer.copy = function(target, targetOffset, source, sourceOffset, count)
+        local dst = get_buffer(target)
+        local src = target == source and dst or get_buffer(source)
+        native.copy(dst, targetOffset, src, sourceOffset, count)
+        st.propstore[target]._bufstr = native.tostring(dst)
+        local recorded = { ser(target), ser(targetOffset), ser(source) }
+        if sourceOffset ~= nil or count ~= nil then table.insert(recorded, ser(sourceOffset)) end
+        if count ~= nil then table.insert(recorded, ser(count)) end
+        out("buffer.copy(" .. table.concat(recorded, ", ") .. ")")
+    end
+end
 local function decode_b91(enc)
     local cs =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\"' "
@@ -16619,7 +16679,7 @@ function catlog.dumpfile(inpath, outpath)
         xpcall = xpcall,
         error = _err,
         assert = assert,
-        math = math,
+        math = _G.math,
         randomseed = math.randomseed,
         string = hstr,
         table = htbl,

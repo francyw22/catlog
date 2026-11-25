@@ -28,6 +28,21 @@ class ExecutorCompatibilityTests(unittest.TestCase):
         log = run_source((ROOT/'tests/fixtures/executor-filesystem-regression.luau').read_text())
         self.assertIn('virtual workspace pass', log)
 
+    def test_buffers_and_math_are_functional_and_mutations_are_traced(self):
+        source = (ROOT/'tests/fixtures/buffer-math-compat.luau').read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp)/'test.luau', Path(tmp)/'output.lua'
+            src.write_text(source)
+            p = subprocess.run([str(LUNE), 'run', str(ROOT/'main.luau'), str(src), str(out)],
+                               cwd=ROOT, capture_output=True, text=True, timeout=30)
+            log = p.stdout + p.stderr
+            self.assertEqual(p.returncode, 0, log)
+            self.assertNotIn('COROUTINE ERROR', log, log)
+            self.assertIn('binary compatibility pass', log)
+            trace = out.read_text()
+            for call in ['buffer.writeu32(', 'buffer.writef32(', 'buffer.writestring(', 'buffer.copy(', 'buffer.fill(']:
+                self.assertIn(call, trace)
+
     def test_raw_lz4_and_invalid_inputs(self):
         log = run_source((ROOT/'tests/fixtures/executor-lz4-regression.luau').read_text())
         self.assertIn('lz4 pass', log)
