@@ -207,6 +207,9 @@ async def run_job(source: bytes, *, timeout: int = 180,
         random_link = workdir / "core" / "io" / "random"
         if not random_link.exists():
             random_link.symlink_to(ROOT / "core" / "io" / "random")
+        stellar_link = workdir / "core" / "io" / "stellar"
+        if not stellar_link.exists():
+            stellar_link.symlink_to(ROOT / "core" / "io" / "stellar")
         (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
         # PATH is inherited (not secret, and Termux lives at /data/data/...),
         # everything else is dropped: no tokens, proxies or home paths leak in.
@@ -218,6 +221,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                "LUNE_LUAU_JIT": "0",
                "CATMIO_ENGINE_TIMEOUT": os.environ.get("CATMIO_ENGINE_TIMEOUT", str(max(1, timeout - 3)))}
+        # Explicitly opt in: a submitted script can publish its results to
+        # Stellar. No other credentials or settings are passed to the child.
+        if os.environ.get("CATMIO_STELLAR_POST") == "1":
+            env["CATMIO_STELLAR_POST"] = "1"
         # Native Termux Lune needs the Termux libc++ library directory.
         if os.environ.get("LD_LIBRARY_PATH"):
             env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]

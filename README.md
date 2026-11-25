@@ -90,3 +90,33 @@ Keep `.env` private because it contains the Discord token and channel configurat
 The Python launcher retains its Windows fallback logic, but Linux selects the extensionless `lune` and `lute` binaries. Process-tree termination uses `taskkill` on Windows and process groups on Linux. The bot also imports `asyncio` explicitly so its queue can be initialized correctly on a clean Linux installation.
 
 The native runtime files were obtained from the official releases of [Lune](https://github.com/lune-org/lune/releases/tag/v0.8.9) and [Lute](https://github.com/luau-lang/lute/releases/tag/v1.0.0).
+
+## Optional Stellar results upload
+
+Set `CATMIO_STELLAR_POST=1` in the bot's environment or `.env` to enable
+publishing when a traced script calls `request`/`syn.request` with **POST** to
+`https://trystellar.wtf/api/submit`. Direct runs use, for example,
+`CATMIO_STELLAR_POST=1 ./lune run main.luau input.lua output.lua`. The bot
+passes this one flag to its job process. The feature is off by default. Only
+turn it on for scripts/results you consent to publish: the third-party service
+may expose them publicly, including a paste on another domain.
+
+The script's request is queued and the POST runs **after its main coroutine
+finishes**, because CatLog's virtual scheduler cannot safely wait for Lune's
+network future inline. Consequently the immediate `request` return has
+`Success=false`, `StatusCode=0`, and `StatusMessage="Stellar upload queued"`;
+the script itself does not receive the eventual response. On successful HTTP
+response containing a valid HTTPS `url`, CatLog adds a labelled `print` with
+that real URL to the generated output. If the upload fails, or returns no URL,
+the output reports the failure instead. A script error (such as the UNC's own
+`assert(stellar, final_link)`) is still reported; a result link does not make
+an incomplete trace successful. A nonterminating script is not uploaded.
+
+This is intentionally not unrestricted HTTP for executor scripts. Stellar
+requests must use the exact URL above, `POST`, a JSON body with a string
+`content` field, and be at most 4 MiB. Script-supplied headers are discarded.
+The common UNC footer repeats its failed checks; only those repeated footer
+lines are removed before publishing so Stellar does not count them twice.
+Other HTTP mock paths retain their previous behavior. Existing `game:HttpGet`
+and other parts of the engine are not a complete network or security sandbox.
+The service controls link availability and its own handling of submitted data.

@@ -1,0 +1,14 @@
+====================================================
+in  input.lua
+out output.lua
+engine catlog :: studio-2026 dump
+eunc v5 by kolenvlogger | https://discord.gg/WCZghenRpw
+Pass: 1074   Failed: 2   Total: 1076   Rate: 99.8%
+
+FAILED  104 raycast hits a part in its path
+        reason: Raycast hit HumanoidRootPart instead of the part
+FAILED  395 AvatarSettingsHitAndTouchDetectionMode numbers UseParts 0 and UseCollider 1
+        reason: AvatarSettingsHitAndTouchDetectionMode lists 3 entries, wanted 2
+eunc v5 by kolenvlogger | https://discord.gg/WCZghenRpw
+saved to output.lua
+lines 4799 | remotes 1 | proxies 3142

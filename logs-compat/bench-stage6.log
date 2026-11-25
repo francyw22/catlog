@@ -1,0 +1,2226 @@
+====================================================
+in  input.lua
+out output.lua
+engine catlog :: studio-2026 dump
+[ud] 0001 type and typeof
+[ud] 0002 select returns
+[ud] 0003 table pack and unpack
+[ud] 0004 string gsub returns
+[ud] 0005 pcall returns
+[ud] 0006 color3 fromrgb and tohex
+[ud] 0007 color3 fromhex
+[ud] 0008 color3 hsv roundtrip
+[ud] 0009 vector3 arithmetic and methods
+[ud] 0010 vector2 arithmetic
+[ud] 0011 cframe position multiply and inverse
+[ud] 0012 cframe object and point transforms
+[ud] 0013 udim and udim2 values
+[ud] 0014 brickcolor constructor and color
+[ud] 0015 numberrange and numbersequence
+[ud] 0016 enum lookup and values
+[ud] 0017 tweeninfo constructor values
+[ud] 0018 instance defaults and inheritance
+[ud] 0019 instance parenting and findfirstchild
+[ud] 0020 getservice identity
+[ud] 0021 instance clone returns
+[ud] 0022 children and descendants returns
+[ud] 0023 task defer returns and runs
+[ud] 0024 task spawn returns and runs
+[ud] 0025 task wait returns elapsed time
+[ud] 0026 vector2 cross return
+[ud] 0027 vector3 lerp min max and angle
+[ud] 0028 cframe orientation and axis angle
+[ud] 0029 rect properties
+[ud] 0030 ray properties
+[ud] 0031 region3 bounds
+[ud] 0032 colorsequence endpoints
+[ud] 0033 instance attribute returns
+[ud] 0034 vector3 add 1
+[ud] 0035 vector3 subtract 1
+[ud] 0036 vector3 multiply 1
+[ud] 0037 vector3 divide 1
+[ud] 0038 vector3 dot 1
+[ud] 0039 vector3 cross 1
+[ud] 0040 vector3 magnitude 1
+[ud] 0041 vector3 lerp 1
+[ud] 0042 vector3 add 2
+[ud] 0043 vector3 subtract 2
+[ud] 0044 vector3 multiply 2
+[ud] 0045 vector3 divide 2
+[ud] 0046 vector3 dot 2
+[ud] 0047 vector3 cross 2
+[ud] 0048 vector3 magnitude 2
+[ud] 0049 vector3 lerp 2
+[ud] 0050 vector3 add 3
+[ud] 0051 vector3 subtract 3
+[ud] 0052 vector3 multiply 3
+[ud] 0053 vector3 divide 3
+[ud] 0054 vector3 dot 3
+[ud] 0055 vector3 cross 3
+[ud] 0056 vector3 magnitude 3
+[ud] 0057 vector3 lerp 3
+[ud] 0058 vector3 add 4
+[ud] 0059 vector3 subtract 4
+[ud] 0060 vector3 multiply 4
+[ud] 0061 vector3 divide 4
+[ud] 0062 vector3 dot 4
+[ud] 0063 vector3 cross 4
+[ud] 0064 vector3 magnitude 4
+[ud] 0065 vector3 lerp 4
+[ud] 0066 vector3 add 5
+[ud] 0067 vector3 subtract 5
+[ud] 0068 vector3 multiply 5
+[ud] 0069 vector3 divide 5
+[ud] 0070 vector3 dot 5
+[ud] 0071 vector3 cross 5
+[ud] 0072 vector3 magnitude 5
+[ud] 0073 vector3 lerp 5
+[ud] 0074 vector3 add 6
+[ud] 0075 vector3 subtract 6
+[ud] 0076 vector3 multiply 6
+[ud] 0077 vector3 divide 6
+[ud] 0078 vector3 dot 6
+[ud] 0079 vector3 cross 6
+[ud] 0080 vector3 magnitude 6
+[ud] 0081 vector3 lerp 6
+[ud] 0082 vector3 add 7
+[ud] 0083 vector3 subtract 7
+[ud] 0084 vector3 multiply 7
+[ud] 0085 vector3 divide 7
+[ud] 0086 vector3 dot 7
+[ud] 0087 vector3 cross 7
+[ud] 0088 vector3 magnitude 7
+[ud] 0089 vector3 lerp 7
+[ud] 0090 vector3 add 8
+[ud] 0091 vector3 subtract 8
+[ud] 0092 vector3 multiply 8
+[ud] 0093 vector3 divide 8
+[ud] 0094 vector3 dot 8
+[ud] 0095 vector3 cross 8
+[ud] 0096 vector3 magnitude 8
+[ud] 0097 vector3 lerp 8
+[ud] 0098 vector3 add 9
+[ud] 0099 vector3 subtract 9
+[ud] 0100 vector3 multiply 9
+[ud] 0101 vector3 divide 9
+[ud] 0102 vector3 dot 9
+[ud] 0103 vector3 cross 9
+[ud] 0104 vector3 magnitude 9
+[ud] 0105 vector3 lerp 9
+[ud] 0106 vector3 add 10
+[ud] 0107 vector3 subtract 10
+[ud] 0108 vector3 multiply 10
+[ud] 0109 vector3 divide 10
+[ud] 0110 vector3 dot 10
+[ud] 0111 vector3 cross 10
+[ud] 0112 vector3 magnitude 10
+[ud] 0113 vector3 lerp 10
+[ud] 0114 vector3 add 11
+[ud] 0115 vector3 subtract 11
+[ud] 0116 vector3 multiply 11
+[ud] 0117 vector3 divide 11
+[ud] 0118 vector3 dot 11
+[ud] 0119 vector3 cross 11
+[ud] 0120 vector3 magnitude 11
+[ud] 0121 vector3 lerp 11
+[ud] 0122 vector3 add 12
+[ud] 0123 vector3 subtract 12
+[ud] 0124 vector3 multiply 12
+[ud] 0125 vector3 divide 12
+[ud] 0126 vector3 dot 12
+[ud] 0127 vector3 cross 12
+[ud] 0128 vector3 magnitude 12
+[ud] 0129 vector3 lerp 12
+[ud] 0130 vector3 add 13
+[ud] 0131 vector3 subtract 13
+[ud] 0132 vector3 multiply 13
+[ud] 0133 vector3 divide 13
+[ud] 0134 vector3 dot 13
+[ud] 0135 vector3 cross 13
+[ud] 0136 vector3 magnitude 13
+[ud] 0137 vector3 lerp 13
+[ud] 0138 vector3 add 14
+[ud] 0139 vector3 subtract 14
+[ud] 0140 vector3 multiply 14
+[ud] 0141 vector3 divide 14
+[ud] 0142 vector3 dot 14
+[ud] 0143 vector3 cross 14
+[ud] 0144 vector3 magnitude 14
+[ud] 0145 vector3 lerp 14
+[ud] 0146 vector3 add 15
+[ud] 0147 vector3 subtract 15
+[ud] 0148 vector3 multiply 15
+[ud] 0149 vector3 divide 15
+[ud] 0150 vector3 dot 15
+[ud] 0151 vector3 cross 15
+[ud] 0152 vector3 magnitude 15
+[ud] 0153 vector3 lerp 15
+[ud] 0154 vector3 add 16
+[ud] 0155 vector3 subtract 16
+[ud] 0156 vector3 multiply 16
+[ud] 0157 vector3 divide 16
+[ud] 0158 vector3 dot 16
+[ud] 0159 vector3 cross 16
+[ud] 0160 vector3 magnitude 16
+[ud] 0161 vector3 lerp 16
+[ud] 0162 vector2 add 1
+[ud] 0163 vector2 subtract 1
+[ud] 0164 vector2 multiply 1
+[ud] 0165 vector2 divide 1
+[ud] 0166 vector2 dot 1
+[ud] 0167 vector2 cross 1
+[ud] 0168 vector2 magnitude 1
+[ud] 0169 vector2 lerp 1
+[ud] 0170 vector2 add 2
+[ud] 0171 vector2 subtract 2
+[ud] 0172 vector2 multiply 2
+[ud] 0173 vector2 divide 2
+[ud] 0174 vector2 dot 2
+[ud] 0175 vector2 cross 2
+[ud] 0176 vector2 magnitude 2
+[ud] 0177 vector2 lerp 2
+[ud] 0178 vector2 add 3
+[ud] 0179 vector2 subtract 3
+[ud] 0180 vector2 multiply 3
+[ud] 0181 vector2 divide 3
+[ud] 0182 vector2 dot 3
+[ud] 0183 vector2 cross 3
+[ud] 0184 vector2 magnitude 3
+[ud] 0185 vector2 lerp 3
+[ud] 0186 vector2 add 4
+[ud] 0187 vector2 subtract 4
+[ud] 0188 vector2 multiply 4
+[ud] 0189 vector2 divide 4
+[ud] 0190 vector2 dot 4
+[ud] 0191 vector2 cross 4
+[ud] 0192 vector2 magnitude 4
+[ud] 0193 vector2 lerp 4
+[ud] 0194 vector2 add 5
+[ud] 0195 vector2 subtract 5
+[ud] 0196 vector2 multiply 5
+[ud] 0197 vector2 divide 5
+[ud] 0198 vector2 dot 5
+[ud] 0199 vector2 cross 5
+[ud] 0200 vector2 magnitude 5
+[ud] 0201 vector2 lerp 5
+[ud] 0202 vector2 add 6
+[ud] 0203 vector2 subtract 6
+[ud] 0204 vector2 multiply 6
+[ud] 0205 vector2 divide 6
+[ud] 0206 vector2 dot 6
+[ud] 0207 vector2 cross 6
+[ud] 0208 vector2 magnitude 6
+[ud] 0209 vector2 lerp 6
+[ud] 0210 vector2 add 7
+[ud] 0211 vector2 subtract 7
+[ud] 0212 vector2 multiply 7
+[ud] 0213 vector2 divide 7
+[ud] 0214 vector2 dot 7
+[ud] 0215 vector2 cross 7
+[ud] 0216 vector2 magnitude 7
+[ud] 0217 vector2 lerp 7
+[ud] 0218 vector2 add 8
+[ud] 0219 vector2 subtract 8
+[ud] 0220 vector2 multiply 8
+[ud] 0221 vector2 divide 8
+[ud] 0222 vector2 dot 8
+[ud] 0223 vector2 cross 8
+[ud] 0224 vector2 magnitude 8
+[ud] 0225 vector2 lerp 8
+[ud] 0226 vector2 add 9
+[ud] 0227 vector2 subtract 9
+[ud] 0228 vector2 multiply 9
+[ud] 0229 vector2 divide 9
+[ud] 0230 vector2 dot 9
+[ud] 0231 vector2 cross 9
+[ud] 0232 vector2 magnitude 9
+[ud] 0233 vector2 lerp 9
+[ud] 0234 vector2 add 10
+[ud] 0235 vector2 subtract 10
+[ud] 0236 vector2 multiply 10
+[ud] 0237 vector2 divide 10
+[ud] 0238 vector2 dot 10
+[ud] 0239 vector2 cross 10
+[ud] 0240 vector2 magnitude 10
+[ud] 0241 vector2 lerp 10
+[ud] 0242 vector2 add 11
+[ud] 0243 vector2 subtract 11
+[ud] 0244 vector2 multiply 11
+[ud] 0245 vector2 divide 11
+[ud] 0246 vector2 dot 11
+[ud] 0247 vector2 cross 11
+[ud] 0248 vector2 magnitude 11
+[ud] 0249 vector2 lerp 11
+[ud] 0250 vector2 add 12
+[ud] 0251 vector2 subtract 12
+[ud] 0252 vector2 multiply 12
+[ud] 0253 vector2 divide 12
+[ud] 0254 vector2 dot 12
+[ud] 0255 vector2 cross 12
+[ud] 0256 vector2 magnitude 12
+[ud] 0257 vector2 lerp 12
+[ud] 0258 color3 rgb channels 1
+[ud] 0259 color3 hex return 1
+[ud] 0260 color3 rgb channels 2
+[ud] 0261 color3 hex return 2
+[ud] 0262 color3 rgb channels 3
+[ud] 0263 color3 hex return 3
+[ud] 0264 color3 rgb channels 4
+[ud] 0265 color3 hex return 4
+[ud] 0266 color3 rgb channels 5
+[ud] 0267 color3 hex return 5
+[ud] 0268 color3 rgb channels 6
+[ud] 0269 color3 hex return 6
+[ud] 0270 color3 rgb channels 7
+[ud] 0271 color3 hex return 7
+[ud] 0272 color3 rgb channels 8
+[ud] 0273 color3 hex return 8
+[ud] 0274 color3 rgb channels 9
+[ud] 0275 color3 hex return 9
+[ud] 0276 color3 rgb channels 10
+[ud] 0277 color3 hex return 10
+[ud] 0278 color3 rgb channels 11
+[ud] 0279 color3 hex return 11
+[ud] 0280 color3 rgb channels 12
+[ud] 0281 color3 hex return 12
+[ud] 0282 color3 rgb channels 13
+[ud] 0283 color3 hex return 13
+[ud] 0284 color3 rgb channels 14
+[ud] 0285 color3 hex return 14
+[ud] 0286 color3 rgb channels 15
+[ud] 0287 color3 hex return 15
+[ud] 0288 color3 rgb channels 16
+[ud] 0289 color3 hex return 16
+[ud] 0290 color3 rgb channels 17
+[ud] 0291 color3 hex return 17
+[ud] 0292 color3 rgb channels 18
+[ud] 0293 color3 hex return 18
+[ud] 0294 color3 rgb channels 19
+[ud] 0295 color3 hex return 19
+[ud] 0296 color3 rgb channels 20
+[ud] 0297 color3 hex return 20
+[ud] 0298 color3 rgb channels 21
+[ud] 0299 color3 hex return 21
+[ud] 0300 color3 rgb channels 22
+[ud] 0301 color3 hex return 22
+[ud] 0302 color3 rgb channels 23
+[ud] 0303 color3 hex return 23
+[ud] 0304 color3 rgb channels 24
+[ud] 0305 color3 hex return 24
+[ud] 0306 udim2 components 1
+[ud] 0307 udim2 add return 1
+[ud] 0308 udim2 subtract return 1
+[ud] 0309 udim2 components 2
+[ud] 0310 udim2 add return 2
+[ud] 0311 udim2 subtract return 2
+[ud] 0312 udim2 components 3
+[ud] 0313 udim2 add return 3
+[ud] 0314 udim2 subtract return 3
+[ud] 0315 udim2 components 4
+[ud] 0316 udim2 add return 4
+[ud] 0317 udim2 subtract return 4
+[ud] 0318 udim2 components 5
+[ud] 0319 udim2 add return 5
+[ud] 0320 udim2 subtract return 5
+[ud] 0321 udim2 components 6
+[ud] 0322 udim2 add return 6
+[ud] 0323 udim2 subtract return 6
+[ud] 0324 udim2 components 7
+[ud] 0325 udim2 add return 7
+[ud] 0326 udim2 subtract return 7
+[ud] 0327 udim2 components 8
+[ud] 0328 udim2 add return 8
+[ud] 0329 udim2 subtract return 8
+[ud] 0330 udim2 components 9
+[ud] 0331 udim2 add return 9
+[ud] 0332 udim2 subtract return 9
+[ud] 0333 udim2 components 10
+[ud] 0334 udim2 add return 10
+[ud] 0335 udim2 subtract return 10
+[ud] 0336 udim2 components 11
+[ud] 0337 udim2 add return 11
+[ud] 0338 udim2 subtract return 11
+[ud] 0339 udim2 components 12
+[ud] 0340 udim2 add return 12
+[ud] 0341 udim2 subtract return 12
+[ud] 0342 udim2 components 13
+[ud] 0343 udim2 add return 13
+[ud] 0344 udim2 subtract return 13
+[ud] 0345 udim2 components 14
+[ud] 0346 udim2 add return 14
+[ud] 0347 udim2 subtract return 14
+[ud] 0348 udim2 components 15
+[ud] 0349 udim2 add return 15
+[ud] 0350 udim2 subtract return 15
+[ud] 0351 udim2 components 16
+[ud] 0352 udim2 add return 16
+[ud] 0353 udim2 subtract return 16
+[ud] 0354 udim2 components 17
+[ud] 0355 udim2 add return 17
+[ud] 0356 udim2 subtract return 17
+[ud] 0357 udim2 components 18
+[ud] 0358 udim2 add return 18
+[ud] 0359 udim2 subtract return 18
+[ud] 0360 udim2 components 19
+[ud] 0361 udim2 add return 19
+[ud] 0362 udim2 subtract return 19
+[ud] 0363 udim2 components 20
+[ud] 0364 udim2 add return 20
+[ud] 0365 udim2 subtract return 20
+[ud] 0366 cframe translation 1
+[ud] 0367 cframe component count 1
+[ud] 0368 cframe inverse 1
+[ud] 0369 cframe objectspace 1
+[ud] 0370 cframe translation 2
+[ud] 0371 cframe component count 2
+[ud] 0372 cframe inverse 2
+[ud] 0373 cframe objectspace 2
+[ud] 0374 cframe translation 3
+[ud] 0375 cframe component count 3
+[ud] 0376 cframe inverse 3
+[ud] 0377 cframe objectspace 3
+[ud] 0378 cframe translation 4
+[ud] 0379 cframe component count 4
+[ud] 0380 cframe inverse 4
+[ud] 0381 cframe objectspace 4
+[ud] 0382 cframe translation 5
+[ud] 0383 cframe component count 5
+[ud] 0384 cframe inverse 5
+[ud] 0385 cframe objectspace 5
+[ud] 0386 cframe translation 6
+[ud] 0387 cframe component count 6
+[ud] 0388 cframe inverse 6
+[ud] 0389 cframe objectspace 6
+[ud] 0390 cframe translation 7
+[ud] 0391 cframe component count 7
+[ud] 0392 cframe inverse 7
+[ud] 0393 cframe objectspace 7
+[ud] 0394 cframe translation 8
+[ud] 0395 cframe component count 8
+[ud] 0396 cframe inverse 8
+[ud] 0397 cframe objectspace 8
+[ud] 0398 cframe translation 9
+[ud] 0399 cframe component count 9
+[ud] 0400 cframe inverse 9
+[ud] 0401 cframe objectspace 9
+[ud] 0402 cframe translation 10
+[ud] 0403 cframe component count 10
+[ud] 0404 cframe inverse 10
+[ud] 0405 cframe objectspace 10
+[ud] 0406 cframe translation 11
+[ud] 0407 cframe component count 11
+[ud] 0408 cframe inverse 11
+[ud] 0409 cframe objectspace 11
+[ud] 0410 cframe translation 12
+[ud] 0411 cframe component count 12
+[ud] 0412 cframe inverse 12
+[ud] 0413 cframe objectspace 12
+[ud] 0414 cframe translation 13
+[ud] 0415 cframe component count 13
+[ud] 0416 cframe inverse 13
+[ud] 0417 cframe objectspace 13
+[ud] 0418 cframe translation 14
+[ud] 0419 cframe component count 14
+[ud] 0420 cframe inverse 14
+[ud] 0421 cframe objectspace 14
+[ud] 0422 cframe translation 15
+[ud] 0423 cframe component count 15
+[ud] 0424 cframe inverse 15
+[ud] 0425 cframe objectspace 15
+[ud] 0426 cframe translation 16
+[ud] 0427 cframe component count 16
+[ud] 0428 cframe inverse 16
+[ud] 0429 cframe objectspace 16
+[ud] 0430 enum material type 1
+[ud] 0431 enum material name 1
+[ud] 0432 enum material fromname 1
+[ud] 0433 enum material type 2
+[ud] 0434 enum material name 2
+[ud] 0435 enum material fromname 2
+[ud] 0436 enum material type 3
+[ud] 0437 enum material name 3
+[ud] 0438 enum material fromname 3
+[ud] 0439 enum material type 4
+[ud] 0440 enum material name 4
+[ud] 0441 enum material fromname 4
+[ud] 0442 enum material type 5
+[ud] 0443 enum material name 5
+[ud] 0444 enum material fromname 5
+[ud] 0445 enum material type 6
+[ud] 0446 enum material name 6
+[ud] 0447 enum material fromname 6
+[ud] 0448 enum material type 7
+[ud] 0449 enum material name 7
+[ud] 0450 enum material fromname 7
+[ud] 0451 enum material type 8
+[ud] 0452 enum material name 8
+[ud] 0453 enum material fromname 8
+[ud] 0454 enum material type 9
+[ud] 0455 enum material name 9
+[ud] 0456 enum material fromname 9
+[ud] 0457 enum material type 10
+[ud] 0458 enum material name 10
+[ud] 0459 enum material fromname 10
+[ud] 0460 enum material type 11
+[ud] 0461 enum material name 11
+[ud] 0462 enum material fromname 11
+[ud] 0463 enum material type 12
+[ud] 0464 enum material name 12
+[ud] 0465 enum material fromname 12
+[ud] 0466 enum material type 13
+[ud] 0467 enum material name 13
+[ud] 0468 enum material fromname 13
+[ud] 0469 enum material type 14
+[ud] 0470 enum material name 14
+[ud] 0471 enum material fromname 14
+[ud] 0472 enum material type 15
+[ud] 0473 enum material name 15
+[ud] 0474 enum material fromname 15
+[ud] 0475 enum material type 16
+[ud] 0476 enum material name 16
+[ud] 0477 enum material fromname 16
+[ud] 0478 enum material type 17
+[ud] 0479 enum material name 17
+[ud] 0480 enum material fromname 17
+[ud] 0481 enum material type 18
+[ud] 0482 enum material name 18
+[ud] 0483 enum material fromname 18
+[ud] 0484 enum material type 19
+[ud] 0485 enum material name 19
+[ud] 0486 enum material fromname 19
+[ud] 0487 enum material type 20
+[ud] 0488 enum material name 20
+[ud] 0489 enum material fromname 20
+[ud] 0490 enum material type 21
+[ud] 0491 enum material name 21
+[ud] 0492 enum material fromname 21
+[ud] 0493 enum material type 22
+[ud] 0494 enum material name 22
+[ud] 0495 enum material fromname 22
+[ud] 0496 enum material type 23
+[ud] 0497 enum material name 23
+[ud] 0498 enum material fromname 23
+[ud] 0499 enum material type 24
+[ud] 0500 enum material name 24
+[ud] 0501 enum material fromname 24
+[ud] 0502 enum material type 25
+[ud] 0503 enum material name 25
+[ud] 0504 enum material fromname 25
+[ud] 0505 enum material type 26
+[ud] 0506 enum material name 26
+[ud] 0507 enum material fromname 26
+[ud] 0508 enum material type 27
+[ud] 0509 enum material name 27
+[ud] 0510 enum material fromname 27
+[ud] 0511 enum material type 28
+[ud] 0512 enum material name 28
+[ud] 0513 enum material fromname 28
+[ud] 0514 enum material type 29
+[ud] 0515 enum material name 29
+[ud] 0516 enum material fromname 29
+[ud] 0517 enum material type 30
+[ud] 0518 enum material name 30
+[ud] 0519 enum material fromname 30
+[ud] 0520 enum material type 31
+[ud] 0521 enum material name 31
+[ud] 0522 enum material fromname 31
+[ud] 0523 enum material type 32
+[ud] 0524 enum material name 32
+[ud] 0525 enum material fromname 32
+[ud] 0526 enum material type 33
+[ud] 0527 enum material name 33
+[ud] 0528 enum material fromname 33
+[ud] 0529 enum material type 34
+[ud] 0530 enum material name 34
+[ud] 0531 enum material fromname 34
+[ud] 0532 enum material type 35
+[ud] 0533 enum material name 35
+[ud] 0534 enum material fromname 35
+[ud] 0535 enum material type 36
+[ud] 0536 enum material name 36
+[ud] 0537 enum material fromname 36
+[ud] 0538 enum material type 37
+[ud] 0539 enum material name 37
+[ud] 0540 enum material fromname 37
+[ud] 0541 enum material type 38
+[ud] 0542 enum material name 38
+[ud] 0543 enum material fromname 38
+[ud] 0544 enum material type 39
+[ud] 0545 enum material name 39
+[ud] 0546 enum material fromname 39
+[ud] 0547 enum material type 40
+[ud] 0548 enum material name 40
+[ud] 0549 enum material fromname 40
+[ud] 0550 enum material type 41
+[ud] 0551 enum material name 41
+[ud] 0552 enum material fromname 41
+[ud] 0553 enum material type 42
+[ud] 0554 enum material name 42
+[ud] 0555 enum material fromname 42
+[ud] 0556 enum material type 43
+[ud] 0557 enum material name 43
+[ud] 0558 enum material fromname 43
+[ud] 0559 enum material type 44
+[ud] 0560 enum material name 44
+[ud] 0561 enum material fromname 44
+[ud] 0562 enum material type 45
+[ud] 0563 enum material name 45
+[ud] 0564 enum material fromname 45
+[ud] 0565 instance create 1
+[ud] 0566 instance inheritance 1
+[ud] 0567 instance empty tree 1
+[ud] 0568 instance create 2
+[ud] 0569 instance inheritance 2
+[ud] 0570 instance empty tree 2
+[ud] 0571 instance create 3
+[ud] 0572 instance inheritance 3
+[ud] 0573 instance empty tree 3
+[ud] 0574 instance create 4
+[ud] 0575 instance inheritance 4
+[ud] 0576 instance empty tree 4
+[ud] 0577 instance create 5
+[ud] 0578 instance inheritance 5
+[ud] 0579 instance empty tree 5
+[ud] 0580 instance create 6
+[ud] 0581 instance inheritance 6
+[ud] 0582 instance empty tree 6
+[ud] 0583 instance create 7
+[ud] 0584 instance inheritance 7
+[ud] 0585 instance empty tree 7
+[ud] 0586 instance create 8
+[ud] 0587 instance inheritance 8
+[ud] 0588 instance empty tree 8
+[ud] 0589 instance create 9
+[ud] 0590 instance inheritance 9
+[ud] 0591 instance empty tree 9
+[ud] 0592 instance create 10
+[ud] 0593 instance inheritance 10
+[ud] 0594 instance empty tree 10
+[ud] 0595 instance create 11
+[ud] 0596 instance inheritance 11
+[ud] 0597 instance empty tree 11
+[ud] 0598 instance create 12
+[ud] 0599 instance inheritance 12
+[ud] 0600 instance empty tree 12
+[ud] 0601 instance create 13
+[ud] 0602 instance inheritance 13
+[ud] 0603 instance empty tree 13
+[ud] 0604 instance create 14
+[ud] 0605 instance inheritance 14
+[ud] 0606 instance empty tree 14
+[ud] 0607 instance create 15
+[ud] 0608 instance inheritance 15
+[ud] 0609 instance empty tree 15
+[ud] 0610 instance create 16
+[ud] 0611 instance inheritance 16
+[ud] 0612 instance empty tree 16
+[ud] 0613 instance create 17
+[ud] 0614 instance inheritance 17
+[ud] 0615 instance empty tree 17
+[ud] 0616 instance create 18
+[ud] 0617 instance inheritance 18
+[ud] 0618 instance empty tree 18
+[ud] 0619 instance create 19
+[ud] 0620 instance inheritance 19
+[ud] 0621 instance empty tree 19
+[ud] 0622 instance create 20
+[ud] 0623 instance inheritance 20
+[ud] 0624 instance empty tree 20
+[ud] 0625 instance create 21
+[ud] 0626 instance inheritance 21
+[ud] 0627 instance empty tree 21
+[ud] 0628 instance create 22
+[ud] 0629 instance inheritance 22
+[ud] 0630 instance empty tree 22
+[ud] 0631 instance create 23
+[ud] 0632 instance inheritance 23
+[ud] 0633 instance empty tree 23
+[ud] 0634 instance create 24
+[ud] 0635 instance inheritance 24
+[ud] 0636 instance empty tree 24
+[ud] 0637 instance create 25
+[ud] 0638 instance inheritance 25
+[ud] 0639 instance empty tree 25
+[ud] 0640 instance create 26
+[ud] 0641 instance inheritance 26
+[ud] 0642 instance empty tree 26
+[ud] 0643 instance create 27
+[ud] 0644 instance inheritance 27
+[ud] 0645 instance empty tree 27
+[ud] 0646 instance create 28
+[ud] 0647 instance inheritance 28
+[ud] 0648 instance empty tree 28
+[ud] 0649 instance create 29
+[ud] 0650 instance inheritance 29
+[ud] 0651 instance empty tree 29
+[ud] 0652 instance create 30
+[ud] 0653 instance inheritance 30
+[ud] 0654 instance empty tree 30
+[ud] 0655 instance create 31
+[ud] 0656 instance inheritance 31
+[ud] 0657 instance empty tree 31
+[ud] 0658 instance create 32
+[ud] 0659 instance inheritance 32
+[ud] 0660 instance empty tree 32
+[ud] 0661 instance create 33
+[ud] 0662 instance inheritance 33
+[ud] 0663 instance empty tree 33
+[ud] 0664 vector3 multiply triple 1
+[ud] 0665 vector3 divide triple 1
+[ud] 0666 vector3 dot alternate 1
+[ud] 0667 vector3 cross alternate 1
+[ud] 0668 vector3 lerp midpoint 1
+[ud] 0669 vector3 minimum alternate 1
+[ud] 0670 vector3 maximum alternate 1
+[ud] 0671 vector3 magnitude alternate 1
+[ud] 0672 vector3 multiply triple 2
+[ud] 0673 vector3 divide triple 2
+[ud] 0674 vector3 dot alternate 2
+[ud] 0675 vector3 cross alternate 2
+[ud] 0676 vector3 lerp midpoint 2
+[ud] 0677 vector3 minimum alternate 2
+[ud] 0678 vector3 maximum alternate 2
+[ud] 0679 vector3 magnitude alternate 2
+[ud] 0680 vector3 multiply triple 3
+[ud] 0681 vector3 divide triple 3
+[ud] 0682 vector3 dot alternate 3
+[ud] 0683 vector3 cross alternate 3
+[ud] 0684 vector3 lerp midpoint 3
+[ud] 0685 vector3 minimum alternate 3
+[ud] 0686 vector3 maximum alternate 3
+[ud] 0687 vector3 magnitude alternate 3
+[ud] 0688 vector3 multiply triple 4
+[ud] 0689 vector3 divide triple 4
+[ud] 0690 vector3 dot alternate 4
+[ud] 0691 vector3 cross alternate 4
+[ud] 0692 vector3 lerp midpoint 4
+[ud] 0693 vector3 minimum alternate 4
+[ud] 0694 vector3 maximum alternate 4
+[ud] 0695 vector3 magnitude alternate 4
+[ud] 0696 vector3 multiply triple 5
+[ud] 0697 vector3 divide triple 5
+[ud] 0698 vector3 dot alternate 5
+[ud] 0699 vector3 cross alternate 5
+[ud] 0700 vector3 lerp midpoint 5
+[ud] 0701 vector3 minimum alternate 5
+[ud] 0702 vector3 maximum alternate 5
+[ud] 0703 vector3 magnitude alternate 5
+[ud] 0704 vector3 multiply triple 6
+[ud] 0705 vector3 divide triple 6
+[ud] 0706 vector3 dot alternate 6
+[ud] 0707 vector3 cross alternate 6
+[ud] 0708 vector3 lerp midpoint 6
+[ud] 0709 vector3 minimum alternate 6
+[ud] 0710 vector3 maximum alternate 6
+[ud] 0711 vector3 magnitude alternate 6
+[ud] 0712 vector3 multiply triple 7
+[ud] 0713 vector3 divide triple 7
+[ud] 0714 vector3 dot alternate 7
+[ud] 0715 vector3 cross alternate 7
+[ud] 0716 vector3 lerp midpoint 7
+[ud] 0717 vector3 minimum alternate 7
+[ud] 0718 vector3 maximum alternate 7
+[ud] 0719 vector3 magnitude alternate 7
+[ud] 0720 vector3 multiply triple 8
+[ud] 0721 vector3 divide triple 8
+[ud] 0722 vector3 dot alternate 8
+[ud] 0723 vector3 cross alternate 8
+[ud] 0724 vector3 lerp midpoint 8
+[ud] 0725 vector3 minimum alternate 8
+[ud] 0726 vector3 maximum alternate 8
+[ud] 0727 vector3 magnitude alternate 8
+[ud] 0728 vector3 multiply triple 9
+[ud] 0729 vector3 divide triple 9
+[ud] 0730 vector3 dot alternate 9
+[ud] 0731 vector3 cross alternate 9
+[ud] 0732 vector3 lerp midpoint 9
+[ud] 0733 vector3 minimum alternate 9
+[ud] 0734 vector3 maximum alternate 9
+[ud] 0735 vector3 magnitude alternate 9
+[ud] 0736 vector3 multiply triple 10
+[ud] 0737 vector3 divide triple 10
+[ud] 0738 vector3 dot alternate 10
+[ud] 0739 vector3 cross alternate 10
+[ud] 0740 vector3 lerp midpoint 10
+[ud] 0741 vector3 minimum alternate 10
+[ud] 0742 vector3 maximum alternate 10
+[ud] 0743 vector3 magnitude alternate 10
+[ud] 0744 vector3 multiply triple 11
+[ud] 0745 vector3 divide triple 11
+[ud] 0746 vector3 dot alternate 11
+[ud] 0747 vector3 cross alternate 11
+[ud] 0748 vector3 lerp midpoint 11
+[ud] 0749 vector3 minimum alternate 11
+[ud] 0750 vector3 maximum alternate 11
+[ud] 0751 vector3 magnitude alternate 11
+[ud] 0752 vector3 multiply triple 12
+[ud] 0753 vector3 divide triple 12
+[ud] 0754 vector3 dot alternate 12
+[ud] 0755 vector3 cross alternate 12
+[ud] 0756 vector3 lerp midpoint 12
+[ud] 0757 vector3 minimum alternate 12
+[ud] 0758 vector3 maximum alternate 12
+[ud] 0759 vector3 magnitude alternate 12
+[ud] 0760 vector3 multiply triple 13
+[ud] 0761 vector3 divide triple 13
+[ud] 0762 vector3 dot alternate 13
+[ud] 0763 vector3 cross alternate 13
+[ud] 0764 vector3 lerp midpoint 13
+[ud] 0765 vector3 minimum alternate 13
+[ud] 0766 vector3 maximum alternate 13
+[ud] 0767 vector3 magnitude alternate 13
+[ud] 0768 vector3 multiply triple 14
+[ud] 0769 vector3 divide triple 14
+[ud] 0770 vector3 dot alternate 14
+[ud] 0771 vector3 cross alternate 14
+[ud] 0772 vector3 lerp midpoint 14
+[ud] 0773 vector3 minimum alternate 14
+[ud] 0774 vector3 maximum alternate 14
+[ud] 0775 vector3 magnitude alternate 14
+[ud] 0776 vector3 multiply triple 15
+[ud] 0777 vector3 divide triple 15
+[ud] 0778 vector3 dot alternate 15
+[ud] 0779 vector3 cross alternate 15
+[ud] 0780 vector3 lerp midpoint 15
+[ud] 0781 vector3 minimum alternate 15
+[ud] 0782 vector3 maximum alternate 15
+[ud] 0783 vector3 magnitude alternate 15
+[ud] 0784 vector3 multiply triple 16
+[ud] 0785 vector3 divide triple 16
+[ud] 0786 vector3 dot alternate 16
+[ud] 0787 vector3 cross alternate 16
+[ud] 0788 vector3 lerp midpoint 16
+[ud] 0789 vector3 minimum alternate 16
+[ud] 0790 vector3 maximum alternate 16
+[ud] 0791 vector3 magnitude alternate 16
+[ud] 0792 vector3 multiply triple 17
+[ud] 0793 vector3 divide triple 17
+[ud] 0794 vector3 dot alternate 17
+[ud] 0795 vector3 cross alternate 17
+[ud] 0796 vector3 lerp midpoint 17
+[ud] 0797 vector3 minimum alternate 17
+[ud] 0798 vector3 maximum alternate 17
+[ud] 0799 vector3 magnitude alternate 17
+[ud] 0800 vector3 multiply triple 18
+[ud] 0801 vector3 divide triple 18
+[ud] 0802 vector3 dot alternate 18
+[ud] 0803 vector3 cross alternate 18
+[ud] 0804 vector3 lerp midpoint 18
+[ud] 0805 vector3 minimum alternate 18
+[ud] 0806 vector3 maximum alternate 18
+[ud] 0807 vector3 magnitude alternate 18
+[ud] 0808 vector3 multiply triple 19
+[ud] 0809 vector3 divide triple 19
+[ud] 0810 vector3 dot alternate 19
+[ud] 0811 vector3 cross alternate 19
+[ud] 0812 vector3 lerp midpoint 19
+[ud] 0813 vector3 minimum alternate 19
+[ud] 0814 vector3 maximum alternate 19
+[ud] 0815 vector3 magnitude alternate 19
+[ud] 0816 vector3 multiply triple 20
+[ud] 0817 vector3 divide triple 20
+[ud] 0818 vector3 dot alternate 20
+[ud] 0819 vector3 cross alternate 20
+[ud] 0820 vector3 lerp midpoint 20
+[ud] 0821 vector3 minimum alternate 20
+[ud] 0822 vector3 maximum alternate 20
+[ud] 0823 vector3 magnitude alternate 20
+[ud] 0824 vector2 multiply triple 1
+[ud] 0825 vector2 divide triple 1
+[ud] 0826 vector2 dot alternate 1
+[ud] 0827 vector2 cross alternate 1
+[ud] 0828 vector2 lerp midpoint 1
+[ud] 0829 vector2 magnitude alternate 1
+[ud] 0830 vector2 unit magnitude 1
+[ud] 0831 vector2 unit components 1
+[ud] 0832 vector2 multiply triple 2
+[ud] 0833 vector2 divide triple 2
+[ud] 0834 vector2 dot alternate 2
+[ud] 0835 vector2 cross alternate 2
+[ud] 0836 vector2 lerp midpoint 2
+[ud] 0837 vector2 magnitude alternate 2
+[ud] 0838 vector2 unit magnitude 2
+[ud] 0839 vector2 unit components 2
+[ud] 0840 vector2 multiply triple 3
+[ud] 0841 vector2 divide triple 3
+[ud] 0842 vector2 dot alternate 3
+[ud] 0843 vector2 cross alternate 3
+[ud] 0844 vector2 lerp midpoint 3
+[ud] 0845 vector2 magnitude alternate 3
+[ud] 0846 vector2 unit magnitude 3
+[ud] 0847 vector2 unit components 3
+[ud] 0848 vector2 multiply triple 4
+[ud] 0849 vector2 divide triple 4
+[ud] 0850 vector2 dot alternate 4
+[ud] 0851 vector2 cross alternate 4
+[ud] 0852 vector2 lerp midpoint 4
+[ud] 0853 vector2 magnitude alternate 4
+[ud] 0854 vector2 unit magnitude 4
+[ud] 0855 vector2 unit components 4
+[ud] 0856 vector2 multiply triple 5
+[ud] 0857 vector2 divide triple 5
+[ud] 0858 vector2 dot alternate 5
+[ud] 0859 vector2 cross alternate 5
+[ud] 0860 vector2 lerp midpoint 5
+[ud] 0861 vector2 magnitude alternate 5
+[ud] 0862 vector2 unit magnitude 5
+[ud] 0863 vector2 unit components 5
+[ud] 0864 vector2 multiply triple 6
+[ud] 0865 vector2 divide triple 6
+[ud] 0866 vector2 dot alternate 6
+[ud] 0867 vector2 cross alternate 6
+[ud] 0868 vector2 lerp midpoint 6
+[ud] 0869 vector2 magnitude alternate 6
+[ud] 0870 vector2 unit magnitude 6
+[ud] 0871 vector2 unit components 6
+[ud] 0872 vector2 multiply triple 7
+[ud] 0873 vector2 divide triple 7
+[ud] 0874 vector2 dot alternate 7
+[ud] 0875 vector2 cross alternate 7
+[ud] 0876 vector2 lerp midpoint 7
+[ud] 0877 vector2 magnitude alternate 7
+[ud] 0878 vector2 unit magnitude 7
+[ud] 0879 vector2 unit components 7
+[ud] 0880 vector2 multiply triple 8
+[ud] 0881 vector2 divide triple 8
+[ud] 0882 vector2 dot alternate 8
+[ud] 0883 vector2 cross alternate 8
+[ud] 0884 vector2 lerp midpoint 8
+[ud] 0885 vector2 magnitude alternate 8
+[ud] 0886 vector2 unit magnitude 8
+[ud] 0887 vector2 unit components 8
+[ud] 0888 vector2 multiply triple 9
+[ud] 0889 vector2 divide triple 9
+[ud] 0890 vector2 dot alternate 9
+[ud] 0891 vector2 cross alternate 9
+[ud] 0892 vector2 lerp midpoint 9
+[ud] 0893 vector2 magnitude alternate 9
+[ud] 0894 vector2 unit magnitude 9
+[ud] 0895 vector2 unit components 9
+[ud] 0896 vector2 multiply triple 10
+[ud] 0897 vector2 divide triple 10
+[ud] 0898 vector2 dot alternate 10
+[ud] 0899 vector2 cross alternate 10
+[ud] 0900 vector2 lerp midpoint 10
+[ud] 0901 vector2 magnitude alternate 10
+[ud] 0902 vector2 unit magnitude 10
+[ud] 0903 vector2 unit components 10
+[ud] 0904 vector2 multiply triple 11
+[ud] 0905 vector2 divide triple 11
+[ud] 0906 vector2 dot alternate 11
+[ud] 0907 vector2 cross alternate 11
+[ud] 0908 vector2 lerp midpoint 11
+[ud] 0909 vector2 magnitude alternate 11
+[ud] 0910 vector2 unit magnitude 11
+[ud] 0911 vector2 unit components 11
+[ud] 0912 vector2 multiply triple 12
+[ud] 0913 vector2 divide triple 12
+[ud] 0914 vector2 dot alternate 12
+[ud] 0915 vector2 cross alternate 12
+[ud] 0916 vector2 lerp midpoint 12
+[ud] 0917 vector2 magnitude alternate 12
+[ud] 0918 vector2 unit magnitude 12
+[ud] 0919 vector2 unit components 12
+[ud] 0920 vector2 multiply triple 13
+[ud] 0921 vector2 divide triple 13
+[ud] 0922 vector2 dot alternate 13
+[ud] 0923 vector2 cross alternate 13
+[ud] 0924 vector2 lerp midpoint 13
+[ud] 0925 vector2 magnitude alternate 13
+[ud] 0926 vector2 unit magnitude 13
+[ud] 0927 vector2 unit components 13
+[ud] 0928 vector2 multiply triple 14
+[ud] 0929 vector2 divide triple 14
+[ud] 0930 vector2 dot alternate 14
+[ud] 0931 vector2 cross alternate 14
+[ud] 0932 vector2 lerp midpoint 14
+[ud] 0933 vector2 magnitude alternate 14
+[ud] 0934 vector2 unit magnitude 14
+[ud] 0935 vector2 unit components 14
+[ud] 0936 vector2 multiply triple 15
+[ud] 0937 vector2 divide triple 15
+[ud] 0938 vector2 dot alternate 15
+[ud] 0939 vector2 cross alternate 15
+[ud] 0940 vector2 lerp midpoint 15
+[ud] 0941 vector2 magnitude alternate 15
+[ud] 0942 vector2 unit magnitude 15
+[ud] 0943 vector2 unit components 15
+[ud] 0944 vector2 multiply triple 16
+[ud] 0945 vector2 divide triple 16
+[ud] 0946 vector2 dot alternate 16
+[ud] 0947 vector2 cross alternate 16
+[ud] 0948 vector2 lerp midpoint 16
+[ud] 0949 vector2 magnitude alternate 16
+[ud] 0950 vector2 unit magnitude 16
+[ud] 0951 vector2 unit components 16
+[ud] 0952 vector2 multiply triple 17
+[ud] 0953 vector2 divide triple 17
+[ud] 0954 vector2 dot alternate 17
+[ud] 0955 vector2 cross alternate 17
+[ud] 0956 vector2 lerp midpoint 17
+[ud] 0957 vector2 magnitude alternate 17
+[ud] 0958 vector2 unit magnitude 17
+[ud] 0959 vector2 unit components 17
+[ud] 0960 vector2 multiply triple 18
+[ud] 0961 vector2 divide triple 18
+[ud] 0962 vector2 dot alternate 18
+[ud] 0963 vector2 cross alternate 18
+[ud] 0964 vector2 lerp midpoint 18
+[ud] 0965 vector2 magnitude alternate 18
+[ud] 0966 vector2 unit magnitude 18
+[ud] 0967 vector2 unit components 18
+[ud] 0968 vector2 multiply triple 19
+[ud] 0969 vector2 divide triple 19
+[ud] 0970 vector2 dot alternate 19
+[ud] 0971 vector2 cross alternate 19
+[ud] 0972 vector2 lerp midpoint 19
+[ud] 0973 vector2 magnitude alternate 19
+[ud] 0974 vector2 unit magnitude 19
+[ud] 0975 vector2 unit components 19
+[ud] 0976 vector2 multiply triple 20
+[ud] 0977 vector2 divide triple 20
+[ud] 0978 vector2 dot alternate 20
+[ud] 0979 vector2 cross alternate 20
+[ud] 0980 vector2 lerp midpoint 20
+[ud] 0981 vector2 magnitude alternate 20
+[ud] 0982 vector2 unit magnitude 20
+[ud] 0983 vector2 unit components 20
+[ud] 0984 color3 channels extended 1
+[ud] 0985 color3 hex extended 1
+[ud] 0986 color3 channels extended 2
+[ud] 0987 color3 hex extended 2
+[ud] 0988 color3 channels extended 3
+[ud] 0989 color3 hex extended 3
+[ud] 0990 color3 channels extended 4
+[ud] 0991 color3 hex extended 4
+[ud] 0992 color3 channels extended 5
+[ud] 0993 color3 hex extended 5
+[ud] 0994 color3 channels extended 6
+[ud] 0995 color3 hex extended 6
+[ud] 0996 color3 channels extended 7
+[ud] 0997 color3 hex extended 7
+[ud] 0998 color3 channels extended 8
+[ud] 0999 color3 hex extended 8
+[ud] 1000 color3 channels extended 9
+[ud] 1001 color3 hex extended 9
+[ud] 1002 color3 channels extended 10
+[ud] 1003 color3 hex extended 10
+[ud] 1004 color3 channels extended 11
+[ud] 1005 color3 hex extended 11
+[ud] 1006 color3 channels extended 12
+[ud] 1007 color3 hex extended 12
+[ud] 1008 color3 channels extended 13
+[ud] 1009 color3 hex extended 13
+[ud] 1010 color3 channels extended 14
+[ud] 1011 color3 hex extended 14
+[ud] 1012 color3 channels extended 15
+[ud] 1013 color3 hex extended 15
+[ud] 1014 color3 channels extended 16
+[ud] 1015 color3 hex extended 16
+[ud] 1016 color3 channels extended 17
+[ud] 1017 color3 hex extended 17
+[ud] 1018 color3 channels extended 18
+[ud] 1019 color3 hex extended 18
+[ud] 1020 color3 channels extended 19
+[ud] 1021 color3 hex extended 19
+[ud] 1022 color3 channels extended 20
+[ud] 1023 color3 hex extended 20
+[ud] 1024 color3 channels extended 21
+[ud] 1025 color3 hex extended 21
+[ud] 1026 color3 channels extended 22
+[ud] 1027 color3 hex extended 22
+[ud] 1028 color3 channels extended 23
+[ud] 1029 color3 hex extended 23
+[ud] 1030 color3 channels extended 24
+[ud] 1031 color3 hex extended 24
+[ud] 1032 color3 channels extended 25
+[ud] 1033 color3 hex extended 25
+[ud] 1034 color3 channels extended 26
+[ud] 1035 color3 hex extended 26
+[ud] 1036 color3 channels extended 27
+[ud] 1037 color3 hex extended 27
+[ud] 1038 color3 channels extended 28
+[ud] 1039 color3 hex extended 28
+[ud] 1040 color3 channels extended 29
+[ud] 1041 color3 hex extended 29
+[ud] 1042 color3 channels extended 30
+[ud] 1043 color3 hex extended 30
+[ud] 1044 udim2 alternate components 1
+[ud] 1045 udim2 alternate add 1
+[ud] 1046 udim2 alternate subtract 1
+[ud] 1047 udim2 alternate components 2
+[ud] 1048 udim2 alternate add 2
+[ud] 1049 udim2 alternate subtract 2
+[ud] 1050 udim2 alternate components 3
+[ud] 1051 udim2 alternate add 3
+[ud] 1052 udim2 alternate subtract 3
+[ud] 1053 udim2 alternate components 4
+[ud] 1054 udim2 alternate add 4
+[ud] 1055 udim2 alternate subtract 4
+[ud] 1056 udim2 alternate components 5
+[ud] 1057 udim2 alternate add 5
+[ud] 1058 udim2 alternate subtract 5
+[ud] 1059 udim2 alternate components 6
+[ud] 1060 udim2 alternate add 6
+[ud] 1061 udim2 alternate subtract 6
+[ud] 1062 udim2 alternate components 7
+[ud] 1063 udim2 alternate add 7
+[ud] 1064 udim2 alternate subtract 7
+[ud] 1065 udim2 alternate components 8
+[ud] 1066 udim2 alternate add 8
+[ud] 1067 udim2 alternate subtract 8
+[ud] 1068 udim2 alternate components 9
+[ud] 1069 udim2 alternate add 9
+[ud] 1070 udim2 alternate subtract 9
+[ud] 1071 udim2 alternate components 10
+[ud] 1072 udim2 alternate add 10
+[ud] 1073 udim2 alternate subtract 10
+[ud] 1074 udim2 alternate components 11
+[ud] 1075 udim2 alternate add 11
+[ud] 1076 udim2 alternate subtract 11
+[ud] 1077 dtc random constructor type
+[ud] 1078 dtc numberrange string return
+[ud] 1079 dtc numbersequence string return
+[ud] 1080 dtc tween linear return
+[ud] 1081 dtc tween quad return
+[ud] 1082 dtc ray closestpoint return
+[ud] 1083 dtc part size default
+[ud] 1084 dtc part color default
+[ud] 1085 dtc part archivable default
+[ud] 1086 dtc part massless default
+[ud] 1087 dtc camera fieldofview default
+[ud] 1088 dtc humanoid walkspeed default
+[ud] 1089 dtc humanoid health defaults
+[ud] 1090 dtc humanoid climbing state enabled
+[ud] 1091 dtc sound volume default
+[ud] 1092 dtc sound maxdistance default
+[ud] 1093 dtc sound pitch default
+[ud] 1094 dtc sound emittersize default
+[ud] 1095 dtc spawnlocation neutral default
+[ud] 1096 dtc screengui resetonspawn default
+[ud] 1097 dtc screengui enabled default
+[ud] 1098 dtc frame transparency default
+[ud] 1099 dtc textbutton autobuttoncolor default
+[ud] 1100 dtc uigridlayout cellsize default
+[ud] 1101 dtc uilistlayout sortorder default
+[ud] 1102 dtc proximityprompt distance default
+[ud] 1103 dtc pointlight brightness default
+[ud] 1104 dtc spotlight angle default
+[ud] 1105 dtc atmosphere density default
+[ud] 1106 dtc textlabel backgroundcolor type
+[ud] 1107 dtc textlabel fontsize default
+[ud] 1108 dtc fullname return
+[ud] 1109 dtc property signal type
+[ud] 1110 dtc part default mass
+[ud] 1111 dtc model scale default
+[ud] 1112 dtc model pivot return
+[ud] 1113 dtc model bounding box return
+[ud] 1114 dtc model extents size return
+[ud] 1115 dtc part empty touching parts returns table
+[ud] 1116 dtc part empty connected parts returns table
+[ud] 1117 dtc part joints returns table
+[ud] 1118 dtc attribute table value is rejected
+[ud] 1119 dtc clearing attribute reads nil
+[ud] 1120 dtc bindablefunction returns multiple values
+[ud] 1121 dtc game is loaded returns true
+[ud] 1122 dtc runservice reports running client
+[ud] 1123 dtc collectionservice tag roundtrip
+[ud] 1124 dtc players getplayerbyuserid returns localplayer
+[ud] 1125 dtc guid return format
+[ud] 1126 encodingservice service type
+[ud] 1127 encodingservice base64 encode returns buffer
+[ud] 1128 encodingservice base64 hello fixture
+[ud] 1129 encodingservice base64 decode returns buffer
+[ud] 1130 encodingservice base64 decode hello fixture
+[ud] 1131 encodingservice empty base64 roundtrip
+[ud] 1132 encodingservice base64 single byte padding
+[ud] 1133 encodingservice base64 two byte padding
+[ud] 1134 encodingservice base64 no padding
+[ud] 1135 encodingservice rejects invalid base64
+[ud] 1136 encodingservice blake2b fixture
+[ud] 1137 encodingservice blake3 fixture
+[ud] 1138 encodingservice md5 fixture
+[ud] 1139 encodingservice sha1 fixture
+[ud] 1140 encodingservice sha256 fixture
+[ud] 1141 encodingservice blake2b deterministic
+[ud] 1142 encodingservice blake3 deterministic
+[ud] 1143 encodingservice md5 deterministic
+[ud] 1144 encodingservice sha1 deterministic
+[ud] 1145 encodingservice sha256 deterministic
+[ud] 1146 encodingservice buffer hash blake2b
+[ud] 1147 encodingservice buffer hash blake3
+[ud] 1148 encodingservice buffer hash md5
+[ud] 1149 encodingservice buffer hash sha1
+[ud] 1150 encodingservice buffer hash sha256
+[ud] 1151 encodingservice buffer and string hashes agree blake2b
+[ud] 1152 encodingservice buffer and string hashes agree blake3
+[ud] 1153 encodingservice buffer and string hashes agree md5
+[ud] 1154 encodingservice buffer and string hashes agree sha1
+[ud] 1155 encodingservice buffer and string hashes agree sha256
+[ud] 1156 encodingservice zstd compression returns buffer
+[ud] 1157 encodingservice zstd decompressed size return
+[ud] 1158 encodingservice zstd decompression roundtrip
+[ud] 1159 encodingservice invalid zstd size returns nil
+[ud] 1160 encodingservice rejects invalid zstd data
+[ud] 1161 path2d requires a gui parent for curve queries
+[ud] 1162 path2d default properties
+[ud] 1163 path2d max control point count
+[ud] 1164 path2d default empty data
+[ud] 1165 path2d control point empty constructor
+[ud] 1166 path2d control point position constructor
+[ud] 1167 path2d control point full constructor
+[ud] 1168 path2d setcontrolpoints return and count
+[ud] 1169 path2d getcontrolpoint first return
+[ud] 1170 path2d getcontrolpoint last return
+[ud] 1171 path2d straight segment length
+[ud] 1172 path2d parameter midpoint
+[ud] 1173 path2d arclength midpoint
+[ud] 1174 path2d parameter tangent return
+[ud] 1175 path2d arclength tangent return
+[ud] 1176 path2d bounding rectangle
+[ud] 1177 path2d curve endpoints
+[ud] 1178 path2d insert point return and order
+[ud] 1179 path2d rejects out of range control point
+[ud] 1180 path2d rejects curve query with no points
+[ud] 1181 vector2int16 constructor and fields
+[ud] 1182 vector3int16 constructor and fields
+[ud] 1183 axes flags
+[ud] 1184 faces flags
+[ud] 1185 physicalproperties constructor fields
+[ud] 1186 datetime unix epoch conversion
+[ud] 1187 random seeded integer sequence
+[ud] 1188 random seeded stream repeats
+[ud] 1189 numbersequencekeypoint envelope fields
+[ud] 1190 colorsequencekeypoint fields
+[ud] 1191 raycastparams defaults
+[ud] 1192 overlapparams defaults
+[ud] 1193 buffer typed read write roundtrip
+[ud] 1194 settings global is a function
+[ud] 1195 settings returns globalsettings
+[ud] 1196 settings is a stable singleton
+[ud] 1197 settings string identity
+[ud] 1198 settings gamesettings service
+[ud] 1199 settings networksettings service
+[ud] 1200 settings physicssettings service
+[ud] 1201 settings rendersettings service
+[ud] 1202 settings luasettings service
+[ud] 1203 settings services preserve identity
+[ud] 1204 settings rejects unknown service
+[ud] 1205 settings unknown fflag errors
+[ud] 1206 settings unknown fvariable errors
+[ud] 1207 usersettings global is a function
+[ud] 1208 usersettings returns usersettings instance
+[ud] 1209 usersettings is a stable singleton
+[ud] 1210 usersettings gets usergamesettings
+[ud] 1211 usersettings gamesettings property shares identity
+[ud] 1212 usergamesettings master volume range
+[ud] 1213 usergamesettings mouse sensitivity range
+[ud] 1214 usergamesettings camera movement enum
+[ud] 1215 usergamesettings changed signal type
+[ud] 1216 usergamesettings fullscreen signal type
+[ud] 1217 cloneref is a function
+[ud] 1218 cloneref workspace returns an instance
+[ud] 1219 cloneref workspace has distinct identity
+[ud] 1220 cloneref workspace preserves string identity
+[ud] 1221 compareinstances recognizes workspace clone
+[ud] 1222 cloneref creates distinct wrapper references
+[ud] 1223 compareinstances recognizes two workspace clones
+[ud] 1224 cloneref game preserves class and string
+[ud] 1225 cloneref folder preserves readable properties
+[ud] 1226 cloneref rejects noninstance arguments
+[ud] 1227 compareinstances rejects noninstance arguments
+[ud] 1228 coregui service identity
+[ud] 1229 coregui version return type
+[ud] 1230 coregui children are instances
+[ud] 1231 coregui descendants return table
+[ud] 1232 coregui robloxgui screen
+[ud] 1233 coregui playerlist screen
+[ud] 1234 coregui experiencechat screen
+[ud] 1235 coregui prompt screen
+[ud] 1236 coregui developer console screen
+[ud] 1237 coregui robloxgui property types
+[ud] 1238 coregui playerlist property types
+[ud] 1239 coregui experiencechat property types
+[ud] 1240 coregui prompt property types
+[ud] 1241 coregui developer console property types
+[ud] 1242 coregui classic backpack component exists
+[ud] 1243 coregui classic health component exists
+[ud] 1244 coregui classic chat component exists
+[ud] 1245 coregui classic emotes component exists
+[ud] 1246 coregui type playerlist value
+[ud] 1247 coregui type health value
+[ud] 1248 coregui type backpack value
+[ud] 1249 coregui type chat value
+[ud] 1250 coregui type all value
+[ud] 1251 coregui type emotesmenu value
+[ud] 1252 coregui type selfview value
+[ud] 1253 coregui type captures value
+[ud] 1254 coregui type avatarswitcher value
+[ud] 1255 coregui type experienceshop value
+[ud] 1256 startergui coregui playerlist return type
+[ud] 1257 startergui coregui health return type
+[ud] 1258 startergui coregui backpack return type
+[ud] 1259 startergui coregui chat return type
+[ud] 1260 startergui coregui all return type
+[ud] 1261 startergui coregui emotesmenu return type
+[ud] 1262 startergui coregui selfview return type
+[ud] 1263 startergui coregui captures return type
+[ud] 1264 startergui coregui avatarswitcher return type
+[ud] 1265 startergui coregui experienceshop return type
+[ud] 1266 coregui robloxgui reference properties
+[ud] 1267 coregui playerlist reference properties
+[ud] 1268 coregui experiencechat reference properties
+[ud] 1269 coregui prompt reference properties
+[ud] 1270 coregui developer console reference properties
+[ud] 1271 voicechatservice singleton identity
+[ud] 1272 voicechatservice enabledefaultvoice property
+[ud] 1273 voicechatservice useaudioapi enum property
+[ud] 1274 voicechatservice defaultdistanceattenuation enum property
+[ud] 1275 voicechatservice enablevoicevolumecontrols property
+[ud] 1276 voicechatservice getchatgroupsasync is a function
+[ud] 1277 voicechatservice isvoiceenabledforuseridasync is a function
+[ud] 1278 voicechatservice isvoiceenabledforuseridasync invocation
+[ud] 1279 voicechatinternal singleton identity
+[ud] 1280 voicechatinternal voicechatstate property
+[ud] 1281 voicechatinternal statechanged signal type
+[ud] 1282 voicechatinternal getvoicechatavailable is a function
+[ud] 1283 voicechatinternal getvoicechatapiversion returns number
+[ud] 1284 voicechatinternal getsessionid returns string
+[ud] 1285 voicechatinternal getchannelid returns string
+[ud] 1286 voicechatinternal getvoiceexperienceid returns string
+[ud] 1287 voicechatinternal getparticipants returns table
+[ud] 1288 voicechatinternal participantsstatechanged signal type
+[ud] 1289 voicechatinternal publishpause is a function
+[ud] 1290 voicechatinternal ispublishpaused returns boolean
+[ud] 1291 voicechatinternal subscribepause is a function
+[ud] 1292 voicechatinternal issubscribepaused returns boolean
+[ud] 1293 voicechatinternal subscribeblock is a function
+[ud] 1294 voicechatinternal subscribeunblock is a function
+[ud] 1295 voicechatinternal getmicdevices returns table
+[ud] 1296 voicechatinternal setmicdevice is a function
+[ud] 1297 voicechatinternal joinbygroupid is a function
+[ud] 1298 voicechatinternal leave is a function
+[ud] 1299 voicechatstate enum idle value
+[ud] 1300 voicechatstate enum joining value
+[ud] 1301 voicechatstate enum joiningretry value
+[ud] 1302 voicechatstate enum joined value
+[ud] 1303 voicechatstate enum leaving value
+[ud] 1304 voicechatstate enum ended value
+[ud] 1305 voicechatstate enum failed value
+[ud] 1306 audioapirollout enum disabled value
+[ud] 1307 audioapirollout enum automatic value
+[ud] 1308 audioapirollout enum enabled value
+[ud] 1309 voicechatdistanceattenuationtype enum inverse value
+[ud] 1310 audiodeviceinput instantiation and properties
+[ud] 1311 audiodeviceinput getconnectedwires method
+[ud] 1312 audiodeviceinput user access list methods
+[ud] 1313 audiodeviceoutput instantiation and pins
+[ud] 1314 audioemitter instantiation and properties
+[ud] 1315 audiolistener instantiation and properties
+[ud] 1316 wire instantiation and properties
+[ud] 1317 wire routing between audiolistener and audiodeviceoutput
+[ud] 1318 wire routing between audiodeviceinput and audioemitter
+[ud] 1319 audioplayer instantiation and properties
+[ud] 1320 audioplayer playback control methods
+[ud] 1321 audiofader instantiation and volume property
+[ud] 1322 audiofilter instantiation and properties
+[ud] 1323 audioequalizer instantiation and gain properties
+[ud] 1324 audiodistortion instantiation and level property
+[ud] 1325 audiopitchshifter instantiation and pitch property
+[ud] 1326 audioecho instantiation and properties
+[ud] 1327 audioreverb instantiation and properties
+[ud] 1328 audiocompressor instantiation and properties
+[ud] 1329 audiolimiter instantiation and properties
+[ud] 1330 audioanalyzer instantiation and spectrum method
+[ud] 1331 audiochannelsplitter instantiation and classname
+[ud] 1332 audiochannelmixer instantiation and classname
+[ud] 1333 encodingservice singleton identity
+[ud] 1334 encodingservice base64encode is a function
+[ud] 1335 encodingservice base64decode is a function
+[ud] 1336 encodingservice compressbuffer is a function
+[ud] 1337 encodingservice decompressbuffer is a function
+[ud] 1338 encodingservice getdecompressedbuffersize is a function
+[ud] 1339 encodingservice computebufferhash is a function
+[ud] 1340 encodingservice computestringhash is a function
+[ud] 1341 encodingservice computestringhash output format
+[ud] 1342 encodingservice base64 buffer roundtrip
+[ud] 1343 encodingservice compress and decompress buffer roundtrip
+[ud] 1344 encodingservice getdecompressedbuffersize matches
+[ud] 1345 encodingservice computebufferhash returns buffer
+[ud] 1346 hashalgorithm enum sha256 item
+[ud] 1347 compressionalgorithm enum zstd item
+[ud] 1348 buffer primitive create and len
+[ud] 1349 buffer primitive u8 read write roundtrip
+[ud] 1350 buffer primitive u32 read write roundtrip
+[ud] 1351 buffer primitive f64 read write roundtrip
+[ud] 1352 buffer primitive copy between buffers
+[ud] 1353 buffer primitive fill operation
+[ud] 1354 path2dcontrolpoint default constructor
+[ud] 1355 path2dcontrolpoint position constructor
+[ud] 1356 path2dcontrolpoint full constructor with tangents
+[ud] 1357 path2d instantiation and properties
+[ud] 1358 path2d setcontrolpoints and getcontrolpoints
+[ud] 1359 path2d insertcontrolpoint is a function
+[ud] 1360 path2d updatecontrolpoint is a function
+[ud] 1361 path2d removecontrolpoint is a function
+[ud] 1362 path2d getsegmentcount method
+[ud] 1363 canvasgroup instantiation and properties
+[ud] 1364 uistroke instantiation and properties
+[ud] 1365 applystrokemode enum items
+[ud] 1366 linejoinmode enum items
+[ud] 1367 uicorner instantiation and cornerRadius
+[ud] 1368 uigradient instantiation and properties
+[ud] 1369 uiaspectratioconstraint instantiation and properties
+[ud] 1370 uiflexitem instantiation and properties
+[ud] 1371 uiflexmode enum fill item
+[ud] 1372 uilistlayout flex properties
+[ud] 1373 uipadding instantiation and properties
+[ud] 1374 coregui purchasepromptapp child existence
+[ud] 1375 coregui topbarapp child existence
+[ud] 1376 coregui selectionimageobject property
+[ud] 1377 coregui screen creation in executor context
+[ud] 1378 startergui getcore pointsnotificationsactive
+[ud] 1379 startergui getcore badgesnotificationsactive
+[ud] 1380 startergui getcore resetbuttoncallback
+[ud] 1381 guiservice getguiinset returns two vector2s
+[ud] 1382 guiservice istenfootinterface returns boolean
+[ud] 1383 guiservice menuisopen property returns boolean
+[ud] 1384 guiservice getemotesmenuopen returns boolean
+[ud] 1385 guiservice getinspectmenuenabled returns boolean
+[ud] 1386 contentprovider baseurl format
+[ud] 1387 contentprovider requestqueuesize is nonnegative
+[ud] 1388 contentprovider preloadasync is a function
+[ud] 1389 teleportservice getlocalplayerteleportdata is a function
+[ud] 1390 textservice gettextsize calculation
+[ud] 1391 httpservice generateguid string length
+[ud] 1392 httpservice json roundtrip
+[ud] 1393 httpservice urlencode formatting
+[ud] 1394 runservice isclient is true
+[ud] 1395 runservice isstudio returns boolean
+[ud] 1396 runservice isrunmode returns boolean
+[ud] 1397 game getrawmetatable is a table
+[ud] 1398 game metatable is readonly by default
+[ud] 1399 game metatable setreadonly toggle
+[ud] 1400 game metatable index handler type
+[ud] 1401 game metatable namecall handler type
+[ud] 1402 game tostring matches metatable tostring
+[ud] 1403 checkcaller returns boolean true
+[ud] 1404 getgenv table identity and mutation
+[ud] 1405 getrenv returns roblox global environment
+[ud] 1406 getrenv isolation from getgenv
+[ud] 1407 islclosure detects lua closure
+[ud] 1408 iscclosure detects c closure
+[ud] 1409 newcclosure converts lua closure to c closure
+[ud] 1410 newcclosure preserves multiple return values
+[dtc] 1411 hookfunction swaps function and returns original
+[ud] 1412 hookmetamethod hooks index safely
+[dtc] 1413 getnamecallmethod returns correct string in hook
+[ud] 1414 getthreadidentity returns number >= 6
+[ud] 1415 setthreadidentity sets and restores identity
+[ud] 1416 getinstances returns table with workspace
+[ud] 1417 getnilinstances returns instances without parent
+[ud] 1418 getscripts returns localscripts and modulescripts
+[ud] 1419 getloadedmodules returns only modulescripts
+[ud] 1420 firesignal triggers signal listener synchronously
+[ud] 1421 fireproximityprompt is a function
+[ud] 1422 firetouchinterest is a function
+[ud] 1423 lz4compress and lz4decompress roundtrip
+[ud] 1424 crypt base64 encode and decode roundtrip
+[ud] 1425 crypt hash sha256 output verification
+[ud] 1426 debug.getinfo returns accurate fields
+[dtc] 1427 debug.getupvalues retrieves captured values
+[ud] 1428 debug.setupvalue is a function
+[dtc] 1429 debug.getconstants retrieves function constants
+[ud] 1430 debug.setconstant is a function
+[dtc] 1431 debug.getprotos retrieves nested functions
+[ud] 1432 protected game root parent immutability
+[ud] 1433 coregui parent immutability
+[ud] 1434 voicechatservice parent immutability
+[ud] 1435 voicechatinternal parent immutability
+[ud] 1436 encodingservice parent immutability
+[ud] 1437 startergui parent immutability
+[ud] 1438 guiservice parent immutability
+[ud] 1439 runservice parent immutability
+[ud] 1440 contentprovider parent immutability
+[ud] 1441 service MarketplaceService existence
+[ud] 1442 service ThirdPartyUserService existence
+[ud] 1443 service VoiceChatInternal existence
+[ud] 1444 service VoiceChatService existence
+[ud] 1445 service ExperienceService existence
+[ud] 1446 service GongService existence
+[ud] 1447 service AdService existence
+[ud] 1448 service AccountService existence
+[ud] 1449 service AnalyticsService existence
+[ud] 1450 service AppStorageService existence
+[ud] 1451 service AssetDeliveryProxy existence
+[ud] 1452 service AvatarCreationService existence
+[ud] 1453 service BadgeService existence
+[ud] 1454 service BrowserService existence
+[ud] 1455 service CaptureService existence
+[ud] 1456 service ChangeHistoryService existence
+[ud] 1457 service TeleportService existence
+[ud] 1458 service CommerceService existence
+[ud] 1459 service ConnectivityService existence
+[ud] 1460 service ContentProvider existence
+[ud] 1461 service ContextActionService existence
+[ud] 1462 service CoreGui existence
+[ud] 1463 service CorePackages existence
+[ud] 1464 service EventIngestService existence
+[ud] 1465 service FaceAnimatorService existence
+[ud] 1466 service ProximityPromptService existence
+[ud] 1467 service FriendService existence
+[ud] 1468 service GamepadService existence
+[ud] 1469 service GeometryService existence
+[ud] 1470 service GroupService existence
+[ud] 1471 service GuiService existence
+[ud] 1472 service HapticService existence
+[ud] 1473 service HeightmapImporterService existence
+[ud] 1474 service HttpService existence
+[ud] 1475 service InsertService existence
+[ud] 1476 enum UserIdMode valid
+[ud] 1477 enum RolloutState valid
+[ud] 1478 enum VoiceChatState valid
+[ud] 1479 enum AudioWindowSize valid
+[ud] 1480 enum DistanceAttenuationMode valid
+[ud] 1481 enum FontSize valid
+[ud] 1482 enum TouchCameraMovementMode valid
+[ud] 1483 enum GraphicsOptimizationMode valid
+[ud] 1484 enum AnimationPriority valid
+[ud] 1485 enum JointCreationMode valid
+[ud] 1486 enum IKCollisionsMode valid
+[ud] 1487 enum IKControlType valid
+[ud] 1488 enum PoseEasingStyle valid
+[ud] 1489 enum PoseEasingDirection valid
+[ud] 1490 enum ModelStreamingBehavior valid
+[ud] 1491 enum ModelStreamingMode valid
+[ud] 1492 enum FluidFidelity valid
+[ud] 1493 enum Material valid
+[ud] 1494 enum PathStatus valid
+[ud] 1495 enum PathWaypointAction valid
+[ud] 1496 enum SafeAreaCompatibility valid
+[ud] 1497 enum ScreenInsets valid
+[ud] 1498 enum SelectionBehavior valid
+[ud] 1499 enum StudioDataModelType valid
+[ud] 1500 enum SurfaceType valid
+[ud] 1501 enum Technology valid
+[ud] 1502 enum TextureMode valid
+[ud] 1503 enum UIDragDetectorDragStyle valid
+[ud] 1504 enum UIDragDetectorBoundingBehavior valid
+[ud] 1505 enum UIFlexAlignment valid
+[dtc] 1506 VoiceChatService UserTurnAuth
+[dtc] 1507 VoiceChatService UserTurnAuthV2
+[ud] 1508 VoiceChatService EnableVoiceVolumeControls
+[ud] 1509 ExperienceService GetFollowUserId
+[ud] 1510 HttpService GetUserAgent
+[ud] 1511 HttpService GenerateGUID without braces
+[ud] 1512 HttpService GenerateGUID with braces
+[ud] 1513 ContentProvider RegisterEncryptedAsset
+[ud] 1514 ContentProvider ListEncryptedAssets
+[ud] 1515 ContentProvider UnregisterEncryptedAsset
+[ud] 1516 ContentProvider BaseUrl format
+[ud] 1517 ContentProvider RequestQueueSize
+[ud] 1518 GuiService GetEmotesMenuOpen returns boolean
+[ud] 1519 GuiService SetEmotesMenuOpen function
+[ud] 1520 GuiService GetGuiInset returns Vector2 pair
+[ud] 1521 GuiService PreferredTransparency property
+[ud] 1522 GuiService IsTenFootInterface returns boolean
+[ud] 1523 GuiService MenuIsOpen property returns boolean
+[ud] 1524 GamepadService GamepadCursorEnabled boolean
+[ud] 1525 GamepadService EnableGamepadCursor function
+[ud] 1526 GamepadService DisableGamepadCursor function
+[dtc] 1527 Stats GetTotalMemoryUsageMb positive number
+[ud] 1528 Stats GetMemoryUsageMbForTag function
+[dtc] 1529 Stats Workspace Heartbeat value
+[ud] 1530 Workspace GetServerTimeNow monotonic
+[ud] 1531 Workspace GetRealPhysicsFPS positive number
+[ud] 1532 Workspace DistributedGameTime non-negative
+[ud] 1533 RunService IsClient is true
+[ud] 1534 RunService IsRunning is true
+[ud] 1535 RunService IsStudio returns boolean
+[ud] 1536 Players LocalPlayer exists
+[ud] 1537 Players LocalPlayer UserId is number
+[ud] 1538 Players LocalPlayer CharacterAppearanceId is number
+[ud] 1539 Players RespawnTime is number
+[ud] 1540 LocalizationService RobloxLocaleId string
+[ud] 1541 LocalizationService SystemLocaleId string
+[ud] 1542 LocalizationService GetCountryRegionForPlayerAsync function
+[ud] 1543 TextService GetTextSize returns Vector2
+[ud] 1544 UserInputService TouchEnabled boolean
+[ud] 1545 UserInputService KeyboardEnabled boolean
+[ud] 1546 Keyframe instantiation
+[ud] 1547 Keyframe Time property
+[ud] 1548 Keyframe AddMarker and GetMarkers
+[ud] 1549 Keyframe RemoveMarker
+[ud] 1550 KeyframeMarker instantiation
+[ud] 1551 KeyframeMarker Name and Value
+[ud] 1552 KeyframeSequence instantiation
+[ud] 1553 KeyframeSequence AddKeyframe and GetKeyframes
+[ud] 1554 KeyframeSequence RemoveKeyframe
+[ud] 1555 KeyframeSequence Loop and Priority
+[ud] 1556 Pose instantiation
+[ud] 1557 Pose CFrame property
+[ud] 1558 Pose Weight property
+[ud] 1559 Pose AddSubPose and GetSubPoses
+[ud] 1560 Pose RemoveSubPose
+[ud] 1561 Bone instantiation
+[ud] 1562 Bone CFrame property
+[ud] 1563 Bone TransformedCFrame is CFrame
+[ud] 1564 Bone TransformedWorldCFrame is CFrame
+[ud] 1565 HumanoidDescription instantiation
+[ud] 1566 HumanoidDescription AddEmote and GetEmotes
+[ud] 1567 HumanoidDescription RemoveEmote
+[ud] 1568 HumanoidDescription EmotesChanged signal
+[ud] 1569 HumanoidDescription BodyTypeScale
+[ud] 1570 HumanoidDescription ProportionScale
+[ud] 1571 HumanoidDescription HeightScale
+[ud] 1572 HumanoidDescription WidthScale
+[ud] 1573 HumanoidDescription HeadScale
+[ud] 1574 HumanoidDescription DepthScale
+[ud] 1575 Animation instantiation and AnimationId
+[ud] 1576 AnimationController instantiation
+[ud] 1577 Animator instantiation
+[ud] 1578 Animator LoadAnimation function
+[ud] 1579 IKControl instantiation
+[ud] 1580 IKControl properties
+[ud] 1581 AudioEmitter instantiation
+[ud] 1582 AudioEmitter AudioInteractionGroup
+[ud] 1583 AudioEmitter GetConnectedWires
+[ud] 1584 AudioEmitter GetInputPins
+[ud] 1585 AudioEmitter GetOutputPins
+[ud] 1586 AudioListener instantiation
+[ud] 1587 AudioListener AudioInteractionGroup
+[ud] 1588 AudioListener GetConnectedWires
+[ud] 1589 AudioListener GetOutputPins
+[ud] 1590 Wire instantiation
+[ud] 1591 Wire SourceName default Output
+[ud] 1592 Wire TargetName default Input
+[ud] 1593 Wire Connected default false
+[ud] 1594 Wire wiring connections
+[ud] 1595 AudioPlayer instantiation
+[ud] 1596 AudioPlayer Looping property
+[ud] 1597 AudioPlayer Volume property
+[ud] 1598 AudioPlayer PlaybackSpeed property
+[ud] 1599 AudioPlayer Play function
+[ud] 1600 AudioPlayer Stop function
+[ud] 1601 AudioDeviceInput instantiation
+[ud] 1602 AudioDeviceInput Muted property
+[ud] 1603 AudioDeviceInput Volume property
+[ud] 1604 AudioDeviceOutput instantiation
+[ud] 1605 AudioFader instantiation
+[ud] 1606 AudioFader Volume property
+[ud] 1607 AudioFader Bypass property
+[ud] 1608 AudioPitchShifter instantiation
+[ud] 1609 AudioPitchShifter Pitch property
+[ud] 1610 AudioEcho instantiation
+[ud] 1611 AudioEcho DelayTime and Feedback
+[ud] 1612 AudioEcho DryLevel and WetLevel
+[ud] 1613 AudioReverb instantiation
+[ud] 1614 AudioReverb DecayTime property
+[ud] 1615 AudioAnalyzer instantiation and GetSpectrum
+[ud] 1616 UIDragDetector instantiation
+[ud] 1617 UIDragDetector DragStyle property
+[ud] 1618 UIDragDetector BoundingBehavior property
+[ud] 1619 UIDragDetector Enabled toggle
+[ud] 1620 UIDragDetector GetReferencePosition function
+[ud] 1621 UIDragDetector GetReferenceRotation function
+[ud] 1622 TextBox RichText and ContentText
+[ud] 1623 TextLabel RichText and ContentText
+[ud] 1624 CanvasGroup instantiation
+[ud] 1625 CanvasGroup GroupColor3 property
+[ud] 1626 CanvasGroup GroupTransparency property
+[ud] 1627 UIStroke instantiation
+[ud] 1628 UIStroke Thickness property
+[ud] 1629 UIStroke Transparency property
+[ud] 1630 UIStroke ApplyStrokeMode enum
+[ud] 1631 UIStroke LineJoinMode enum
+[ud] 1632 UICorner instantiation
+[ud] 1633 UICorner CornerRadius UDim
+[ud] 1634 UIGradient instantiation
+[ud] 1635 UIGradient Rotation property
+[ud] 1636 UIGradient Offset Vector2
+[ud] 1637 UIAspectRatioConstraint instantiation
+[ud] 1638 UIAspectRatioConstraint AspectRatio
+[ud] 1639 UIFlexItem instantiation
+[ud] 1640 UIFlexItem FlexMode enum
+[ud] 1641 UIFlexItem GrowRatio property
+[ud] 1642 UIFlexItem ShrinkRatio property
+[ud] 1643 UIListLayout HorizontalFlex enum
+[ud] 1644 UIListLayout VerticalFlex enum
+[ud] 1645 UIPadding instantiation
+[ud] 1646 UIPadding PaddingTop and PaddingBottom
+[ud] 1647 Path2D instantiation
+[ud] 1648 Path2D Closed property
+[ud] 1649 Path2DControlPoint default constructor
+[ud] 1650 Path2DControlPoint UDim2 constructor
+[ud] 1651 RaycastParams instantiation
+[ud] 1652 RaycastParams FilterType
+[ud] 1653 RaycastParams IgnoreWater
+[ud] 1654 RaycastParams RespectCanCollide
+[ud] 1655 RaycastParams CollisionGroup
+[ud] 1656 OverlapParams instantiation
+[ud] 1657 OverlapParams FilterType
+[ud] 1658 OverlapParams MaxParts
+[ud] 1659 OverlapParams CollisionGroup
+[ud] 1660 WorldRoot GetPartBoundsInBox function
+[ud] 1661 WorldRoot GetPartBoundsInRadius function
+[ud] 1662 WorldRoot GetPartsInPart function
+[ud] 1663 WorldRoot Raycast function
+[ud] 1664 WorldRoot Blockcast function
+[ud] 1665 WorldRoot Spherecast function
+[ud] 1666 GeometryService IntersectAsync function
+[ud] 1667 GeometryService SubtractAsync function
+[ud] 1668 GeometryService UnionAsync function
+[ud] 1669 PathfindingService CreatePath function
+[ud] 1670 PathfindingService CreatePath with params
+[ud] 1671 PathfindingModifier instantiation
+[ud] 1672 PathfindingModifier PassThrough property
+[ud] 1673 PathfindingModifier Label property
+[ud] 1674 PathfindingLink instantiation
+[ud] 1675 PathfindingLink IsBidirectional
+[ud] 1676 Terrain WorldToCell function
+[ud] 1677 Terrain CellCenterToWorld function
+[ud] 1678 Terrain WaterWaveSize property
+[ud] 1679 Terrain WaterWaveSpeed property
+[ud] 1680 Terrain WaterTransparency property
+[ud] 1681 buffer create and len
+[ud] 1682 buffer tostring and fromstring
+[ud] 1683 buffer readu8 writeu8
+[ud] 1684 buffer readi8 writei8
+[ud] 1685 buffer readu16 writeu16
+[ud] 1686 buffer readi16 writei16
+[ud] 1687 buffer readu32 writeu32
+[ud] 1688 buffer readi32 writei32
+[ud] 1689 buffer readf32 writef32
+[ud] 1690 buffer readf64 writef64
+[ud] 1691 buffer fill operation
+[ud] 1692 buffer copy operation
+[ud] 1693 EncodingService Base64Encode function
+[ud] 1694 EncodingService Base64Decode function
+[ud] 1695 EncodingService Base64 roundtrip
+[ud] 1696 EncodingService CompressBuffer function
+[ud] 1697 EncodingService DecompressBuffer function
+[ud] 1698 EncodingService GetDecompressedBufferSize function
+[ud] 1699 EncodingService Zstd compression roundtrip
+[ud] 1700 EncodingService ComputeBufferHash function
+[ud] 1701 EncodingService ComputeBufferHash Sha256
+[ud] 1702 EncodingService ComputeStringHash function
+[ud] 1703 EncodingService ComputeStringHash format
+[ud] 1704 table freeze and isfrozen
+[ud] 1705 table clone function
+[ud] 1706 table find function
+[ud] 1707 table clear function
+[ud] 1708 SharedTableRegistry SetSharedTable
+[ud] 1709 SharedTableRegistry GetSharedTable
+[ud] 1710 utf8 len function
+[ud] 1711 DateTime now UnixTimestamp
+[ud] 1712 DateTime fromUnixTimestamp
+[ud] 1713 DateTime fromIsoDate
+[ud] 1714 DateTime FormatUniversalTime
+[ud] 1715 Color3 fromRGB and ToHex
+[ud] 1716 Color3 fromHex roundtrip
+[ud] 1717 Color3 ToHSV roundtrip
+[ud] 1718 Vector3 zero and one
+[ud] 1719 Vector3 axes
+[ud] 1720 Vector3 Dot and Cross
+[ud] 1721 Vector3 Angle and FuzzyEq
+[ud] 1722 Vector3 Min and Max
+[ud] 1723 Vector2 zero and one
+[ud] 1724 Vector2 Dot and Cross
+[ud] 1725 CFrame identity and Inverse
+[ud] 1726 CFrame lookAt constructor
+[ud] 1727 CFrame fromAxisAngle
+[ud] 1728 CFrame fromEulerAnglesXYZ
+[ud] 1729 CFrame PointToWorldSpace and PointToObjectSpace
+[ud] 1730 CFrame VectorToWorldSpace and VectorToObjectSpace
+[ud] 1731 NumberSequence constructor
+[ud] 1732 NumberSequenceKeypoint constructor
+[ud] 1733 ColorSequence constructor
+[ud] 1734 ColorSequenceKeypoint constructor
+[ud] 1735 NumberRange constructor
+[ud] 1736 UDim constructor
+[ud] 1737 UDim2 fromOffset and fromScale
+[ud] 1738 UDim2 Lerp
+[ud] 1739 Rect constructor and dimensions
+[ud] 1740 PhysicalProperties constructor
+[ud] 1741 math sqrt 0
+[ud] 1742 math sqrt 1
+[ud] 1743 math sqrt 4
+[ud] 1744 math sqrt 9
+[ud] 1745 math sqrt 16
+[ud] 1746 math sqrt 25
+[ud] 1747 math sqrt 36
+[ud] 1748 math sqrt 49
+[ud] 1749 math sqrt 64
+[ud] 1750 math sqrt 81
+[ud] 1751 math sqrt 100
+[ud] 1752 math sqrt 121
+[ud] 1753 math sqrt 144
+[ud] 1754 math sqrt 169
+[ud] 1755 math sqrt 196
+[ud] 1756 math sqrt 225
+[ud] 1757 math sqrt 256
+[ud] 1758 math sqrt 0.25
+[ud] 1759 math sqrt 2
+[ud] 1760 math sqrt 3
+[ud] 1761 math sqrt 5
+[ud] 1762 math sqrt 10
+[ud] 1763 math floor 3.7
+[ud] 1764 math floor -3.2
+[ud] 1765 math floor 0.9
+[ud] 1766 math floor -0.9
+[ud] 1767 math floor 5
+[ud] 1768 math floor -5
+[ud] 1769 math floor 0.333333333333
+[ud] 1770 math floor -0.333333333333
+[ud] 1771 math floor 10.5
+[ud] 1772 math floor -10.5
+[ud] 1773 math floor 3.14159265359
+[ud] 1774 math floor -3.14159265359
+[ud] 1775 math floor 2.9999
+[ud] 1776 math floor -2.9999
+[ud] 1777 math ceil 3.2
+[ud] 1778 math ceil -3.7
+[ud] 1779 math ceil 0.1
+[ud] 1780 math ceil -0.1
+[ud] 1781 math ceil 5
+[ud] 1782 math ceil -5
+[ud] 1783 math ceil 0.333333333333
+[ud] 1784 math ceil -0.333333333333
+[ud] 1785 math ceil 10.5
+[ud] 1786 math ceil -10.5
+[ud] 1787 math ceil 3.14159265359
+[ud] 1788 math ceil -3.14159265359
+[ud] 1789 math ceil 2.0001
+[ud] 1790 math ceil -2.0001
+[ud] 1791 math round 2.5
+[ud] 1792 math round -2.5
+[ud] 1793 math round 2.4
+[ud] 1794 math round -2.4
+[ud] 1795 math round 0.5
+[ud] 1796 math round -0.5
+[ud] 1797 math round 1.5
+[ud] 1798 math round -1.5
+[ud] 1799 math round 3.49
+[ud] 1800 math round -3.49
+[ud] 1801 math round 0.2
+[ud] 1802 math round -0.2
+[ud] 1803 math round 7
+[ud] 1804 math round -7
+[ud] 1805 math abs -5
+[ud] 1806 math abs 5
+[ud] 1807 math abs 0
+[ud] 1808 math abs -0.25
+[ud] 1809 math abs 0.25
+[ud] 1810 math abs -1000
+[ud] 1811 math abs 1000
+[ud] 1812 math abs -0.333333333333
+[ud] 1813 math fmod -7 3
+[ud] 1814 math fmod 7 3
+[ud] 1815 math fmod 7 -3
+[ud] 1816 math fmod -7 -3
+[ud] 1817 math fmod 10 4
+[ud] 1818 math fmod 10.5 4
+[ud] 1819 math fmod 0 5
+[ud] 1820 math fmod 5.5 2
+[ud] 1821 math fmod -5.5 2
+[ud] 1822 math fmod 100 7
+[ud] 1823 math modf -3.7
+[ud] 1824 math modf 3.7
+[ud] 1825 math modf -0.5
+[ud] 1826 math modf 0.5
+[ud] 1827 math modf 10.25
+[ud] 1828 math modf -10.25
+[ud] 1829 math min 3 1 2
+[ud] 1830 math max 3 1 2
+[ud] 1831 math min -1 -5 -3
+[ud] 1832 math max -1 -5 -3
+[ud] 1833 math min 10 20 30
+[ud] 1834 math max 10 20 30
+[ud] 1835 math min 0.5 -0.5 0
+[ud] 1836 math max 0.5 -0.5 0
+[ud] 1837 math min -10 10 0
+[ud] 1838 math max -10 10 0
+[ud] 1839 math min 7 7 7
+[ud] 1840 math max 7 7 7
+[ud] 1841 math min 1 2 3
+[ud] 1842 math max 1 2 3
+[ud] 1843 math min 9 4 6
+[ud] 1844 math max 9 4 6
+[ud] 1845 math clamp 5 1 3
+[ud] 1846 math clamp -1 1 3
+[ud] 1847 math clamp 2 1 3
+[ud] 1848 math clamp 0.5 0 1
+[ud] 1849 math clamp -5 -10 -1
+[ud] 1850 math clamp 10 0 100
+[ud] 1851 math lerp 0 10 0.25
+[ud] 1852 math lerp 10 0 0.5
+[ud] 1853 math lerp -4 4 0.75
+[ud] 1854 math lerp 1 1 0.33
+[ud] 1855 math lerp 0 1 0
+[ud] 1856 math lerp 0 1 1
+[ud] 1857 math lerp 2 8 0.125
+[ud] 1858 math pow 2 10
+[ud] 1859 math pow 3 3
+[ud] 1860 math pow 2 0
+[ud] 1861 math pow 5 2
+[ud] 1862 math pow 10 3
+[ud] 1863 math pow 2 -1
+[ud] 1864 math pow 4 0.5
+[ud] 1865 math pow 9 0.5
+[ud] 1866 math exp 0
+[ud] 1867 math exp 1
+[ud] 1868 math exp -1
+[ud] 1869 math log 1
+[ud] 1870 math log e
+[ud] 1871 math log 8 base 2
+[ud] 1872 math log 100 base 10
+[ud] 1873 math log 0.5 base 2
+[ud] 1874 math sin 0
+[ud] 1875 math cos 0
+[ud] 1876 math tan 0
+[ud] 1877 math sin pi/2
+[ud] 1878 math cos pi
+[ud] 1879 math sin pi
+[ud] 1880 math cos pi/2
+[ud] 1881 math tan pi/4
+[ud] 1882 math asin 0
+[ud] 1883 math acos 1
+[ud] 1884 math atan 0
+[ud] 1885 math atan2 0 1
+[ud] 1886 math atan2 1 0
+[ud] 1887 math deg pi
+[ud] 1888 math deg 0
+[ud] 1889 math rad 180
+[ud] 1890 math rad 90
+[ud] 1891 math sinh 0
+[ud] 1892 math cosh 0
+[ud] 1893 math tanh 0
+[ud] 1894 math pi value
+[ud] 1895 math huge positive
+[ud] 1896 math huge negative
+[ud] 1897 math 1/0 is huge
+[ud] 1898 math -1/0 is -huge
+[ud] 1899 math nan not equal
+[ud] 1900 math floor huge
+[ud] 1901 math ceil negative huge
+[ud] 1902 math abs huge
+[ud] 1903 operator floor div 7 2
+[ud] 1904 operator floor div -7 2
+[ud] 1905 operator floor div 7 -2
+[ud] 1906 operator floor div -7 -2
+[ud] 1907 operator floor div 10 3
+[ud] 1908 operator floor div 1 2
+[ud] 1909 operator floor div 0 3
+[ud] 1910 operator modulo 7 3
+[ud] 1911 operator modulo -7 3
+[ud] 1912 operator modulo 7 -3
+[ud] 1913 operator modulo -7 -3
+[ud] 1914 operator modulo 10 4
+[ud] 1915 operator modulo 1 3
+[ud] 1916 operator modulo 0 3
+[ud] 1917 operator precedence 1
+[ud] 1918 operator precedence 2
+[ud] 1919 operator precedence power
+[ud] 1920 operator precedence unary power
+[ud] 1921 operator left assoc subtract
+[ud] 1922 operator concat right assoc
+[ud] 1923 operator short circuit or
+[ud] 1924 operator short circuit and
+[ud] 1925 operator and true
+[ud] 1926 operator not nil
+[ud] 1927 operator not zero
+[ud] 1928 operator not empty string
+[ud] 1929 bit32 bxor 240 60
+[ud] 1930 bit32 bxor 255 15
+[ud] 1931 bit32 bxor 170 85
+[ud] 1932 bit32 bxor 1 2
+[ud] 1933 bit32 bxor 3 5
+[ud] 1934 bit32 bxor 7 3
+[ud] 1935 bit32 bxor 255 15
+[ud] 1936 bit32 bxor 65535 3855
+[ud] 1937 bit32 bxor -1 255
+[ud] 1938 bit32 bxor -1 -1
+[ud] 1939 bit32 bxor 0 0
+[ud] 1940 bit32 bxor 2147483648 1
+[ud] 1941 bit32 bxor 12345 67890
+[ud] 1942 bit32 bxor 255 255
+[ud] 1943 bit32 bxor 305419896 2271560481
+[ud] 1944 bit32 bxor 0 0
+[ud] 1945 bit32 bxor 1 0
+[ud] 1946 bit32 bxor 2 0
+[ud] 1947 bit32 bxor 3 0
+[ud] 1948 bit32 bxor 5 0
+[ud] 1949 bit32 bxor 7 0
+[ud] 1950 bit32 bxor 8 0
+[ud] 1951 bit32 bxor 15 0
+[ud] 1952 bit32 bxor 16 0
+[ud] 1953 bit32 bxor 31 0
+[ud] 1954 bit32 bxor 32 0
+[ud] 1955 bit32 bxor 63 0
+[ud] 1956 bit32 bxor 255 0
+[ud] 1957 bit32 bxor 256 0
+[ud] 1958 bit32 bxor no args
+[ud] 1959 bit32 bxor triple
+[ud] 1960 bit32 bxor five args
+[ud] 1961 bit32 band 240 60
+[ud] 1962 bit32 bor 240 60
+[ud] 1963 bit32 band 255 15
+[ud] 1964 bit32 bor 255 15
+[ud] 1965 bit32 band 170 85
+[ud] 1966 bit32 bor 170 85
+[ud] 1967 bit32 band 1 2
+[ud] 1968 bit32 bor 1 2
+[ud] 1969 bit32 band 3 5
+[ud] 1970 bit32 bor 3 5
+[ud] 1971 bit32 band 7 3
+[ud] 1972 bit32 bor 7 3
+[ud] 1973 bit32 band 255 15
+[ud] 1974 bit32 bor 255 15
+[ud] 1975 bit32 band 65535 3855
+[ud] 1976 bit32 bor 65535 3855
+[ud] 1977 bit32 band -1 255
+[ud] 1978 bit32 bor -1 255
+[ud] 1979 bit32 band -1 -1
+[ud] 1980 bit32 bor -1 -1
+[ud] 1981 bit32 band 0 0
+[ud] 1982 bit32 bor 0 0
+[ud] 1983 bit32 band 2147483648 1
+[ud] 1984 bit32 bor 2147483648 1
+[ud] 1985 bit32 bnot 0
+[ud] 1986 bit32 bnot 1
+[ud] 1987 bit32 bnot 2
+[ud] 1988 bit32 bnot 3
+[ud] 1989 bit32 bnot 5
+[ud] 1990 bit32 bnot 7
+[ud] 1991 bit32 bnot 8
+[ud] 1992 bit32 bnot 15
+[ud] 1993 bit32 bnot 16
+[ud] 1994 bit32 bnot 31
+[ud] 1995 bit32 bnot 32
+[ud] 1996 bit32 bnot 63
+[ud] 1997 bit32 bnot 255
+[ud] 1998 bit32 bnot 256
+[ud] 1999 bit32 bnot 65535
+[ud] 2000 bit32 bnot 65536
+[ud] 2001 bit32 bnot 4294967295
+[ud] 2002 bit32 bnot -1
+[ud] 2003 bit32 bnot -2
+[ud] 2004 bit32 bnot 2147483648
+[ud] 2005 bit32 band no args
+[ud] 2006 bit32 bor no args
+[ud] 2007 bit32 band triple
+[ud] 2008 bit32 bor triple
+[ud] 2009 bit32 btest 255 15
+[ud] 2010 bit32 btest -1 123
+[ud] 2011 bit32 btest 0 0
+[ud] 2012 bit32 btest 4 2
+[ud] 2013 bit32 lshift 1 4
+[ud] 2014 bit32 rshift 1 4
+[ud] 2015 bit32 arshift 1 4
+[ud] 2016 bit32 lshift 1 31
+[ud] 2017 bit32 rshift 1 31
+[ud] 2018 bit32 arshift 1 31
+[ud] 2019 bit32 lshift 255 4
+[ud] 2020 bit32 rshift 255 4
+[ud] 2021 bit32 arshift 255 4
+[ud] 2022 bit32 lshift 4294967295 1
+[ud] 2023 bit32 rshift 4294967295 1
+[ud] 2024 bit32 arshift 4294967295 1
+[ud] 2025 bit32 lshift 2147483648 1
+[ud] 2026 bit32 rshift 2147483648 1
+[ud] 2027 bit32 arshift 2147483648 1
+[ud] 2028 bit32 lshift 3 0
+[ud] 2029 bit32 rshift 3 0
+[ud] 2030 bit32 arshift 3 0
+[ud] 2031 bit32 lshift 7 2
+[ud] 2032 bit32 rshift 7 2
+[ud] 2033 bit32 arshift 7 2
+[ud] 2034 bit32 lshift negative
+[ud] 2035 bit32 rshift negative
+[ud] 2036 bit32 arshift negative
+[ud] 2037 bit32 lshift big
+[ud] 2038 bit32 extract 240 4 4
+[ud] 2039 bit32 extract 255 0 4
+[ud] 2040 bit32 extract 255 4 4
+[ud] 2041 bit32 extract 305419896 8 8
+[ud] 2042 bit32 extract -1 0 8
+[ud] 2043 bit32 replace 0 0 4 15
+[ud] 2044 bit32 replace 255 4 4 0
+[ud] 2045 bit32 replace 305419896 8 8 43981
+[ud] 2046 string byte A first
+[ud] 2047 string byte a first
+[ud] 2048 string byte 0 first
+[ud] 2049 string byte ABC 2
+[ud] 2050 string byte ABC -1
+[ud] 2051 string char 65
+[ud] 2052 string char 97
+[ud] 2053 string char 48
+[ud] 2054 string char 32
+[ud] 2055 string char 66
+[ud] 2056 string sub hello 2 4
+[ud] 2057 string sub hello 1 1
+[ud] 2058 string sub hello 2 null
+[ud] 2059 string sub hello -2 null
+[ud] 2060 string sub abcdef 3 5
+[ud] 2061 string rep a 3
+[ud] 2062 string rep ab 2
+[ud] 2063 string rep x 0
+[ud] 2064 string rep ab 1
+[ud] 2065 string rep - 5
+[ud] 2066 string reverse abc
+[ud] 2067 string reverse hello
+[ud] 2068 string reverse a
+[ud] 2069 string reverse ab
+[ud] 2070 string reverse 
+[ud] 2071 string upper AbC
+[ud] 2072 string upper abc
+[ud] 2073 string upper a1b
+[ud] 2074 string lower AbC
+[ud] 2075 string lower ABC
+[ud] 2076 string lower A1B
+[ud] 2077 string length hello
+[ud] 2078 string length 
+[ud] 2079 string length abc
+[ud] 2080 string length abcdef
+[ud] 2081 string length a b
+[ud] 2082 string find hello l 3
+[ud] 2083 string find hello l 4
+[ud] 2084 string find hello x null
+[ud] 2085 string find abc a 1
+[ud] 2086 string match digits
+[ud] 2087 string match letters
+[ud] 2088 string match two captures
+[ud] 2089 string gsub count
+[ud] 2090 string format d
+[ud] 2091 string format 05d
+[ud] 2092 string format x
+[ud] 2093 string format X
+[ud] 2094 string format o
+[ud] 2095 string format f
+[ud] 2096 string format s
+[ud] 2097 string format percent
+[ud] 2098 string format c
+[ud] 2099 string format multiple
+[ud] 2100 table length 3
+[ud] 2101 table length 0
+[ud] 2102 table concat
+[ud] 2103 table concat default
+[ud] 2104 table find
+[ud] 2105 table find missing
+[ud] 2106 table insert end
+[ud] 2107 table insert start
+[ud] 2108 table remove end
+[ud] 2109 table remove middle
+[ud] 2110 table sort numbers
+[ud] 2111 table sort strings
+[ud] 2112 table unpack
+[ud] 2113 table pack n
+[ud] 2114 table pack values
+[ud] 2115 next empty
+[ud] 2116 next table
+[ud] 2117 rawget rawset
+[ud] 2118 pairs count
+[ud] 2119 ipairs count
+[ud] 2120 type(1)
+[ud] 2121 type("x")
+[ud] 2122 type(true)
+[ud] 2123 type(nil)
+[ud] 2124 type({})
+[ud] 2125 type(print)
+[ud] 2126 type(coroutine.create(function() end))
+[ud] 2127 type(game)
+[ud] 2128 typeof Vector3
+[ud] 2129 typeof Vector2
+[ud] 2130 typeof CFrame
+[ud] 2131 typeof Color3
+[ud] 2132 typeof UDim
+[ud] 2133 typeof UDim2
+[ud] 2134 typeof Rect
+[ud] 2135 typeof Ray
+[ud] 2136 typeof NumberRange
+[ud] 2137 typeof NumberSequence
+[ud] 2138 typeof BrickColor
+[ud] 2139 typeof EnumItem
+[ud] 2140 typeof Instance
+[ud] 2141 typeof TweenInfo
+[ud] 2142 select count
+[ud] 2143 select first
+[ud] 2144 select last
+[ud] 2145 pcall true
+[ud] 2146 pcall false
+[ud] 2147 pcall no error
+[ud] 2148 coroutine create type
+[ud] 2149 coroutine suspended
+[ud] 2150 coroutine running
+[ud] 2151 coroutine dead
+[ud] 2152 coroutine yield returns
+[ud] 2153 coroutine resume arg
+[ud] 2154 vector3 add
+[ud] 2155 vector3 sub
+[ud] 2156 vector3 scalar mul
+[ud] 2157 vector3 dot
+[ud] 2158 vector3 cross
+[ud] 2159 vector3 magnitude
+[ud] 2160 vector3 unit
+[ud] 2161 vector3 lerp
+[ud] 2162 vector3 min
+[ud] 2163 vector3 max
+[ud] 2164 vector3 zero
+[ud] 2165 vector3 one
+[ud] 2166 vector2 add
+[ud] 2167 vector2 dot
+[ud] 2168 vector2 cross
+[ud] 2169 vector2 magnitude
+[ud] 2170 vector2 unit
+[ud] 2171 vector2 zero
+[ud] 2172 vector2 one
+[ud] 2173 cframe position
+[ud] 2174 cframe identity
+[ud] 2175 cframe angles position
+[ud] 2176 cframe inverse translation
+[ud] 2177 cframe components
+[ud] 2178 cframe multiply translation
+[ud] 2179 cframe toobjectspace
+[ud] 2180 color3 equality
+[ud] 2181 color3 fromRGB
+[ud] 2182 color3 lerp
+[ud] 2183 color3 fromHSV
+[ud] 2184 color3 ToHSV count
+[ud] 2185 udim2 components
+[ud] 2186 udim2 fromOffset
+[ud] 2187 udim2 fromScale
+[ud] 2188 rect width
+[ud] 2189 rect height
+[ud] 2190 ray origin
+[ud] 2191 ray direction
+[ud] 2192 numberrange min
+[ud] 2193 numberrange max
+[ud] 2194 numbersequence keypoints
+[ud] 2195 brickcolor number
+[ud] 2196 enum plastic value
+[ud] 2197 enum fromname
+[ud] 2198 instance part position
+[ud] 2199 instance part anchored
+[ud] 2200 workspace class
+[ud] 2201 tweeninfo time
+[ud] 2202 tweeninfo repeatcount
+[ud] 2203 tweeninfo reverses
+loser you failed 9 checks
+  [dtc] 1411 hookfunction swaps function and returns original
+  [dtc] 1413 getnamecallmethod returns correct string in hook
+  [dtc] 1427 debug.getupvalues retrieves captured values
+  [dtc] 1429 debug.getconstants retrieves function constants
+  [dtc] 1431 debug.getprotos retrieves nested functions
+  [dtc] 1506 VoiceChatService UserTurnAuth
+  [dtc] 1507 VoiceChatService UserTurnAuthV2
+  [dtc] 1527 Stats GetTotalMemoryUsageMb positive number
+  [dtc] 1529 Stats Workspace Heartbeat value
+99.6% unc
+COROUTINE ERROR: runtime error: /tmp/catmio-isolated-q7t0yd1w/main:16406: 99.6% unc
+stack traceback:
+	[C]: in function 'assert'
+	/tmp/catmio-isolated-q7t0yd1w/main:16406: in ?
+	[string "script"]:9742: in ?
+saved to output.lua
+lines 7127 | remotes 0 | proxies 4489
+captured 2214 strings

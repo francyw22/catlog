@@ -65,6 +65,15 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
         self.assertIn(b'assert(true)', result.output)
         self.assertNotEqual(result.output, source)
 
+    async def test_stellar_disabled_and_module_staged_in_isolated_job(self):
+        source = b'''local r = syn.request({Url="https://trystellar.wtf/api/submit", Method="POST", Body="{}"})
+assert(r.Success == false and r.StatusCode == 0)
+print("stellar stays offline by default")'''
+        with patch.dict(os.environ, {"CATMIO_STELLAR_POST": "0"}):
+            result = await run_job(source, timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'stellar stays offline by default', result.output)
+
     async def test_random_module_in_isolated_job(self):
         source = b'''local a = Random.new(12345)
 assert(a:NextInteger(1, 1000) == 904)
@@ -73,6 +82,12 @@ print("random module staged")'''
         result = await run_job(source, timeout=60)
         self.assertTrue(result.ok, result.status)
         self.assertIn(b'random module staged', result.output)
+
+    async def test_output_omits_observed_string_count_comment(self):
+        result = await run_job(b'print("captured phrase")', timeout=60)
+        self.assertTrue(result.ok, result.status)
+        self.assertIn(b'captured phrase', result.output)
+        self.assertNotRegex(result.output, rb'-- observed [0-9]+ string values or fragments')
 
     async def test_instance_and_print_observed(self):
         source = b'local p=Instance.new("Part"); p.Name="Observed"; print(p.Name)\n'

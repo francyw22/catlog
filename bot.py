@@ -83,7 +83,8 @@ def _raw_url(url: str) -> str:
 def _dump_blocking(in_path: pathlib.Path, out_path: pathlib.Path, engine=None):
     """Route to the right engine. Returns (ok, reason, took, engine)."""
     return router.run(in_path, out_path, engine=engine,
-                      timeout=TIMEOUT, lute_bin=LUTE)
+                      timeout=TIMEOUT, lute_bin=LUTE,
+                      stellar_post=_env("CATMIO_STELLAR_POST", "0") == "1")
 
 # ------------------------------------------------------------------ bot
 intents = discord.Intents.default()

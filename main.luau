@@ -5106,18 +5106,24 @@ local function reg_c_func(f)
     return f
 end
 local function get_children_of(parent_proxy, allow_dummy)
-    if
-        st.propstore[parent_proxy]
-        and st.propstore[parent_proxy].__ordered_children
-    then
-        return st.propstore[parent_proxy].__ordered_children
-    end
-    local children = {}
-    for child, parent in _pairs(st.parentmap) do
-        if rawequal(parent, parent_proxy) then
-            table.insert(children, child)
+    local children, seen = {}, {}
+    local ordered = st.propstore[parent_proxy] and st.propstore[parent_proxy].__ordered_children
+    if ordered then
+        for _, child in _ipairs(ordered) do
+            if rawequal(st.parentmap[child], parent_proxy) then
+                table.insert(children, child); seen[child] = true
+            end
         end
     end
+    local others = {}
+    for child, parent in _pairs(st.parentmap) do
+        if rawequal(parent, parent_proxy) and not seen[child] then table.insert(others, child) end
+    end
+    table.sort(others, function(a, b)
+        return (st._parent_sequence and st._parent_sequence[a] or math.huge)
+            < (st._parent_sequence and st._parent_sequence[b] or math.huge)
+    end)
+    for _, child in _ipairs(others) do table.insert(children, child) end
     -- no DummyChild fabrication: a parent with zero children must answer
     -- an empty list (#GetChildren() == 0). Callers that need a non-empty
     -- demo tree (game) build it explicitly in methods.GetChildren.
@@ -5133,6 +5139,14 @@ local function find_first_child_helper(parent_proxy, name, recursive)
                 or st.reg[child]
             if child_name == name then
                 return child
+            end
+        end
+    end
+    if recursive then
+        for _, child in _ipairs(children) do
+            if not (st.propstore[child] and st.propstore[child].__destroyed) then
+                local found = find_first_child_helper(child, name, true)
+                if found then return found end
             end
         end
     end
@@ -5251,13 +5265,19 @@ local function advance_virtual_time(step)
         if has_defer then
         elseif next_item then
             table.remove(st.task_queue, next_idx)
+            local step = next_item.time - st.virtual_time
             st.virtual_time = next_item.time
+            if st._advance_physics then st._advance_physics(step) end
+            if st._update_tweens then st._update_tweens(st.virtual_time) end
             run_task_item(next_item)
         else
             break
         end
     end
+    local step = target_time - st.virtual_time
     st.virtual_time = target_time
+    if st._advance_physics then st._advance_physics(step) end
+    if st._update_tweens then st._update_tweens(st.virtual_time) end
 end
 local methods = {}
 
@@ -6254,6 +6274,37 @@ end
 
 
 -- ================= real model/physics methods =========================
+-- Critically damped spring, for scalar and vector inputs. CFrame and other
+-- types are not supported by this approximation and fail explicitly.
+methods.SmoothDamp = function(self, current, target, velocity, smoothTime, maxSpeed, dt)
+    local kind = typeof(current)
+    if kind ~= typeof(target) or kind ~= typeof(velocity) or
+        (kind ~= "number" and kind ~= "Vector2" and kind ~= "Vector3") then
+        _err("SmoothDamp expects matching number, Vector2 or Vector3 values", 2)
+    end
+    if _type(smoothTime) ~= "number" or smoothTime <= 0 then _err("smoothTime must be positive", 2) end
+    maxSpeed = maxSpeed or math.huge
+    dt = dt or 1/60
+    if _type(maxSpeed) ~= "number" or maxSpeed < 0 or _type(dt) ~= "number" or dt < 0 then
+        _err("invalid maxSpeed or dt", 2)
+    end
+    local omega = 2/smoothTime
+    local x = omega*dt
+    local decay = 1/(1+x+0.48*x*x+0.235*x*x*x)
+    local change = current-target
+    local cap = maxSpeed*smoothTime
+    if kind == "number" then change = math.clamp(change, -cap, cap)
+    elseif change.Magnitude > cap then change = change.Unit*cap end
+    local adjusted = current-change
+    local temp = (velocity + change*omega)*dt
+    local nextVelocity = (velocity-temp*omega)*decay
+    local value = adjusted + (change+temp)*decay
+    local overshoot
+    if kind == "number" then overshoot = (target-current)*(value-target) > 0
+    else overshoot = (target-current):Dot(value-target) > 0 end
+    if overshoot then value = target; nextVelocity = velocity*0 end
+    return value, nextVelocity
+end
 methods.GetScale = function(self)
     local pn = st.reg[self] or "Model"
     out(string.format("local scale = %s:GetScale()", pn))
@@ -6262,8 +6313,45 @@ end
 methods.GetPivot = function(self)
     local pn = st.reg[self] or "Model"
     out(string.format("local pivot = %s:GetPivot()", pn))
-    -- no explicit pivot: origin orientation (matches Part:GetPivot())
-    return CFrame.new()
+    local props = st.propstore[self]
+    if methods.IsA(self, "BasePart") then return self.CFrame end
+    if props.PrimaryPart then return props.PrimaryPart.CFrame end
+    return props.__model_pivot or CFrame.new()
+end
+-- Rigid model translation/rotation for BasePart descendants. Does not model
+-- joints, attachments or Model.WorldPivot initialization in every edge case.
+methods.PivotTo = function(self, target)
+    if typeof(target) ~= "CFrame" then _err("PivotTo expects a CFrame", 2) end
+    local old = methods.GetPivot(self)
+    local delta = target * old:Inverse()
+    local queue = get_children_of(self, false)
+    local i = 1
+    while i <= #queue do
+        local child = queue[i]; i += 1
+        for _, sub in _ipairs(get_children_of(child, false)) do table.insert(queue, sub) end
+        if methods.IsA(child, "BasePart") then child.CFrame = delta * child.CFrame end
+    end
+    if methods.IsA(self, "BasePart") then self.CFrame = target
+    else st.propstore[self].__model_pivot = target end
+    out(string.format("%s:PivotTo(%s)", st.reg[self] or "Model", ser(target)))
+end
+methods.ScaleTo = function(self, factor)
+    if _type(factor) ~= "number" or factor <= 0 then _err("scale must be positive", 2) end
+    local old = st.propstore[self].Scale or 1
+    local ratio = factor / old
+    local pivot = methods.GetPivot(self).Position
+    local queue = get_children_of(self, false)
+    local i = 1
+    while i <= #queue do
+        local child = queue[i]; i += 1
+        for _, sub in _ipairs(get_children_of(child, false)) do table.insert(queue, sub) end
+        if methods.IsA(child, "BasePart") then
+            child.Size = child.Size * ratio
+            child.Position = pivot + (child.Position - pivot) * ratio
+        end
+    end
+    st.propstore[self].Scale = factor
+    out(string.format("%s:ScaleTo(%s)", st.reg[self] or "Model", ser(factor)))
 end
 -- Axis-aligned approximation in world space over nested BaseParts. Roblox
 -- can orient a model box around its pivot; that case is not simulated here.
@@ -6341,19 +6429,135 @@ methods.GetMarkers = function(self) return typed_children(self, "KeyframeMarker"
 methods.AddKeyframe = function(self, child) add_typed_child(self, child, "Keyframe") end
 methods.RemoveKeyframe = function(self, child) remove_typed_child(self, child, "Keyframe") end
 methods.GetKeyframes = function(self) return typed_children(self, "Keyframe") end
+methods.GetPlayingAnimationTracks = function(self)
+    local playing = {}
+    for _, track in _ipairs(st.propstore[self].__animation_tracks or {}) do
+        if st.propstore[track] and st.propstore[track].IsPlaying then table.insert(playing, track) end
+    end
+    return playing
+end
 methods.AddSubPose = function(self, child) add_typed_child(self, child, "PoseBase") end
 methods.RemoveSubPose = function(self, child) remove_typed_child(self, child, "PoseBase") end
 methods.GetSubPoses = function(self) return typed_children(self, "PoseBase") end
+-- RotationCurve supports constant and linear rotation interpolation only.
+-- Cubic tangents intentionally raise rather than returning made-up values.
+methods.InsertKey = function(self, key)
+    if st.propstore[self].ClassName ~= "RotationCurve" or typeof(key) ~= "RotationCurveKey" then _err("expected RotationCurveKey",2) end
+    local keys = st.propstore[self].__curve_keys or {}
+    st.propstore[self].__curve_keys = keys
+    local index = #keys+1
+    for i, existing in _ipairs(keys) do
+        if existing.Time == key.Time then keys[i]=key; return {i}
+        elseif existing.Time > key.Time then index=i; break end
+    end
+    table.insert(keys,index,key)
+    return {index}
+end
+methods.GetKeys = function(self)
+    if st.propstore[self].ClassName ~= "RotationCurve" then _err("GetKeys not implemented for this curve",2) end
+    return table.clone(st.propstore[self].__curve_keys or {})
+end
+methods.GetKeyAtIndex = function(self, i)
+    local keys = methods.GetKeys(self)
+    if _type(i) ~= "number" or i%1 ~= 0 or not keys[i] then _err("key index out of range",2) end
+    return keys[i]
+end
+methods.GetKeyIndicesAtTime = function(self, time)
+    local matches = {}
+    for i, key in _ipairs(methods.GetKeys(self)) do if key.Time == time then table.insert(matches,i) end end
+    return matches
+end
+methods.RemoveKeyAtIndex = function(self, index, count)
+    if st.propstore[self].ClassName ~= "RotationCurve" then _err("unsupported curve",2) end
+    local keys = st.propstore[self].__curve_keys or {}
+    count = count or 1
+    if _type(index) ~= "number" or index%1~=0 or index<1 or _type(count)~="number" or count%1~=0 or count<0 then _err("invalid range",2) end
+    local removed=0
+    while removed<count and index<=#keys do table.remove(keys,index); removed+=1 end
+    return removed
+end
+methods.GetValueAtTime = function(self, time)
+    if _type(time) ~= "number" then _err("time must be a number",2) end
+    local keys = methods.GetKeys(self)
+    if #keys==0 then return nil end
+    if time<=keys[1].Time then return keys[1].Value end
+    if time>=keys[#keys].Time then return keys[#keys].Value end
+    for i=1,#keys-1 do
+        local a,b=keys[i],keys[i+1]
+        if time>=a.Time and time<=b.Time then
+            local interpolation=a.Interpolation.Name
+            if interpolation=="Constant" then return a.Value end
+            if interpolation~="Linear" then _err("cubic rotation curve interpolation is not implemented",2) end
+            local ast=rawget(a.Value,"__stored");local bst=rawget(b.Value,"__stored")
+            local an=native_roblox.CFrame.new(ast.X,ast.Y,ast.Z,_unpack(ast.Rot))
+            local bn=native_roblox.CFrame.new(bst.X,bst.Y,bst.Z,_unpack(bst.Rot))
+            local result=an:Lerp(bn,(time-a.Time)/(b.Time-a.Time))
+            return CFrame.new(result:GetComponents())
+        end
+    end
+end
+-- Analytic free-fall for independent, unanchored, non-colliding BaseParts
+-- in Workspace. Collision resolution, forces, assemblies and humanoids are
+-- not simulated. Connected assemblies are deliberately skipped.
+methods._advance_physics = function(dt)
+    if dt <= 0 then return end
+    local attached = {}
+    for joint, parent in _pairs(st.parentmap) do
+        local props = st.propstore[joint]
+        if parent and props and (props.ClassName == "Weld" or props.ClassName == "WeldConstraint" or
+            props.ClassName == "Motor6D") and props.Enabled ~= false then
+            if props.Part0 then attached[props.Part0] = true end
+            if props.Part1 then attached[props.Part1] = true end
+        end
+    end
+    local gravity = st.propstore[workspace].Gravity or 196.2
+    for part, parent in _pairs(st.parentmap) do
+        local props = st.propstore[part]
+        if parent and props and not props.__destroyed and props.Anchored ~= true and
+            props.CanCollide == false and not attached[part] and methods.IsA(part,"BasePart") then
+            local cur, inWorld = parent, false
+            while cur do
+                if cur == workspace then inWorld=true; break end
+                cur = st.parentmap[cur]
+            end
+            if inWorld then
+                local velocity = props.AssemblyLinearVelocity or Vector3.new(0,0,0)
+                if typeof(velocity)=="Vector3" then
+                    local acceleration = Vector3.new(0,-gravity,0)
+                    local position = part.Position + velocity*dt + acceleration*(0.5*dt*dt)
+                    props.AssemblyLinearVelocity = velocity + acceleration*dt
+                    part.Position = position
+                end
+            end
+        end
+    end
+end
 methods.GetTouchingParts = function(self)
     local pn = st.reg[self] or "Part"
     out(string.format("local touching = %s:GetTouchingParts()", pn))
     -- no physical simulation: a real empty table
     return {}
 end
-methods.GetConnectedParts = function(self)
+methods.GetConnectedParts = function(self, recursive)
     local pn = st.reg[self] or "Part"
-    out(string.format("local connected = %s:GetConnectedParts()", pn))
-    return {}
+    out(string.format("local connected = %s:GetConnectedParts(%s)", pn, ser(recursive)))
+    local result, visited, queue = {}, {[self]=true}, {self}
+    local i = 1
+    while i <= #queue do
+        local part = queue[i]; i += 1
+        for joint, parent in _pairs(st.parentmap) do
+            local props = st.propstore[joint]
+            if parent and props and not props.__destroyed and
+                (methods.IsA(joint, "JointInstance") or props.ClassName == "WeldConstraint") and props.Enabled ~= false then
+                local other = props.Part0 == part and props.Part1 or props.Part1 == part and props.Part0
+                if other and not visited[other] then
+                    visited[other] = true; table.insert(result, other)
+                    if recursive then table.insert(queue, other) end
+                end
+            end
+        end
+    end
+    return result
 end
 methods.GetJoints = function(self)
     local pn = st.reg[self] or "Part"
@@ -6836,6 +7040,17 @@ methods.ClearAllChildren = function(self)
         st.propstore[self].__cc = {}
     end
 end
+-- Functional signals have real subscriptions. Other event families retain the
+-- older trace-only approximation; they are not a client event loop.
+methods._emit_signal = function(sig, ...)
+    local callbacks = sig and st.propstore[sig] and st.propstore[sig].callbacks
+    if not callbacks then return end
+    local args = _pack(...)
+    local snapshot = table.clone(callbacks)
+    for _, cb in _ipairs(snapshot) do
+        _pcall(cb, _unpack(args, 1, args.n))
+    end
+end
 methods.Connect = function(self, cb)
     local pn = st.reg[self] or "signal"
     local conn = mkpx("conn", false)
@@ -6934,8 +7149,20 @@ methods.Connect = function(self, cb)
     if _type(cb) == "function" then
         st.propstore[self] = st.propstore[self] or {}
         st.propstore[self].callbacks = st.propstore[self].callbacks or {}
-        table.insert(st.propstore[self].callbacks, cb)
-        local immediate_block = false
+        local registered = cb
+        if rawget(self, "__functional_signal") then
+            registered = function(...)
+                if st.propstore[conn] and st.propstore[conn].Connected and st.propstore[conn].__enabled ~= false then
+                    return cb(...)
+                end
+            end
+        end
+        table.insert(st.propstore[self].callbacks, registered)
+        if rawget(self, "__functional_signal") then
+            st.propstore[self].__connections = st.propstore[self].__connections or {}
+            table.insert(st.propstore[self].__connections, {connection = conn, fn = cb})
+        end
+        local immediate_block = rawget(self, "__functional_signal") == true
         if
             evname == "MouseClick"
             or evname:match("MouseHover")
@@ -6995,14 +7222,15 @@ methods.Once = function(self, cb)
         st.propstore[self].callbacks = st.propstore[self].callbacks or {}
         local called = false
         local wrapper = function(...)
-            if called then
+            if called or not (st.propstore[conn] and st.propstore[conn].Connected) then
                 return
             end
             called = true
+            st.propstore[conn].Connected = false
             return cb(...)
         end
         table.insert(st.propstore[self].callbacks, wrapper)
-        local immediate_block = false
+        local immediate_block = rawget(self, "__functional_signal") == true
         if
             evname == "MouseClick"
             or evname:match("MouseHover")
@@ -7183,12 +7411,25 @@ end
 methods.SetAttribute = function(self, an, val)
     -- tables do not serialize as attributes; reject like the live engine
     if _type(val) == "table" then
-        error("SetAttribute: table is not a valid attribute value", 2)
+        local kind = typeof(val)
+        local supported = {Vector2=true, Vector3=true, CFrame=true, Color3=true,
+            UDim=true, UDim2=true, BrickColor=true, NumberRange=true,
+            NumberSequence=true, ColorSequence=true, Rect=true, Font=true}
+        if not supported[kind] then
+            error("SetAttribute: table is not a valid attribute value", 2)
+        end
     end
     local pn = st.reg[self] or "inst"
     out(string.format("%s:SetAttribute(%s, %s)", pn, q(an), ser(val)))
     st.propstore[self] = st.propstore[self] or {}
+    local old = st.propstore[self]["attr_" .. an]
     st.propstore[self]["attr_" .. an] = val
+    if old ~= val then
+        local sigs = st.propstore[self].__attribute_signals
+        if sigs then methods._emit_signal(sigs[an]) end
+        local events = st.signal_cache and st.signal_cache[self]
+        if events then methods._emit_signal(events.AttributeChanged, an) end
+    end
 end
 methods.GetAttributes = function(self)
     local pn = st.reg[self] or "inst"
@@ -7228,18 +7469,32 @@ methods.GetDebugId = function(self)
     return "0"
 end
 methods.GetPropertyChangedSignal = function(self, prop)
+    if _type(prop) ~= "string" then _err("property name must be a string") end
     local pn = st.reg[self] or "inst"
-    local sig = mkpx(
-        pn .. ".GetPropertyChangedSignal(" .. safestr(prop) .. ")",
-        false,
-        self
-    )
-    rawset(sig, "__signal", true)
-    st.reg[sig] = pn .. ":GetPropertyChangedSignal(" .. q(safestr(prop)) .. ")"
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self]._signals = st.propstore[self]._signals or {}
-    st.propstore[self]._signals[prop] = sig
-    return sig
+    local props = st.propstore[self]
+    props.__property_signals = props.__property_signals or {}
+    if not props.__property_signals[prop] then
+        local sig = mkpx(pn .. ".GetPropertyChangedSignal(" .. prop .. ")", false, self)
+        rawset(sig, "__signal", true)
+        rawset(sig, "__functional_signal", true)
+        st.reg[sig] = pn .. ":GetPropertyChangedSignal(" .. q(prop) .. ")"
+        props.__property_signals[prop] = sig
+    end
+    return props.__property_signals[prop]
+end
+methods.GetAttributeChangedSignal = function(self, name)
+    if _type(name) ~= "string" then _err("attribute name must be a string") end
+    local pn = st.reg[self] or "inst"
+    local props = st.propstore[self]
+    props.__attribute_signals = props.__attribute_signals or {}
+    if not props.__attribute_signals[name] then
+        local sig = mkpx(pn .. ".GetAttributeChangedSignal(" .. name .. ")", false, self)
+        rawset(sig, "__signal", true)
+        rawset(sig, "__functional_signal", true)
+        st.reg[sig] = pn .. ":GetAttributeChangedSignal(" .. q(name) .. ")"
+        props.__attribute_signals[name] = sig
+    end
+    return props.__attribute_signals[name]
 end
 methods.GetChildrenOfClass = function(self, cls)
     local pn = st.reg[self] or "obj"
@@ -7522,6 +7777,10 @@ end
 methods.JSONEncode = function(self, data)
     local pn = st.reg[self] or "HttpService"
     out(string.format("%s:JSONEncode(%s)", pn, ser(data)))
+    -- Lua's %q is not JSON escaping (newlines in particular); use the real
+    -- JSON serializer for ordinary data, retaining the legacy proxy fallback.
+    local ok, encoded = _pcall(serde.encode, "json", data)
+    if ok then return encoded end
     local function encode(val)
         local t = _type(val)
         if t == "string" then
@@ -7600,6 +7859,18 @@ methods.GetEnums = function(self)
     end
     return items
 end
+-- With no simulated keyboard, no keys are pressed. This is not real input.
+methods.GetKeysPressed = function(self)
+    out(string.format("local keys = %s:GetKeysPressed()", st.reg[self] or "UserInputService"))
+    return {}
+end
+methods.GetWaypoints = function(self)
+    if not (st.propstore[self] and st.propstore[self].ClassName == "Path") then
+        _err("GetWaypoints expects a Path")
+    end
+    out(string.format("local waypoints = %s:GetWaypoints()", st.reg[self] or "Path"))
+    return {}
+end
 methods.CreatePath = function(self, params)
     if params ~= nil and _type(params) ~= "table" then _err("path parameters must be a table", 2) end
     local obj = mkpx("Path", false)
@@ -7625,58 +7896,41 @@ methods.UnbindAction = function(self, name)
     local pn = st.reg[self] or "ContextActionService"
     out(string.format("%s:UnbindAction(%s)", pn, q(safestr(name))))
 end
+-- Pinhole camera model. Screen inset is not simulated; screen and viewport
+-- coordinates coincide. Projection/visibility is based on the simulated view.
+methods._viewport_projection = function(self, v3)
+    if typeof(v3) ~= "Vector3" then _err("expected Vector3", 2) end
+    local localPoint = self.CFrame:PointToObjectSpace(v3)
+    local viewport = self.ViewportSize
+    local height = viewport.Y
+    local depth = -localPoint.Z
+    local focal = height / (2 * math.tan(math.rad(self.FieldOfView) / 2))
+    local d = depth ~= 0 and depth or 1e-12
+    local x = viewport.X/2 + localPoint.X*focal/d
+    local y = height/2 - localPoint.Y*focal/d
+    return Vector3.new(x, y, depth), depth > 0 and x >= 0 and x <= viewport.X and y >= 0 and y <= viewport.Y
+end
 methods.WorldToScreenPoint = function(self, v3)
-    local pn = st.reg[self] or "Camera"
-    local r = mkpx("ScreenPoint", false)
-    local v = mkvar(r, "screenPoint")
-    st.reg[r] = "Vector3.new(0, 0, 0)"
-    out(
-        string.format(
-            "local %s, onScreen = %s:WorldToScreenPoint(%s)",
-            v,
-            pn,
-            ser(v3)
-        )
-    )
-    return r, true
+    out(string.format("%s:WorldToScreenPoint(%s)", st.reg[self] or "Camera", ser(v3)))
+    return methods._viewport_projection(self, v3)
 end
 methods.WorldToViewportPoint = function(self, v3)
-    local pn = st.reg[self] or "Camera"
-    local r = mkpx("ViewportPoint", false)
-    local v = mkvar(r, "viewportPoint")
-    st.reg[r] = "Vector3.new(0, 0, 0)"
-    out(
-        string.format(
-            "local %s, onScreen = %s:WorldToViewportPoint(%s)",
-            v,
-            pn,
-            ser(v3)
-        )
-    )
-    return r, true
+    out(string.format("%s:WorldToViewportPoint(%s)", st.reg[self] or "Camera", ser(v3)))
+    return methods._viewport_projection(self, v3)
+end
+methods.ViewportPointToRay = function(self, x, y, depth)
+    if _type(x) ~= "number" or _type(y) ~= "number" or (depth ~= nil and _type(depth) ~= "number") then
+        _err("ViewportPointToRay expects numbers", 2)
+    end
+    local size = self.ViewportSize
+    local focal = size.Y/(2*math.tan(math.rad(self.FieldOfView)/2))
+    local localdir = Vector3.new((x-size.X/2)/focal, -(y-size.Y/2)/focal, -1).Unit
+    local dir = self.CFrame:VectorToWorldSpace(localdir)
+    local origin = self.CFrame.Position + dir*(depth or 0)
+    return Ray.new(origin, dir)
 end
 methods.ScreenPointToRay = function(self, x, y, depth)
-    local pn = st.reg[self] or "Camera"
-    local r = mkpx("Ray", false)
-    local v = mkvar(r, "ray")
-    local mt = _getmt(r)
-    mt.__typeof = "Ray"
-    st.propstore[r] = {
-        Origin = Vector3.new(0, 0, 0),
-        Direction = Vector3.new(0, 0, -1),
-    }
-    st.reg[r] = "Ray.new(Vector3.new(0, 0, 0), Vector3.new(0, 0, -1))"
-    out(
-        string.format(
-            "local %s = %s:ScreenPointToRay(%s, %s, %s)",
-            v,
-            pn,
-            ser(x),
-            ser(y),
-            ser(depth)
-        )
-    )
-    return r
+    return methods.ViewportPointToRay(self, x, y, depth)
 end
 methods.getInternalSessionId = function(self)
     local pn = st.reg[self] or "VoiceChatService"
@@ -7693,30 +7947,96 @@ methods.GetSessionId = function(self)
     out(string.format("local GetSessionId = %s:GetSessionId()", pn))
     return "session-id-12345"
 end
+-- Box geometry simulation: BasePart shapes are conservatively represented by
+-- oriented bounding boxes; Terrain, collision groups and mesh triangles are
+-- not simulated. Ray/overlap filters and nearest-hit ordering are respected.
+methods._query_parts = function(root, params)
+    local queue = get_children_of(root, false)
+    local parts, i = {}, 1
+    local filters = params and params.FilterDescendantsInstances or {}
+    local include = params and params.FilterType and params.FilterType.Name == "Include"
+    local respectCollide = params and params.RespectCanCollide
+    while i <= #queue do
+        local obj = queue[i]; i += 1
+        for _, child in _ipairs(get_children_of(obj, false)) do table.insert(queue, child) end
+        local props = st.propstore[obj]
+        if props and not props.__destroyed and methods.IsA(obj, "BasePart") then
+            local match = false
+            for _, filter in _ipairs(filters or {}) do
+                local cur = obj
+                while cur do if cur == filter then match = true; break end; cur = st.parentmap[cur] end
+                if match then break end
+            end
+            local usable = (respectCollide and props.CanCollide ~= false) or (not respectCollide and props.CanQuery ~= false)
+            if usable and (include and match or not include and not match) then table.insert(parts, obj) end
+        end
+    end
+    return parts
+end
+methods._boxes_intersect = function(a, asize, b, bsize)
+    local aa = {a.RightVector, a.UpVector, -a.LookVector}
+    local bb = {b.RightVector, b.UpVector, -b.LookVector}
+    local ae = {asize.X/2, asize.Y/2, asize.Z/2}
+    local be = {bsize.X/2, bsize.Y/2, bsize.Z/2}
+    local delta = b.Position-a.Position
+    local function separated(axis)
+        if axis.Magnitude < 1e-8 then return false end
+        local d = math.abs(delta:Dot(axis))
+        local ra, rb = 0, 0
+        for i=1,3 do ra += ae[i]*math.abs(aa[i]:Dot(axis)); rb += be[i]*math.abs(bb[i]:Dot(axis)) end
+        return d > ra+rb+1e-6
+    end
+    for i=1,3 do if separated(aa[i]) or separated(bb[i]) then return false end end
+    for i=1,3 do for j=1,3 do if separated(aa[i]:Cross(bb[j])) then return false end end end
+    return true
+end
+methods.GetPartBoundsInBox = function(self, frame, size, params)
+    if typeof(frame) ~= "CFrame" or typeof(size) ~= "Vector3" then _err("expected CFrame and Vector3", 2) end
+    local found = {}
+    for _, part in _ipairs(methods._query_parts(self, params)) do
+        if methods._boxes_intersect(frame, size, part.CFrame, part.Size) then
+            table.insert(found, part)
+            if params and params.MaxParts and params.MaxParts > 0 and #found >= params.MaxParts then break end
+        end
+    end
+    out(string.format("%s:GetPartBoundsInBox(%s, %s)", st.reg[self] or "workspace", ser(frame), ser(size)))
+    return found
+end
 methods.Raycast = function(self, origin, dir, params)
-    local pn = st.reg[self] or "workspace"
+    if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then _err("Raycast expects Vector3 arguments", 2) end
+    out(string.format("%s:Raycast(%s, %s, %s)", st.reg[self] or "workspace", ser(origin), ser(dir), ser(params)))
+    if dir.Magnitude == 0 then return nil end
+    local best, bestT, bestNormal
+    for _, part in _ipairs(methods._query_parts(self, params)) do
+        local cf, sz = part.CFrame, part.Size
+        local o, d = cf:PointToObjectSpace(origin), cf:VectorToObjectSpace(dir)
+        local ov, dv, half = {o.X,o.Y,o.Z}, {d.X,d.Y,d.Z}, {sz.X/2,sz.Y/2,sz.Z/2}
+        local near, far, normal = 0, 1, nil
+        local hit = true
+        for axis=1,3 do
+            if math.abs(dv[axis]) < 1e-12 then
+                if ov[axis] < -half[axis] or ov[axis] > half[axis] then hit=false; break end
+            else
+                local t1, t2 = (-half[axis]-ov[axis])/dv[axis], (half[axis]-ov[axis])/dv[axis]
+                local sign = -1
+                if t1 > t2 then t1,t2=t2,t1; sign=1 end
+                if t1 > near then
+                    near=t1
+                    normal=axis==1 and Vector3.new(sign,0,0) or axis==2 and Vector3.new(0,sign,0) or Vector3.new(0,0,sign)
+                end
+                far=math.min(far,t2)
+                if near > far then hit=false; break end
+            end
+        end
+        if hit and normal and near >= 0 and near <= 1 and (not bestT or near < bestT) then
+            best, bestT, bestNormal = part, near, cf:VectorToWorldSpace(normal)
+        end
+    end
+    if not best then return nil end
     local r = mkpx("RaycastResult", false)
-    local res_var = mkvar(r, "RaycastResult")
-    st.reg[r] = res_var
-    out(
-        string.format(
-            "local %s = %s:Raycast(%s, %s, %s)",
-            res_var,
-            pn,
-            ser(origin),
-            ser(dir),
-            ser(params)
-        )
-    )
-    local mt = _getmt(r)
-    mt.__typeof = "RaycastResult"
-    st.propstore[r] = {
-        Position = origin or Vector3.new(0, 0, 0),
-        Normal = Vector3.new(0, 1, 0),
-        Material = Enum.Material.Plastic,
-        Instance = mkpx("Part", false),
-        ClassName = "RaycastResult",
-    }
+    _getmt(r).__typeof = "RaycastResult"
+    st.propstore[r] = {Position=origin+dir*bestT, Normal=bestNormal, Distance=dir.Magnitude*bestT,
+        Instance=best, Material=best.Material, ClassName="RaycastResult"}
     return r
 end
 methods.ChangeState = function(self, state)
@@ -8151,9 +8471,12 @@ methods.Create = function(self, inst, tweenInfo, goals)
         target = inst,
         goals = goals,
         tweenInfo = tweenInfo,
+        TweenInfo = tweenInfo,
         PlaybackState = Enum.PlaybackState.Begin,
     }
     local completed = mkpx("Completed", false, r)
+    rawset(completed, "__signal", true)
+    rawset(completed, "__functional_signal", true)
     st.propstore[completed] =
         { ClassName = "BindableEvent", Name = "Completed" }
     st.parentmap[completed] = r
@@ -8171,47 +8494,97 @@ methods.Create = function(self, inst, tweenInfo, goals)
     )
     return r
 end
+-- Numeric/vector/color tween approximation driven by the virtual scheduler.
+-- CFrame and other unimplemented datatype interpolations are kept unchanged
+-- until the endpoint; this is not the Roblox animation engine.
+methods._update_one_tween = function(self, now)
+    local store = st.propstore[self]
+    if not store or store.PlaybackState ~= Enum.PlaybackState.Playing then return end
+    local info = rawget(store.tweenInfo, "__stored") or {}
+    local duration = math.max(info.Time or 1, 0)
+    local delay = math.max(info.DelayTime or 0, 0)
+    local elapsed = math.max(0, now-store.__start_time)
+    local t = math.max(0, elapsed-delay)
+    local repeats = info.RepeatCount or 0
+    local span = duration*(info.Reverses and 2 or 1)
+    local total = repeats < 0 and math.huge or span*(repeats+1)
+    local done = duration == 0 or (t >= total and elapsed >= delay)
+    local phase = done and (info.Reverses and 0 or 1) or (duration == 0 and 1 or ((t % span)/duration))
+    if phase > 1 then phase=2-phase end
+    if elapsed < delay then phase=0 end
+    local style = info.EasingStyle or Enum.EasingStyle.Quad
+    local direction = info.EasingDirection or Enum.EasingDirection.Out
+    local alpha = methods.GetValue(self, phase, style, direction)
+    for key, goal in _pairs(store.goals) do
+        local initial = store.__initial[key]
+        local kind = typeof(initial)
+        local value
+        if kind == "number" then value = initial+(goal-initial)*alpha
+        elseif kind == "Vector3" or kind == "Vector2" or kind == "Color3" or kind == "UDim2" then
+            value = initial:Lerp(goal, alpha)
+        else value = phase >= 1 and goal or initial end
+        store.target[key] = value
+    end
+    if done then
+        store.PlaybackState = Enum.PlaybackState.Completed
+        st._active_tweens[self] = nil
+        methods._emit_signal(store.Completed, Enum.PlaybackState.Completed)
+    end
+end
 methods.Play = function(self)
     local pn = st.reg[self] or "tween"
     out(string.format("%s:Play()", pn))
     local store = st.propstore[self]
-    if store and store.target and store.goals then
-        local target = store.target
-        for k, v in _pairs(store.goals) do
-            st.propstore[target] = st.propstore[target] or {}
-            st.propstore[target][k] = v
-            local target_pn = st.reg[target] or "inst"
-            out(string.format("%s.%s = %s", target_pn, safestr(k), ser(v)))
-        end
-        st.propstore[self].PlaybackState = Enum.PlaybackState.Playing
-        local info = store.tweenInfo
-        local timeVal = 0.1
-        if info then
-            local ist = rawget(info, "__stored") or {}
-            timeVal = ist.Time or ist.time or timeVal
-        end
-        queue_task("delay", timeVal or 0.1, function()
-            st.propstore[self].PlaybackState = Enum.PlaybackState.Completed
-            local comp = st.propstore[self] and st.propstore[self].Completed
-            if comp and st.propstore[comp] and st.propstore[comp].callbacks then
-                for _, cb in _ipairs(st.propstore[comp].callbacks) do
-                    if _type(cb) == "function" then
-                        _xpcall(function()
-                            cb()
-                        end, function() end)
-                    end
-                end
+    if not (store and store.target and store.goals) then return end
+    if store.PlaybackState == Enum.PlaybackState.Playing then return end
+    if store.PlaybackState == Enum.PlaybackState.Paused and store.__initial then
+        store.__start_time = st.virtual_time - (store.__elapsed or 0)
+    else
+        store.__initial = {}
+        for key in _pairs(store.goals) do store.__initial[key] = store.target[key] end
+        store.__start_time = st.virtual_time
+    end
+    store.PlaybackState = Enum.PlaybackState.Playing
+    st._active_tweens = st._active_tweens or {}
+    st._active_tweens[self] = true
+    st._update_tweens = function(now)
+        local snapshot = {}
+        for tween in _pairs(st._active_tweens) do table.insert(snapshot,tween) end
+        for _, tween in _ipairs(snapshot) do methods._update_one_tween(tween,now) end
+    end
+    local info = rawget(store.tweenInfo, "__stored") or {}
+    local repeatCount = info.RepeatCount or 0
+    if repeatCount >= 0 then
+        local duration = math.max(info.Time or 1, 0)*(info.Reverses and 2 or 1)*(repeatCount+1)+math.max(info.DelayTime or 0, 0)
+        local expectedStart = store.__start_time
+        queue_task("delay", math.max(0, expectedStart+duration-st.virtual_time), function()
+            if store.__start_time == expectedStart and store.PlaybackState == Enum.PlaybackState.Playing then
+                methods._update_one_tween(self, st.virtual_time)
             end
         end)
     end
 end
 methods.Pause = function(self)
-    local pn = st.reg[self] or "tween"
-    out(string.format("%s:Pause()", pn))
+    local store = st.propstore[self]
+    out(string.format("%s:Pause()", st.reg[self] or "tween"))
+    if store and store.PlaybackState == Enum.PlaybackState.Playing then
+        methods._update_one_tween(self,st.virtual_time)
+        if store.PlaybackState == Enum.PlaybackState.Playing then
+            store.__elapsed = st.virtual_time-store.__start_time
+            store.PlaybackState = Enum.PlaybackState.Paused
+            st._active_tweens[self] = nil
+        end
+    end
 end
 methods.Cancel = function(self)
-    local pn = st.reg[self] or "tween"
-    out(string.format("%s:Cancel()", pn))
+    local store = st.propstore[self]
+    out(string.format("%s:Cancel()", st.reg[self] or "tween"))
+    if store and (store.PlaybackState == Enum.PlaybackState.Playing or store.PlaybackState == Enum.PlaybackState.Paused) then
+        if store.PlaybackState == Enum.PlaybackState.Playing then methods._update_one_tween(self,st.virtual_time) end
+        store.PlaybackState = Enum.PlaybackState.Cancelled
+        if st._active_tweens then st._active_tweens[self] = nil end
+        methods._emit_signal(store.Completed, Enum.PlaybackState.Cancelled)
+    end
 end
 methods.TeleportAsync = function(self, placeId, players, options)
     local pn = st.reg[self] or "TeleportService"
@@ -8263,7 +8636,7 @@ methods.TakeDamage = function(self, amount)
     out(string.format("%s:TakeDamage(%s)", pn, ser(amount)))
     st.propstore[self] = st.propstore[self] or {}
     local hp = st.propstore[self].Health or 100
-    st.propstore[self].Health = math.max(0, hp - (tonumber(amount) or 0))
+    self.Health = math.max(0, hp - (tonumber(amount) or 0))
 end
 methods.MoveTo = function(self, pos)
     local pn = st.reg[self] or "Humanoid"
@@ -8286,30 +8659,15 @@ methods.GetChildrenInRadius = function(self, pos, radius)
 end
 methods.Fire = function(self, ...)
     local pn = st.reg[self] or "event"
-    local args = { ... }
+    local args = _pack(...)
     local sargs = {}
-    for _, v in _ipairs(args) do
-        table.insert(sargs, ser(v))
-    end
+    for i = 1, args.n do table.insert(sargs, ser(args[i])) end
     out(string.format("%s:Fire(%s)", pn, table.concat(sargs, ", ")))
-    if st.propstore[self] and st.propstore[self].callbacks then
-        for _, cb in _ipairs(st.propstore[self].callbacks) do
-            if _type(cb) == "function" then
-                _xpcall(cb, function() end, _unpack(args))
-            end
-        end
+    local events = st.signal_cache and st.signal_cache[self]
+    if events and events.Event then
+        methods._emit_signal(events.Event, _unpack(args, 1, args.n))
     end
-    local event_sig = st.propstore[self]
-        and st.propstore[self]._signals
-        and st.propstore[self]._signals["Event"]
-    if event_sig and st.propstore[event_sig] and st.propstore[event_sig].callbacks then
-        for _, cb in _ipairs(st.propstore[event_sig].callbacks) do
-            if _type(cb) == "function" then
-                _xpcall(cb, function() end, _unpack(args))
-            end
-        end
-    end
-    return mkpx("FireResult", false)
+    return nil
 end
 methods.Invoke = function(self, ...)
     local pn = st.reg[self] or "BindableFunction"
@@ -8921,6 +9279,19 @@ mkpx = function(hint, isroot, parent)
         if methods[k] then
             return wrap_method(k)
         end
+        -- Class metadata must take precedence over same-named defaults of
+        -- unrelated classes (e.g. GuiObject.Size vs BasePart.Size).
+        if member and member.Type == "Property" and member.ValueType then
+            local vt = member.ValueType
+            if ((k == "Position" or k == "Size") and vt.Name == "UDim2")
+                or (k == "Size" and vt.Category == "Primitive")
+                or (k == "Orientation" and vt.Category == "Enum")
+                or (k == "Transparency" and vt.Name == "NumberSequence")
+                or (k == "CustomPhysicalProperties" and vt.Name == "PhysicalProperties") then
+                if k == "CustomPhysicalProperties" then return nil end
+                return get_default_property_value(k, vt, className)
+            end
+        end
         if member and member.Type == "Event" then
             -- A property access should return the same signal for this instance,
             -- without copying signal objects to clones or other instances.
@@ -8934,6 +9305,11 @@ mkpx = function(hint, isroot, parent)
                 local pn = st.reg[px] or hs or "obj"
                 local sig = mkpx(pn .. "." .. k, false, px)
                 rawset(sig, "__signal", true)
+                if k == "Changed" or k == "AttributeChanged" or
+                    (className == "Humanoid" and k == "HealthChanged") or
+                    (className == "BindableEvent" and k == "Event") then
+                    rawset(sig, "__functional_signal", true)
+                end
                 st.reg[sig] = pn .. "." .. k
                 signals[k] = sig
             end
@@ -8961,6 +9337,19 @@ mkpx = function(hint, isroot, parent)
             return st.propstore[px] and st.propstore[px].EnableVoiceVolumeControls or true
         end
         -- real per-class property defaults (Roblox documented values)
+        if k == "Length" and className == "RotationCurve" then
+            return #(st.propstore[px].__curve_keys or {})
+        end
+        if k == "AbsoluteSize" and methods.IsA(px, "GuiObject") then
+            -- Basic layout: UDim2 scales/offsets relative to parent GUI or
+            -- simulated viewport. Constraints and automatic sizing omitted.
+            local size = px.Size
+            local parent = st.parentmap[px]
+            local available = Vector2.new(0, 0)
+            if parent and methods.IsA(parent, "GuiObject") then available = parent.AbsoluteSize
+            elseif parent and methods.IsA(parent, "LayerCollector") then available = workspace.CurrentCamera.ViewportSize end
+            return Vector2.new(size.X.Scale*available.X + size.X.Offset, size.Y.Scale*available.Y + size.Y.Offset)
+        end
         if k == "FieldOfView" then
             return st.propstore[px] and st.propstore[px].FieldOfView or 70
         end
@@ -9220,15 +9609,7 @@ mkpx = function(hint, isroot, parent)
             end
             return st.propstore[px].RootPart
         end
-        if k == "PrimaryPart" then
-            if not st.propstore[px].PrimaryPart then
-                local pp = mkpx("PrimaryPart", false, px)
-                st.propstore[pp] = { ClassName = "Part", Name = "PrimaryPart" }
-                local pn = st.reg[px] or "model"
-                local v = mkvar(pp, "PrimaryPart")
-                out(string.format("local %s = %s.PrimaryPart", v, pn))
-                st.propstore[px].PrimaryPart = pp
-            end
+        if k == "PrimaryPart" and className == "Model" then
             return st.propstore[px].PrimaryPart
         end
         if k == "UserId" then
@@ -9285,6 +9666,7 @@ mkpx = function(hint, isroot, parent)
         end
         local pn = st.reg[px] or hs or "obj"
         if k == "Parent" then
+            if st.propstore[px] and st.propstore[px].__destroyed then _err("Parent of destroyed instance is locked") end
             if px == game or px == workspace then _err("Parent cannot be set") end
             for _, service in _pairs(st.services or {}) do
                 if rawequal(service, px) then _err("Service Parent cannot be set") end
@@ -9340,6 +9722,11 @@ mkpx = function(hint, isroot, parent)
                 return
             end
         end
+        if className == "Model" and k == "PrimaryPart" and v ~= nil then
+            if not isproxy(v) or typeof(v) ~= "Instance" or not methods.IsA(v, "BasePart") then
+                _err("PrimaryPart must be a BasePart or nil")
+            end
+        end
         if k == "Parent" and v ~= nil and not isproxy(v) then
             _err("Unable to cast value to Object")
         end
@@ -9385,14 +9772,74 @@ mkpx = function(hint, isroot, parent)
             end
         end
         st.propstore[px] = st.propstore[px] or {}
+        local oldValue
+        local cachedSignals = st.signal_cache and st.signal_cache[px]
+        if st.propstore[px].__property_signals or (cachedSignals and (cachedSignals.Changed or cachedSignals.HealthChanged)) then
+            local ok, value = _pcall(function() return px[k] end)
+            if ok then oldValue = value end
+        end
+        if className == "Camera" and k == "FieldOfView" then
+            if _type(v) ~= "number" then _err("FieldOfView expects a number") end
+            v = math.clamp(v, 1, 120)
+        end
+        if className == "Humanoid" and k == "Health" and _type(v) == "number" then
+            v = math.clamp(v, 0, st.propstore[px].MaxHealth or 100)
+        end
+        if className == "IntValue" and k == "Value" then
+            if _type(v) ~= "number" then _err("IntValue.Value expects a number") end
+            v = v < 0 and math.ceil(v) or math.floor(v)
+        end
+        if (className == "ImageLabel" or className == "ImageButton") and k == "ImageTransparency" then
+            if _type(v) ~= "number" then _err("ImageTransparency expects a number") end
+            v = math.clamp(v, 0, 1)
+        end
         st.propstore[px][k] = v
         -- RenderingTest exposes both CFrame and Position. Keep the simulated
         -- position in step with CFrame writes; this does not render anything.
         if className == "RenderingTest" and k == "CFrame" and typeof(v) == "CFrame" then
             st.propstore[px].Position = Vector3.new(v.X, v.Y, v.Z)
         end
+        if is_roblox_class(className) and methods.IsA(px, "BasePart") then
+            if k == "CFrame" and typeof(v) == "CFrame" then
+                st.propstore[px].Position = Vector3.new(v.X, v.Y, v.Z)
+            elseif k == "Position" and typeof(v) == "Vector3" then
+                local cf = st.propstore[px].CFrame
+                local rotation = cf and rawget(cf, "__stored") and rawget(cf, "__stored").Rot
+                if rotation then
+                    st.propstore[px].CFrame = CFrame.new(v.X, v.Y, v.Z, _unpack(rotation))
+                else
+                    st.propstore[px].CFrame = CFrame.new(v.X, v.Y, v.Z)
+                end
+            end
+        end
         if k == "Parent" then
+            local previous = st.parentmap[px]
+            if previous ~= v then
+                local oldList = previous and st.propstore[previous] and st.propstore[previous].__ordered_children
+                if oldList then
+                    for i = #oldList, 1, -1 do if oldList[i] == px then table.remove(oldList, i) end end
+                end
+                st._parent_counter = (st._parent_counter or 0) + 1
+                st._parent_sequence = st._parent_sequence or {}
+                st._parent_sequence[px] = st._parent_counter
+                local newList = v and st.propstore[v] and st.propstore[v].__ordered_children
+                if newList then table.insert(newList, px) end
+            end
             st.parentmap[px] = v
+        end
+        if oldValue ~= v then
+            local signals = st.propstore[px].__property_signals
+            if signals then methods._emit_signal(signals[k]) end
+            if cachedSignals and className == "Humanoid" and k == "Health" then
+                methods._emit_signal(cachedSignals.HealthChanged, v)
+            end
+            if cachedSignals and cachedSignals.Changed then
+                if className:match("Value$") then
+                    if k == "Value" then methods._emit_signal(cachedSignals.Changed, v) end
+                else
+                    methods._emit_signal(cachedSignals.Changed, k)
+                end
+            end
         end
         local function ser_val(v)
             if isproxy(v) then
@@ -9770,7 +10217,7 @@ get_default_property_value = function(propName, valueType, forClass)
         LineThickness = 1,
         MaxControlPoints = 100,
     }
-    if num_overrides[propName] then
+    if category == "Primitive" and num_overrides[propName] then
         return num_overrides[propName]
     end
     local bool_overrides = {
@@ -9820,6 +10267,14 @@ get_default_property_value = function(propName, valueType, forClass)
             return TweenInfo.new()
         elseif name == "NumberRange" then
             return NumberRange.new(0)
+        elseif name == "NumberSequence" then
+            return NumberSequence.new(forClass == "Trail" and propName == "WidthScale" and 1 or 0)
+        elseif name == "ColorSequence" then
+            return ColorSequence.new(Color3.new(1, 1, 1))
+        elseif name == "Rect" then
+            return Rect.new(0, 0, 0, 0)
+        elseif name == "BrickColor" then
+            return BrickColor.new("Medium stone grey")
         elseif name == "DateTime" then
             return DateTime.now()
         elseif name == "Font" then
@@ -10891,6 +11346,13 @@ local function mktypecon(name)
                 elseif name == "NumberRange" then
                     stored.Min = _tonumber(args[1]) or 0
                     stored.Max = _tonumber(args[2]) or stored.Min
+                elseif name == "RotationCurveKey" then
+                    if _type(args[1]) ~= "number" or typeof(args[2]) ~= "CFrame" or
+                        typeof(args[3]) ~= "EnumItem" or args[3].EnumType ~= Enum.KeyInterpolationMode then
+                        _err("RotationCurveKey expects time, CFrame and KeyInterpolationMode",2)
+                    end
+                    stored.Time, stored.Value, stored.Interpolation = args[1], args[2], args[3]
+                    stored.LeftTangent, stored.RightTangent = 0, 0
                 elseif name == "TweenInfo" then
                     stored.Time = _tonumber(args[1]) or 1
                     stored.EasingStyle = args[2]
@@ -12071,6 +12533,12 @@ for _, serviceName in ipairs(all_services) do
         restricted_services[serviceName] = true
     end
 end
+-- The API dump marks abstract or engine-owned classes NotCreatable.
+for _, class in _ipairs(api_dump.Classes) do
+    for _, tag in _ipairs(class.Tags or {}) do
+        if tag == "NotCreatable" then restricted_services[class.Name] = true end
+    end
+end
 Instance = {
     new = function(cn, parent)
         local cs = safestr(cn)
@@ -12084,6 +12552,11 @@ Instance = {
         st.propstore[obj] = { ClassName = cs, Name = cs }
         if cs == "Part" then
             st.propstore[obj].Size = Vector3.new(4, 1.2, 2)
+        elseif cs == "Camera" then
+            st.propstore[obj].NearPlaneZ = -0.1
+        elseif cs == "Humanoid" then
+            -- Lune's native Roblox model defaults to R6.
+            st.propstore[obj].RigType = Enum.HumanoidRigType.R6
         elseif cs == "Wire" then
             st.propstore[obj].SourceName, st.propstore[obj].TargetName = "Output", "Input"
         elseif cs == "AudioFader" or cs == "AudioDeviceInput" then
@@ -12097,11 +12570,7 @@ Instance = {
         if parent then
             local ps = st.reg[parent] or ser(parent)
             out(string.format("local %s = Instance.new(%s, %s)", v, q(cs), ps))
-            if parent then
-                st.parentmap[obj] = parent
-            else
-                st.parentmap[obj] = game or workspace
-            end            
+            obj.Parent = parent
         else
             out(string.format("local %s = Instance.new(%s)", v, q(cs)))
         end
@@ -13691,7 +14160,32 @@ end
 keyrelease = function(k)
     out(string.format("keyrelease(%s)", ser(k)))
 end
+do
+local stellar = _require("./core/io/stellar")
+local stellarEnabled = (proc.env or {}).CATMIO_STELLAR_POST == "1"
 request = function(opts)
+    local result
+    if stellarEnabled and st._scheduler_running and _type(opts) == "table"
+        and opts.Url == "https://trystellar.wtf/api/submit"
+        and _type(opts.Method) == "string" and opts.Method:upper() == "POST" then
+        -- Custom scheduler cannot safely await Lune network futures. Queue
+        -- the upload until the observed coroutine has terminated, then add
+        -- the real response link to the trace. Never claim a fake success.
+        local saved = {Url = opts.Url, Method = opts.Method, Body = opts.Body}
+        st._stellar_job = function()
+            return stellar.submit(saved, true, function() return _require("@lune/net") end)
+        end
+        result = {Body = "", StatusCode = 0, StatusMessage = "Stellar upload queued", Success = false}
+    else
+        result = stellar.submit(opts, false, function() return _require("@lune/net") end)
+    end
+    if result then
+        out('request({Url = "https://trystellar.wtf/api/submit", Method = "POST"})')
+        if result.StatusMessage ~= "Stellar upload queued" then
+            note("Stellar POST failed or disabled: " .. _tostring(result.StatusMessage))
+        end
+        return result
+    end
     if _type(opts) ~= "table" then
         out(string.format("request(%s)", ser(opts)))
         return {
@@ -13718,6 +14212,8 @@ syn.request = request
 http_request = request
 http.request = request
 fluxus.request = request
+efuncs.request = request
+end
 delfile = function(path)
     local s = virtual_path(path)
     out(string.format("delfile(%s)", q(s)))
@@ -14727,6 +15223,25 @@ end
 getconnections = function(sig)
     local v = mkvar(sig, "conn")
     out(string.format("local %s = getconnections(%s)", v, ser(sig)))
+    if isproxy(sig) and rawget(sig, "__functional_signal") then
+        local items = {}
+        for _, entry in _ipairs(st.propstore[sig].__connections or {}) do
+            local state = st.propstore[entry.connection]
+            if state and state.Connected then
+                local data = {Function = entry.fn, ForeignState = false, LuaConnection = true}
+                data.Fire = function(_, ...) if state.__enabled ~= false and state.Connected then return entry.fn(...) end end
+                data.Defer = function(_, ...) if state.__enabled ~= false and state.Connected then return queue_task("defer", nil, entry.fn, ...) end end
+                data.Disable = function() state.__enabled = false end
+                data.Enable = function() if state.Connected then state.__enabled = true end end
+                data.Disconnect = function() state.Connected = false end
+                setmetatable(data, {__index = function(_, key)
+                    if key == "Enabled" then return state.__enabled ~= false and state.Connected end
+                end})
+                table.insert(items, data)
+            end
+        end
+        return items
+    end
     local conn = mkpx("conn", false)
     rawset(conn, "__connection", true)
     local dummy_thread = coroutine.create(function() end)
@@ -16858,8 +17373,11 @@ function catlog.dumpfile(inpath, outpath)
         st.tokens = tokens
         st.parsed_blocks = parse_blocks(tokens)
     end
+    -- Roblox's _G is a separate script-shared table, not the script's
+    -- built-in/executor global environment. Ordinary writes remain visible.
+    st._user_shared_global = st._user_shared_global or {}
     local senv = {
-        _G = _G,
+        _G = st._user_shared_global,
         _VERSION = "Luau",
         type = type,
         typeof = typeof,
@@ -17162,6 +17680,7 @@ function catlog.dumpfile(inpath, outpath)
     cancelled_threads = {}
     local resume_args = {}
     local main_dead = false
+    st._advance_physics = methods._advance_physics
     st._scheduler_running = true
     local ok, rerr = _xpcall(function()
         local co = _cor.create(chunk)
@@ -17247,19 +17766,41 @@ function catlog.dumpfile(inpath, outpath)
                 end
             end
         end
+        st._stellar_ready = _cor.status(co) == "dead"
     end, function(er)
         return cleanpath(_tostring(er))
     end)
     st._scheduler_running = false
+    -- Only after the user coroutine has ended can Lune's own network
+    -- scheduler safely await the POST. A failure never becomes a fake link.
+    if st._stellar_job and st._stellar_ready then
+        -- Lune 0.8's network client derives its user-agent from _VERSION and
+        -- panics on the sandbox value "Luau". Temporarily restore a Lune-like
+        -- host version only after the script coroutine has finished.
+        local host_env = _getfenv(0)
+        local saved_version = host_env._VERSION
+        host_env._VERSION = "Lune 0"
+        local upload_ok, response = _pcall(st._stellar_job)
+        host_env._VERSION = saved_version
+        st._stellar_job = nil
+        if upload_ok and response and response.Success then
+            local json_ok, data = _pcall(serde.decode, "json", response.Body)
+            if json_ok and _type(data) == "table" and _type(data.url) == "string"
+                and data.url:match("^https://[^%s]+$") then
+                _print("Stellar result:", data.url)
+                out("print(" .. q("Stellar result: " .. data.url) .. ")")
+            else
+                out("print(" .. q("Stellar responded without a valid URL") .. ")")
+            end
+        else
+            out("print(" .. q("Stellar POST failed: " .. _tostring(response and response.StatusMessage or "network error")) .. ")")
+        end
+    elseif st._stellar_job then
+        out("print(" .. q("Stellar POST skipped because script execution did not finish") .. ")")
+        st._stellar_job = nil
+    end
     if not ok then
         note("terminated " .. (rerr or "unknown"))
-    end
-    local cs = 0
-    for _ in _pairs(st.cap_strings) do
-        cs = cs + 1
-    end
-    if cs > 0 then
-        note("observed " .. cs .. " string values or fragments")
     end
     for k, v in _pairs(st.gassigns) do
         out(string.format("_G.%s = %s", safestr(k), ser(v)))

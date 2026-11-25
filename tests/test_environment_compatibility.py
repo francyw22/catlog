@@ -30,6 +30,20 @@ class EnvironmentCompatibilityTests(unittest.TestCase):
             self.assertNotIn("run status: script compilation failed", log, log)
             self.assertTrue(output.is_file(), log)
 
+    def test_httpservice_json_escapes_newlines(self):
+        self.run_script(r'''local service = game:GetService("HttpService")
+local payload = {content = "line one\nline two\tend", passed = 2}
+local encoded = service:JSONEncode(payload)
+local decoded = service:JSONDecode(encoded)
+assert(decoded.content == payload.content and decoded.passed == 2)
+''')
+
+    def test_stellar_transport_unit(self):
+        run = subprocess.run([str(LUNE), "run", str(ROOT / "tests/fixtures/stellar-transport.luau")],
+                             cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("stellar transport regression passed", run.stdout)
+
     def test_audio_random_datetime_behavior(self):
         self.run_script((ROOT / 'tests/fixtures/audio-random-datetime.luau').read_text(encoding='utf-8'))
 

@@ -129,7 +129,7 @@ def _spawn(cmd, cwd, timeout, env=None):
 
 
 def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
-        timeout=100, extra_args=(), lute_bin=None):
+        timeout=100, extra_args=(), lute_bin=None, stellar_post=None):
     """Run the appropriate engine. Returns (ok, reason, took, engine)."""
     src = in_path.read_text(encoding="utf-8", errors="ignore")
     engine = engine or detect(src)
@@ -172,6 +172,11 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
             return False, loader_problem, time.perf_counter() - started, engine
         env = os.environ.copy()
         env.setdefault("CATMIO_ENGINE_TIMEOUT", str(max(1, int(timeout) - 3)))
+        if stellar_post is not None:
+            if stellar_post:
+                env["CATMIO_STELLAR_POST"] = "1"
+            else:
+                env.pop("CATMIO_STELLAR_POST", None)
         if lute_bin:
             env["HOOKOP_BIN"] = str(lute_bin)
         in_rel = os.path.relpath(in_path, ROOT).replace("\\", "/")
