@@ -6036,14 +6036,21 @@ methods.FindFirstChildOfClass = function(self, cls)
 end
 methods.FindFirstChildWhichIsA = function(self, cls, recursive)
     local cs = safestr(cls)
-    local children = get_children_of(self)
-    for _, child in _ipairs(children) do
-        local cn = st.propstore[child] and st.propstore[child].ClassName
-        if cn == cs or (class_superclass[cn] == cs) then
-            return child
+    local function search(parent)
+        for _, child in _ipairs(get_children_of(parent)) do
+            local cur = st.propstore[child] and st.propstore[child].ClassName
+            while cur and cur ~= "<<<ROOT>>>" do
+                if cur == cs then return child end
+                cur = class_superclass[cur]
+            end
+            if recursive then
+                local found = search(child)
+                if found then return found end
+            end
         end
+        return nil
     end
-    return nil
+    return search(self)
 end
 methods.FindFirstAncestorOfClass = function(self, cls)
     local cs = safestr(cls)
@@ -6152,14 +6159,6 @@ end
 methods.GetChildren = function(self)
     local pn = st.reg[self] or (st.propstore[self] and st.propstore[self].Name) or (st.propstore[self] and st.propstore[self].ClassName) or "obj"
     st.propstore[self] = st.propstore[self] or {}
-    if st.propstore[self].__cc then
-        st.getchldrn_pending = {
-            parent = pn,
-            call = pn .. ":GetChildren()",
-            objects = st.propstore[self].__cc,
-        }
-        return st.propstore[self].__cc
-    end
     local ch = get_children_of(self, false)
     if #ch == 0 and not (st.reg[self] == "game" or pn == "game") then
         -- a plain Instance with no children reports zero children;
@@ -6608,12 +6607,12 @@ methods.HasTag = function(self, inst, tag)
     then
         st.propstore[inst] = st.propstore[inst] or {}
         local tags = st.propstore[inst].tags
-        return tags and tags[tag] == true
+        return tags ~= nil and tags[tag] == true
     end
     tag = inst
     st.propstore[self] = st.propstore[self] or {}
     local tags = st.propstore[self].tags
-    return tags and tags[tag] == true
+    return tags ~= nil and tags[tag] == true
 end
 methods.AddTag = function(self, inst, tag)
     if
@@ -6640,13 +6639,18 @@ methods.AddTag = function(self, inst, tag)
     st.propstore[self].tags = st.propstore[self].tags or {}
     st.propstore[self].tags[tag] = true
 end
-methods.RemoveTag = function(self, tag)
+methods.RemoveTag = function(self, inst, tag)
+    local collection = st.propstore[self] and st.propstore[self].ClassName == "CollectionService"
+    local target = collection and inst or self
+    tag = collection and tag or inst
     local pn = st.reg[self] or "inst"
-    out(string.format("%s:RemoveTag(%s)", pn, q(safestr(tag))))
-    st.propstore[self] = st.propstore[self] or {}
-    if st.propstore[self].tags then
-        st.propstore[self].tags[tag] = nil
+    if collection then
+        out(string.format("%s:RemoveTag(%s, %s)", pn, st.reg[target] or "inst", q(safestr(tag))))
+    else
+        out(string.format("%s:RemoveTag(%s)", pn, q(safestr(tag))))
     end
+    local props = st.propstore[target]
+    if props and props.tags then props.tags[tag] = nil end
 end
 methods.Clone = function(self)
     local pn = st.reg[self] or "obj"
@@ -8676,22 +8680,6 @@ local function wrap_method(mname)
     method_cache[mname] = f
     return f
 end
-methods.FindFirstChildWhichIsA = function(self, cls, recursive)
-    local cs = safestr(cls)
-    local obj = mkpx(cs, false, self)
-    local v = mkvar(obj, cs)
-    local pn = st.reg[self] or "obj"
-    out(string.format("local %s = %s:FindFirstChildWhichIsA(%s)", v, pn, q(cs)))
-    return obj
-end
-methods.FindFirstChildOfClass = function(self, cls, recursive)
-    local cs = safestr(cls)
-    local obj = mkpx(cs, false, self)
-    local v = mkvar(obj, cs)
-    local pn = st.reg[self] or "obj"
-    out(string.format("local %s = %s:FindFirstChildOfClass(%s)", v, pn, q(cs)))
-    return obj
-end
 local function wrapshell(target)
     if not isproxy(target) then
         return target
@@ -9249,7 +9237,7 @@ mkpx = function(hint, isroot, parent)
         if className == "RenderingTest" and k == "CFrame" and typeof(v) == "CFrame" then
             st.propstore[px].Position = Vector3.new(v.X, v.Y, v.Z)
         end
-        if k == "Parent" and isproxy(v) then
+        if k == "Parent" then
             st.parentmap[px] = v
         end
         local function ser_val(v)

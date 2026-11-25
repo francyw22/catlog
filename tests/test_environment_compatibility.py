@@ -30,6 +30,9 @@ class EnvironmentCompatibilityTests(unittest.TestCase):
             self.assertNotIn("run status: script compilation failed", log, log)
             self.assertTrue(output.is_file(), log)
 
+    def test_hierarchy_and_collection_tags_regression(self):
+        self.run_script((ROOT / 'tests/fixtures/hierarchy-tags-regression.luau').read_text(encoding='utf-8'))
+
     def test_getfenv_levels_identity_and_isolation(self):
         self.run_script('''
 local env = getfenv()
