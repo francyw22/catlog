@@ -30,6 +30,9 @@ class EnvironmentCompatibilityTests(unittest.TestCase):
             self.assertNotIn("run status: script compilation failed", log, log)
             self.assertTrue(output.is_file(), log)
 
+    def test_probe22_continued_behavior(self):
+        self.run_script((ROOT / 'tests/fixtures/probe22-continued.luau').read_text(encoding='utf-8'))
+
     def test_hierarchy_and_collection_tags_regression(self):
         self.run_script((ROOT / 'tests/fixtures/hierarchy-tags-regression.luau').read_text(encoding='utf-8'))
 

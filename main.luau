@@ -12,6 +12,7 @@ local _print = print
 local proc = require("@lune/process")
 local stdio = require("@lune/stdio")
 local serde = require("@lune/serde")
+local native_roblox = require("@lune/roblox")
 local hash_mod = require("./core/io/hash")
 -- Load the network module only when an HTTP helper actually needs it.
 -- This avoids initializing Lune's network backend during offline Linux startup.
@@ -5382,7 +5383,19 @@ methods.Base64Decode = function(self, buf)
     local lookup = {}
     for i = 1, #b64chars do lookup[b64chars:sub(i,i)] = i-1 end
     local result = {}
-    encoded = encoded:gsub("[^%w%+%/%=]", "")
+    if #encoded % 4 ~= 0 or encoded:find("[^A-Za-z0-9+/=]") then
+        _err("invalid base64", 2)
+    end
+    local pad = encoded:match("(=+)$") or ""
+    if #pad > 2 or encoded:sub(1, #encoded - #pad):find("=", 1, true) then
+        _err("invalid base64 padding", 2)
+    end
+    if #pad > 0 then
+        local final = lookup[encoded:sub(#encoded - #pad, #encoded - #pad)]
+        if not final or (#pad == 2 and final % 16 ~= 0) or (#pad == 1 and final % 4 ~= 0) then
+            _err("invalid base64 padding bits", 2)
+        end
+    end
     for i = 1, #encoded, 4 do
         local c1 = lookup[encoded:sub(i,i)] or 0
         local c2 = lookup[encoded:sub(i+1,i+1)] or 0
@@ -5400,34 +5413,41 @@ methods.Base64Decode = function(self, buf)
     st.propstore[r]._bufstr = table.concat(result)
     return r
 end
+-- Delegate actual zstd frames to Lune when available. Older Lune builds
+-- lack zstd and report an error rather than returning uncompressed bytes.
+local function require_zstd(algo)
+    if typeof(algo) ~= "EnumItem" or algo.EnumType ~= Enum.CompressionAlgorithm or algo.Name ~= "Zstd" then
+        _err("unsupported compression algorithm", 2)
+    end
+end
 methods.CompressBuffer = function(self, buf, algo, lvl)
+    require_zstd(algo)
+    if typeof(buf) ~= "buffer" then _err("buffer expected", 2) end
+    local ok, result = _pcall(serde.compress, "zstd", get_buf_str(buf))
+    if not ok then _err("zstd compression unavailable: " .. _tostring(result), 2) end
     local r = mkpx("CompressedBuffer", false)
+    st.propstore[r] = { _bufstr = result }
     local v = mkvar(r, "cbuf")
-    local pn = st.reg[self] or "EncodingService"
-    local buf_name = resolve_buf_name(buf)
-    out(string.format("local %s = %s:CompressBuffer(%s, %s)", v, pn, buf_name, ser(algo)))
-    st.propstore[r] = st.propstore[r] or {}
-    st.propstore[r]._bufstr = get_buf_str(buf)
+    out(string.format("local %s = %s:CompressBuffer(%s, %s)", v, st.reg[self] or "EncodingService", resolve_buf_name(buf), ser(algo)))
     return r
 end
 methods.DecompressBuffer = function(self, buf, algo)
+    require_zstd(algo)
+    if typeof(buf) ~= "buffer" then _err("buffer expected", 2) end
+    local ok, result = _pcall(serde.decompress, "zstd", get_buf_str(buf))
+    if not ok then _err("invalid zstd data or zstd unavailable", 2) end
     local r = mkpx("DecompressedBuffer", false)
+    st.propstore[r] = { _bufstr = result }
     local v = mkvar(r, "dbuf")
-    local pn = st.reg[self] or "EncodingService"
-    local buf_name = resolve_buf_name(buf)
-    out(string.format("local %s = %s:DecompressBuffer(%s, %s)", v, pn, buf_name, ser(algo)))
-    st.propstore[r] = st.propstore[r] or {}
-    st.propstore[r]._bufstr = get_buf_str(buf)
+    out(string.format("local %s = %s:DecompressBuffer(%s, %s)", v, st.reg[self] or "EncodingService", resolve_buf_name(buf), ser(algo)))
     return r
 end
 methods.GetDecompressedBufferSize = function(self, buf, algo)
-    local r = mkpx("DecompressedBufferSize", false)
-    local v = mkvar(r, "GetDecompressedBufferSize")
-    local pn = st.reg[self] or "EncodingService"
-    local buf_name = resolve_buf_name(buf)
-    out(string.format("local %s = %s:GetDecompressedBufferSize(%s, %s)", v, pn, buf_name, ser(algo)))
-    local src = get_buf_str(buf)
-    return #src > 0 and #src or 1
+    require_zstd(algo)
+    if typeof(buf) ~= "buffer" then _err("buffer expected", 2) end
+    local ok, result = _pcall(serde.decompress, "zstd", get_buf_str(buf))
+    if not ok then return nil end
+    return #result
 end
 methods.ComputeStringHash = function(self, input, algorithm)
     local pn = st.reg[self] or "EncodingService"
@@ -5445,8 +5465,12 @@ methods.ComputeStringHash = function(self, input, algorithm)
         return hash_mod.sha1(data)
     elseif algo_name == "Sha256" or algo_name == "SHA256" then
         return hash_mod.sha256(data)
+    elseif algo_name == "Blake2b" then
+        return hash_mod.blake2b(data, 32)
+    elseif algo_name == "Blake3" then
+        return hash_mod.blake3(data, 32)
     end
-    return hash_mod.sha256(data) .. hash_mod.sha1(data)
+    _err("unsupported hash algorithm", 2)
 end
 methods.ComputeBufferHash = function(self, buf, algo)
     local pn = st.reg[self] or "EncodingService"
@@ -5464,8 +5488,14 @@ methods.ComputeBufferHash = function(self, buf, algo)
         digest = hash_mod.md5(data)
     elseif algo_name == "Sha1" or algo_name == "SHA1" then
         digest = hash_mod.sha1(data)
-    else
+    elseif algo_name == "Sha256" or algo_name == "SHA256" then
         digest = hash_mod.sha256(data)
+    elseif algo_name == "Blake2b" then
+        digest = hash_mod.blake2b(data, 32)
+    elseif algo_name == "Blake3" then
+        digest = hash_mod.blake3(data, 32)
+    else
+        _err("unsupported hash algorithm", 2)
     end
     local r = mkpx("bufferHash", false)
     st.propstore[r] = st.propstore[r] or {}
@@ -5484,6 +5514,12 @@ methods.DefineFastFlag = function(self, name, default)
         )
     )
     return default
+end
+methods.GetFFlag = function(self, name)
+    _err("Unknown FFlag " .. safestr(name), 2)
+end
+methods.GetFVariable = function(self, name)
+    _err("Unknown FVariable " .. safestr(name), 2)
 end
 methods.GetFastFlag = function(self, name)
     local pn = st.reg[self] or "Instance"
@@ -5640,14 +5676,21 @@ methods.GetHumanoidDescriptionFromUserId = function(self, userId)
     )
     return hd
 end
+methods.AddEmote = function(self, name, id)
+    if _type(name) ~= "string" or _type(id) ~= "number" then _err("invalid emote", 2) end
+    local props = st.propstore[self]
+    props._emotes = props._emotes or {}
+    props._emotes[name] = props._emotes[name] or {}
+    table.insert(props._emotes[name], id)
+end
+methods.RemoveEmote = function(self, name)
+    local props = st.propstore[self]
+    if props._emotes then props._emotes[name] = nil end
+end
 methods.GetEmotes = function(self)
-    local pn = st.reg[self] or "Players"
-    local r = mkpx("emotes", false)
-    local v = mkvar(r, "emotes")
-    out(string.format("local %s = %s:GetEmotes()", v, pn))
-    return {
-        Wave = { 123456 },
-    }
+    local result = {}
+    for name, ids in _pairs(st.propstore[self]._emotes or {}) do result[name] = table.clone(ids) end
+    return result
 end
 methods.SetItem = function(self, key, value)
     local pn = st.reg[self] or "obj"
@@ -5708,6 +5751,13 @@ methods.GetInstanceAddedSignal = function(self, tag)
         st.propstore[self]._signals[t] = sig
     end
     return st.propstore[self]._signals[t]
+end
+methods.UrlEncode = function(self, value)
+    if _type(value) ~= "string" then _err("UrlEncode expects a string", 2) end
+    local escaped = value:gsub("([^%w%-%._~])", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end)
+    return escaped
 end
 methods.GetService = function(self, sname)
     local ss = safestr(sname)
@@ -6203,37 +6253,85 @@ methods.GetPivot = function(self)
     -- no explicit pivot: origin orientation (matches Part:GetPivot())
     return CFrame.new()
 end
+-- Axis-aligned approximation in world space over nested BaseParts. Roblox
+-- can orient a model box around its pivot; that case is not simulated here.
+local function model_bounds(self)
+    local queue, i = get_children_of(self, false), 1
+    local minx, miny, minz, maxx, maxy, maxz
+    while i <= #queue do
+        local child = queue[i]; i = i + 1
+        for _, sub in _ipairs(get_children_of(child, false)) do table.insert(queue, sub) end
+        if methods.IsA(child, "BasePart") then
+            local size = child.Size
+            local cf = child.CFrame
+            local pos = child.Position
+            if st.propstore[child].CFrame and typeof(cf) == "CFrame" then pos = cf.Position end
+            if typeof(size) == "Vector3" and typeof(pos) == "Vector3" then
+                local rot = typeof(cf) == "CFrame" and (rawget(cf, "__stored") or {}).Rot or nil
+                rot = rot or {1,0,0,0,1,0,0,0,1}
+                local ex = (math.abs(rot[1])*size.X + math.abs(rot[2])*size.Y + math.abs(rot[3])*size.Z)/2
+                local ey = (math.abs(rot[4])*size.X + math.abs(rot[5])*size.Y + math.abs(rot[6])*size.Z)/2
+                local ez = (math.abs(rot[7])*size.X + math.abs(rot[8])*size.Y + math.abs(rot[9])*size.Z)/2
+                minx = math.min(minx or math.huge, pos.X-ex); maxx = math.max(maxx or -math.huge, pos.X+ex)
+                miny = math.min(miny or math.huge, pos.Y-ey); maxy = math.max(maxy or -math.huge, pos.Y+ey)
+                minz = math.min(minz or math.huge, pos.Z-ez); maxz = math.max(maxz or -math.huge, pos.Z+ez)
+            end
+        end
+    end
+    if not minx then return CFrame.new(), Vector3.new() end
+    return CFrame.new((minx+maxx)/2, (miny+maxy)/2, (minz+maxz)/2), Vector3.new(maxx-minx, maxy-miny, maxz-minz)
+end
 methods.GetBoundingBox = function(self)
     local pn = st.reg[self] or "Model"
     out(string.format("local cf, size = %s:GetBoundingBox()", pn))
-    return CFrame.new(), Vector3.new()
+    return model_bounds(self)
 end
 methods.GetExtentsSize = function(self)
     local pn = st.reg[self] or "Model"
     out(string.format("local ext = %s:GetExtentsSize()", pn))
-    local ch = get_children_of(self, false)
-    if #ch == 0 then
-        return Vector3.new()
-    end
-    local minx, miny, minz, maxx, maxy, maxz
-    for _, child in _ipairs(ch) do
-        local s = st.propstore[child] and st.propstore[child].Size
-        local ss = _type(s) == "table" and rawget(s, "__stored") or s
-        local sx = ss and (ss.X or 0) or 0
-        local sy = ss and (ss.Y or 0) or 0
-        local szz = ss and (ss.Z or 0) or 0
-        if minx == nil or -sx / 2 < minx then minx = -sx / 2 end
-        if miny == nil or -sy / 2 < miny then miny = -sy / 2 end
-        if minz == nil or -szz / 2 < minz then minz = -szz / 2 end
-        if maxx == nil or sx / 2 > maxx then maxx = sx / 2 end
-        if maxy == nil or sy / 2 > maxy then maxy = sy / 2 end
-        if maxz == nil or szz / 2 > maxz then maxz = szz / 2 end
-    end
-    if minx == nil then
-        return Vector3.new()
-    end
-    return Vector3.new(maxx - minx, maxy - miny, maxz - minz)
+    local _, size = model_bounds(self)
+    return size
 end
+methods.GetStateEnabled = function(self, state)
+    if typeof(state) ~= "EnumItem" or state.EnumType ~= Enum.HumanoidStateType then
+        _err("expected HumanoidStateType", 2)
+    end
+    local stateMap = st.propstore[self]._state_enabled or {}
+    return stateMap[state.Name] ~= false
+end
+methods.SetStateEnabled = function(self, state, enabled)
+    if typeof(state) ~= "EnumItem" or state.EnumType ~= Enum.HumanoidStateType or _type(enabled) ~= "boolean" then
+        _err("expected HumanoidStateType and boolean", 2)
+    end
+    st.propstore[self]._state_enabled = st.propstore[self]._state_enabled or {}
+    st.propstore[self]._state_enabled[state.Name] = enabled
+    local pn = st.reg[self] or "Humanoid"
+    out(string.format("%s:SetStateEnabled(%s, %s)", pn, ser(state), ser(enabled)))
+end
+local function add_typed_child(self, child, childClass)
+    if not isproxy(child) or not methods.IsA(child, childClass) then _err("expected " .. childClass, 2) end
+    child.Parent = self
+end
+local function remove_typed_child(self, child, childClass)
+    if not isproxy(child) or not methods.IsA(child, childClass) then _err("expected " .. childClass, 2) end
+    if st.parentmap[child] == self then child.Parent = nil end
+end
+local function typed_children(self, childClass)
+    local result = {}
+    for _, child in _ipairs(get_children_of(self, false)) do
+        if methods.IsA(child, childClass) then table.insert(result, child) end
+    end
+    return result
+end
+methods.AddMarker = function(self, child) add_typed_child(self, child, "KeyframeMarker") end
+methods.RemoveMarker = function(self, child) remove_typed_child(self, child, "KeyframeMarker") end
+methods.GetMarkers = function(self) return typed_children(self, "KeyframeMarker") end
+methods.AddKeyframe = function(self, child) add_typed_child(self, child, "Keyframe") end
+methods.RemoveKeyframe = function(self, child) remove_typed_child(self, child, "Keyframe") end
+methods.GetKeyframes = function(self) return typed_children(self, "Keyframe") end
+methods.AddSubPose = function(self, child) add_typed_child(self, child, "PoseBase") end
+methods.RemoveSubPose = function(self, child) remove_typed_child(self, child, "PoseBase") end
+methods.GetSubPoses = function(self) return typed_children(self, "PoseBase") end
 methods.GetTouchingParts = function(self)
     local pn = st.reg[self] or "Part"
     out(string.format("local touching = %s:GetTouchingParts()", pn))
@@ -7406,7 +7504,8 @@ methods.GenerateGUID = function(self, format)
             table.insert(guid, chars:sub(idx, idx))
         end
     end
-    return table.concat(guid)
+    local result = table.concat(guid)
+    return format and ("{" .. result .. "}") or result
 end
 methods.JSONEncode = function(self, data)
     local pn = st.reg[self] or "HttpService"
@@ -7489,12 +7588,13 @@ methods.GetEnums = function(self)
     end
     return items
 end
-methods.CreatePath = function(self)
+methods.CreatePath = function(self, params)
+    if params ~= nil and _type(params) ~= "table" then _err("path parameters must be a table", 2) end
     local obj = mkpx("Path", false)
     local v = mkvar(obj, "Path")
     local pn = st.reg[self] or "PathfindingService"
-    out(string.format("local %s = %s:CreatePath()", v, pn))
-    st.propstore[obj] = { Status = mkpx("Enum.PathStatus.Success", false) }
+    out(string.format("local %s = %s:CreatePath(%s)", v, pn, params and ser(params) or ""))
+    st.propstore[obj] = { ClassName = "Path", Name = "Path", Status = Enum.PathStatus.NoPath }
     return obj
 end
 methods.BindAction = function(self, name, fn, touch, ...)
@@ -7512,35 +7612,6 @@ end
 methods.UnbindAction = function(self, name)
     local pn = st.reg[self] or "ContextActionService"
     out(string.format("%s:UnbindAction(%s)", pn, q(safestr(name))))
-end
-methods.CompressBuffer = function(self, buf, algo, lvl)
-    local r = mkpx("CompressedBuffer", false)
-    local v = mkvar(r, "cbuf")
-    local pn = st.reg[self] or "EncodingService"
-    out(
-        string.format(
-            "local %s = %s:CompressBuffer(buffer, %s)",
-            v,
-            pn,
-            ser(algo)
-        )
-    )
-    return r
-end
-methods.DecompressBuffer = function(self, buf, algo)
-    local r = mkpx("DecompressedBuffer", false)
-    local v = mkvar(r, "dbuf")
-    local pn = st.reg[self] or "EncodingService"
-    out(
-        string.format(
-            "local %s = %s:DecompressBuffer(%s, %s)",
-            v,
-            pn,
-            ser(buf),
-            ser(algo)
-        )
-    )
-    return r
 end
 methods.WorldToScreenPoint = function(self, v3)
     local pn = st.reg[self] or "Camera"
@@ -8244,15 +8315,35 @@ methods.Invoke = function(self, ...)
     return nil
 end
 methods.SetCore = function(self, key, val)
-    local pn = st.reg[self] or "StarterGui"
-    out(string.format('%s:SetCore("%s", %s)', pn, q(safestr(key)), ser(val)))
+    if key ~= "PointsNotificationsActive" and key ~= "BadgesNotificationsActive" then
+        _err("SetCore: key not registered", 2)
+    end
+    if _type(val) ~= "boolean" then _err("SetCore expects a boolean", 2) end
+    st.propstore[self]._core_values = st.propstore[self]._core_values or {}
+    st.propstore[self]._core_values[key] = val
+    out(string.format('%s:SetCore(%s, %s)', st.reg[self] or "StarterGui", ser(key), ser(val)))
 end
 methods.GetCore = function(self, key)
-    local pn = st.reg[self] or "StarterGui"
-    local r = mkpx("CoreValue", false)
-    local v = mkvar(r, "coreVal")
-    out(string.format("local %s = %s:GetCore(%s)", v, pn, q(safestr(key))))
-    return r
+    if key ~= "PointsNotificationsActive" and key ~= "BadgesNotificationsActive" then
+        _err("GetCore: key not registered", 2)
+    end
+    local values = st.propstore[self]._core_values or {}
+    if values[key] == nil then return true end
+    return values[key]
+end
+methods.GetEmotesMenuOpen = function(self)
+    return st.propstore[self]._emotes_menu_open == true
+end
+methods.SetEmotesMenuOpen = function(self, value)
+    if _type(value) ~= "boolean" then _err("boolean expected", 2) end
+    st.propstore[self]._emotes_menu_open = value
+end
+methods.GetInspectMenuEnabled = function(self)
+    return st.propstore[self]._inspect_menu_enabled == true
+end
+methods.SetInspectMenuEnabled = function(self, value)
+    if _type(value) ~= "boolean" then _err("boolean expected", 2) end
+    st.propstore[self]._inspect_menu_enabled = value
 end
 methods.SetCoreGuiEnabled = function(self, ctype, enabled)
     local pn = st.reg[self] or "StarterGui"
@@ -8581,105 +8672,26 @@ for _, f in _pairs(methods) do
 end
 local method_cache = {}
 local function wrap_method(mname)
+    -- Roblox methods are functions, not callable tables. Cache a real Luau
+    -- function per method and dispatch on the receiver at call time.
+    if method_cache[mname] then return method_cache[mname] end
     local ms = safestr(mname)
-    local f = {}
-    local mt = {
-        __typeof = "function",
-        __call = function(t, self, ...)
-            if not isproxy(self) then
-                local args = { self, ... }
-                local r = mkpx("result_" .. ms, false)
-                local rv = mkvar(r, ms)
-                local sargs = {}
-                for _, a in _ipairs(args) do
-                    table.insert(sargs, ser(a))
-                end
-                st.reg[r] = rv
-                out(
-                    string.format(
-                        "local %s = UNKNOWN_PARENT.%s(%s)",
-                        rv,
-                        ms,
-                        table.concat(sargs, ", ")
-                    )
-                )
-                return r
-            end
-            if methods[mname] then
-                    return methods[mname](self, ...)
-            end
-            local args = { ... }
-            local pname = st.reg[self] or "obj"
-            local r = mkpx(ms, false, self)
-            local v = mkvar(r, ms, nil, ms)
-            local sargs = {}
-            for _, a in _ipairs(args) do
-                table.insert(sargs, ser(a))
-            end
-            out(
-                string.format(
-                    "local %s = %s:%s(%s)",
-                    v,
-                    pname,
-                    ms,
-                    table.concat(sargs, ", ")
-                )
-            )
-            local function get_mock_args(method_name)
-                local ml = method_name:lower()
-                if ml:match("toggle") then
-                    return { false }
-                elseif ml:match("slider") then
-                    return { 0 }
-                elseif ml:match("dropdown") then
-                    return { "" }
-                elseif ml:match("textbox") or ml:match("input") then
-                    return { "" }
-                elseif ml:match("colorpicker") then
-                    return { Color3.new(1, 1, 1) }
-                elseif ml:match("keybind") then
-                    return { Enum.KeyCode.E }
-                else
-                    return {}
-                end
-            end
-            local function run_cb(cb)
-                local mock_args = get_mock_args(ms)
-                local od = st.cf_depth
-                st.cf_depth = 0
-                local opending = st.pending_iter
-                st.pending_iter = 0
-                _xpcall(function()
-                    cb(_unpack(mock_args))
-                end, function() end)
-                while st.pending_iter and st.pending_iter > 0 do
-                    st.ind = st.ind - 1
-                    out("end")
-                    st.pending_iter = st.pending_iter - 1
-                end
-                while st.cf_depth > 0 do
-                    st.ind = st.ind - 1
-                    out("end")
-                    st.cf_depth = st.cf_depth - 1
-                end
-                st.pending_iter = opending
-                st.cf_depth = od
-            end
-            return r
-        end,
-        __index = function(t, k)
-            for _, sname in _ipairs(all_services) do
-                if sname == k then
-                    return methods.GetService(game, k)
-                end
-            end
-            error(safestr(k) .. " is not a valid member of this function")
-        end,
-        __tostring = function()
-            return "function: 0x00000000"
-        end,
-    }
-    _setmt(f, mt)
+    local f = function(self, ...)
+        if not isproxy(self) then
+            _err("Expected an Instance when calling " .. ms, 2)
+        end
+        if methods[mname] then return methods[mname](self, ...) end
+        -- Unknown methods remain trace-only approximations, not functional
+        -- implementations of the underlying Roblox engine or its privileges.
+        local args = _pack(...)
+        local pname = st.reg[self] or "obj"
+        local result = mkpx(ms, false, self)
+        local v = mkvar(result, ms, nil, ms)
+        local sargs = {}
+        for i = 1, args.n do table.insert(sargs, ser(args[i])) end
+        out(string.format("local %s = %s:%s(%s)", v, pname, ms, table.concat(sargs, ", ")))
+        return result
+    end
     reg_c_func(f)
     method_cache[mname] = f
     return f
@@ -9137,8 +9149,11 @@ mkpx = function(hint, isroot, parent)
             )
         end
         local pn = st.reg[px] or hs or "obj"
-        if px == game and k == "Parent" then
-            _err("Parent cannot be set")
+        if k == "Parent" then
+            if px == game or px == workspace then _err("Parent cannot be set") end
+            for _, service in _pairs(st.services or {}) do
+                if rawequal(service, px) then _err("Service Parent cannot be set") end
+            end
         end
         local className = st.propstore[px] and st.propstore[px].ClassName
             or hs
@@ -10175,7 +10190,17 @@ local function mktypecon(name)
                             Z = rot[7]*(v.X or 0) + rot[8]*(v.Y or 0) + rot[9]*(v.Z or 0),
                         }
                     end
-                    if method == "GetComponents" or method == "getComponents" then
+                    if method == "ToOrientation" or method == "toOrientation" or method == "ToEulerAnglesYXZ" or method == "ToEulerAnglesXYZ" or method == "toEulerAnglesXYZ" or method == "ToAxisAngle" or method == "toAxisAngle" then
+                        local r, p = rot_of(tstored), pos_of(tstored)
+                        local native = native_roblox.CFrame.new(p.X, p.Y, p.Z, _unpack(r))
+                        if method == "ToAxisAngle" or method == "toAxisAngle" then
+                            local axis, angle = native:ToAxisAngle()
+                            return Vector3.new(axis.X, axis.Y, axis.Z), angle
+                        elseif method == "ToOrientation" or method == "toOrientation" or method == "ToEulerAnglesYXZ" then
+                            return native:ToOrientation()
+                        end
+                        return native:ToEulerAnglesXYZ()
+                    elseif method == "GetComponents" or method == "getComponents" then
                         local r = rot_of(tstored)
                         local p = pos_of(tstored)
                         return p.X, p.Y, p.Z,
@@ -10648,6 +10673,30 @@ local function mktypecon(name)
                     stored.X = _tonumber(args[1]) or 0
                     stored.Y = _tonumber(args[2]) or 0
                     stored.Magnitude = math.sqrt(stored.X ^ 2 + stored.Y ^ 2)
+                elseif name == "Vector2int16" or name == "Vector3int16" then
+                    local function int16(v)
+                        local n = _tonumber(v) or 0
+                        n = n < 0 and math.ceil(n) or math.floor(n)
+                        return (n + 32768) % 65536 - 32768
+                    end
+                    stored.X, stored.Y = int16(args[1]), int16(args[2])
+                    if name == "Vector3int16" then stored.Z = int16(args[3]) end
+                elseif name == "Axes" then
+                    stored.X, stored.Y, stored.Z = false, false, false
+                    for _, item in _ipairs(args) do
+                        if typeof(item) ~= "EnumItem" or item.EnumType ~= Enum.Axis then
+                            _err("Axes.new expects Enum.Axis values", 2)
+                        end
+                        stored[item.Name] = true
+                    end
+                elseif name == "Faces" then
+                    stored.Top, stored.Bottom, stored.Left, stored.Right, stored.Front, stored.Back = false, false, false, false, false, false
+                    for _, item in _ipairs(args) do
+                        if typeof(item) ~= "EnumItem" or item.EnumType ~= Enum.NormalId then
+                            _err("Faces.new expects Enum.NormalId values", 2)
+                        end
+                        stored[item.Name] = true
+                    end
                 elseif name == "Color3" then
                     -- full precision (no 5-decimal quantization): equality
                     -- against Color3.fromRGB channels must be exact
@@ -10726,14 +10775,11 @@ local function mktypecon(name)
                 elseif name == "Region3" then
                     local min = args[1]
                     local max = args[2]
-                    local sx = 10
-                    local sy = 10
-                    local sz = 10
-                    stored.Size = mktypeinst(
-                        "Vector3.new(" .. sx .. "," .. sy .. "," .. sz .. ")",
-                        { X = sx, Y = sy, Z = sz }
-                    )
-                    stored.CFrame = mktypeinst("CFrame.new(0,0,0)")
+                    if typeof(min) ~= "Vector3" or typeof(max) ~= "Vector3" then
+                        _err("Region3.new expects two Vector3 values", 2)
+                    end
+                    stored.Size = Vector3.new(max.X - min.X, max.Y - min.Y, max.Z - min.Z)
+                    stored.CFrame = CFrame.new((min.X + max.X)/2, (min.Y + max.Y)/2, (min.Z + max.Z)/2)
                 elseif name == "Font" then
                     stored.Family = safestr(args[1])
                     stored.Weight = args[2]
@@ -10820,9 +10866,9 @@ local function mktypecon(name)
                             or "Color3.new(1,1,1)"
                         stored.Keypoints = {
                             ColorSequenceKeypoint.new(0, args[1]),
-                            ColorSequenceKeypoint.new(1, args[1]),
+                            ColorSequenceKeypoint.new(1, args[2] or args[1]),
                         }
-                        srep = "ColorSequence.new(" .. color_str .. ")"
+                        srep = "ColorSequence.new(" .. color_str .. (args[2] and (", " .. ser(args[2])) or "") .. ")"
                     else
                         stored.Keypoints = {
                             ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
@@ -11588,6 +11634,29 @@ _G.ColorSequenceKeypoint = ColorSequenceKeypoint
 _G.NumberSequenceKeypoint = NumberSequenceKeypoint
 PhysicalProperties = mktypecon("PhysicalProperties")
 RaycastParams = mktypecon("RaycastParams")
+do
+    local mt = _getmt(RaycastParams)
+    local old = mt.__index
+    mt.__index = function(t, k)
+        if k ~= "new" then return old(t, k) end
+        return function()
+            local obj, om = mktblpx()
+            rawset(obj, "__stored", {
+                FilterDescendantsInstances = {}, FilterType = Enum.RaycastFilterType.Exclude,
+                IgnoreWater = false, RespectCanCollide = false, CollisionGroup = "Default",
+                BruteForceAllSlow = false,
+            })
+            om.__typeof = "RaycastParams"
+            om.__index = function(x, key) return (rawget(x, "__stored") or {})[key] end
+            om.__newindex = function(x, key, value)
+                local values = rawget(x, "__stored")
+                if values[key] == nil then _err("invalid RaycastParams field", 2) end
+                values[key] = value
+            end
+            return obj
+        end
+    end
+end
 OverlapParams = mktypecon("OverlapParams")
 do
     local op_mt = _getmt(OverlapParams)
@@ -11906,6 +11975,9 @@ Instance = {
         end
         local obj = mkpx(cs, false)
         st.propstore[obj] = { ClassName = cs, Name = cs }
+        if cs == "Part" then
+            st.propstore[obj].Size = Vector3.new(4, 1.2, 2)
+        end
         local v = mkvar(obj, cs)
         if parent then
             local ps = st.reg[parent] or ser(parent)
@@ -12889,6 +12961,9 @@ UserSettings = function()
         local usmt = _getmt(us)
         if usmt then
             usmt.__index = function(t, k)
+                if k == "GameSettings" then
+                    return t:GetService("UserGameSettings")
+                end
                 if k == "GetService" then
                     return reg_c_func(function(_, sn)
                         local sn_s = safestr(sn)
@@ -12900,7 +12975,13 @@ UserSettings = function()
                                     Name = "UserGameSettings",
                                     MasterVolume = 0.5,
                                     MouseSensitivity = 1,
+                                    ComputerCameraMovementMode = Enum.ComputerCameraMovementMode.Default,
                                 }
+                                for _, event in _ipairs({"Changed", "FullscreenChanged"}) do
+                                    local signal = mkpx("UserGameSettings." .. event, false, ugs)
+                                    rawset(signal, "__signal", true)
+                                    st.propstore[ugs][event] = signal
+                                end
                                 local ugsmt = _getmt(ugs)
                                 if ugsmt then
                                     ugsmt.__index = function(tt, kk)
@@ -13862,7 +13943,7 @@ getinstances = function()
     local v = mkvar(insts, "instances")
     out(string.format("local %s = getinstances()", v))
     for px, props in _pairs(st.propstore) do
-        if isproxy(px) then
+        if isproxy(px) and _type(props.ClassName) == "string" and is_roblox_class(props.ClassName) then
             table.insert(insts, px)
         end
     end
@@ -13872,8 +13953,8 @@ getnilinstances = function()
     local insts = {}
     local v = mkvar(insts, "instances")
     out(string.format("local %s = getnilinstances()", v))
-    for px, _ in _pairs(st.propstore) do
-        if isproxy(px) and st.parentmap[px] == nil then
+    for px, props in _pairs(st.propstore) do
+        if isproxy(px) and _type(props.ClassName) == "string" and is_roblox_class(props.ClassName) and st.parentmap[px] == nil then
             table.insert(insts, px)
         end
     end
@@ -14404,8 +14485,8 @@ gethwid = function()
     return hwid
 end
 cloneref = function(obj)
-    if not isproxy(obj) then
-        return obj
+    if not isproxy(obj) or typeof(obj) ~= "Instance" then
+        _err("cloneref expects an Instance", 2)
     end
     local ov = mkvar(obj, "ref")
     out(string.format("local %s = cloneref(%s)", ov, ser(obj)))
@@ -14442,8 +14523,8 @@ clonereference = function(obj)
     return clone
 end
 compareinstances = function(a, b)
-    if not isproxy(a) or not isproxy(b) then
-        return rawequal(a, b)
+    if not isproxy(a) or not isproxy(b) or typeof(a) ~= "Instance" or typeof(b) ~= "Instance" then
+        _err("compareinstances expects Instances", 2)
     end
     local v = mkvar(a, "inst")
     out(string.format("local %s = compareinstances(%s, %s)", v, ser(a), ser(b)))
@@ -15933,7 +16014,7 @@ _G.settings = function()
         local gs = mkpx("Settings", true)
         st.propstore[gs] = {
             ClassName = "GlobalSettings",
-            Name = "GlobalSettings",
+            Name = "Global Settings",
         }
         st.settings_singleton = gs
     end
@@ -15952,6 +16033,9 @@ _G.UserSettings = function()
         local usmt = _getmt(us)
         if usmt then
             usmt.__index = function(t, k)
+                if k == "GameSettings" then
+                    return t:GetService("UserGameSettings")
+                end
                 if k == "GetService" then
                     return reg_c_func(function(_, sn)
                         local sn_s = safestr(sn)
@@ -15963,7 +16047,13 @@ _G.UserSettings = function()
                                     Name = "UserGameSettings",
                                     MasterVolume = 0.5,
                                     MouseSensitivity = 1,
+                                    ComputerCameraMovementMode = Enum.ComputerCameraMovementMode.Default,
                                 }
+                                for _, event in _ipairs({"Changed", "FullscreenChanged"}) do
+                                    local signal = mkpx("UserGameSettings." .. event, false, ugs)
+                                    rawset(signal, "__signal", true)
+                                    st.propstore[ugs][event] = signal
+                                end
                                 local ugsmt = _getmt(ugs)
                                 if ugsmt then
                                     ugsmt.__index = function(tt, kk)
@@ -16812,6 +16902,8 @@ function catlog.dumpfile(inpath, outpath)
     senv.getfflags = getfflags
     senv.getconnections = getconnections
     senv.cloneref = cloneref
+    senv.getinstances = getinstances
+    senv.getnilinstances = getnilinstances
     senv.fireclickdetector = fireclickdetector
     senv.gethiddenproperty = gethiddenproperty
     senv.sethiddenproperty = sethiddenproperty

@@ -1,4 +1,4 @@
--- Pure-Luau implementations of MD5, SHA-1, SHA-256, Blake2b, Blake-3.
+-- MD5, SHA-1, SHA-256 and Blake2b in Luau; Blake3 uses Lune serde.
 -- Used by EncodingService:ComputeStringHash / ComputeBufferHash so hash
 -- fixtures match the canonical digests (e.g. sha256("hello") =
 -- 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824).
@@ -6,6 +6,7 @@
 -- syntax under lune's Luau config, so we stay library-only.
 
 local Hash = {}
+local serde = require("@lune/serde")
 
 local band, bor, bxor, bnot = bit32.band, bit32.bor, bit32.bxor, bit32.bnot
 local lshift, rshift, lrotate, rrotate =
@@ -237,7 +238,7 @@ local blake2b_iv = {
 }
 local blake2b_sigma = {
 	{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 },
-	{ 14, 10, 4, 8, 9, 15, 13, 6, 11, 12, 5, 7, 3, 10, 2, 13 },
+	{ 14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3 },
 	{ 11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4 },
 	{ 7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8 },
 	{ 9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13 },
@@ -288,7 +289,7 @@ local function rotr64(p, n)
 		local hi_new = bor(rshift(p[1], n32), lshift(p[2], 32 - n32))
 		return { hi_new % TWO32, lo_new % TWO32 }
 	else
-		local m = 64 - n32
+		local m = n32 - 32
 		local lo_new = bor(rshift(p[1], m), lshift(p[2], 32 - m))
 		local hi_new = bor(rshift(p[2], m), lshift(p[1], 32 - m))
 		return { hi_new % TWO32, lo_new % TWO32 }
@@ -297,6 +298,7 @@ end
 
 function Hash.blake2b(msg, digestLen)
 	digestLen = digestLen or 32
+	assert(type(msg) == "string" and type(digestLen) == "number" and digestLen % 1 == 0 and digestLen >= 1 and digestLen <= 64, "invalid Blake2b arguments")
 	local h = {}
 	for i = 1, 8 do
 		h[i] = { blake2b_iv[i][1], blake2b_iv[i][2] }
@@ -309,7 +311,7 @@ function Hash.blake2b(msg, digestLen)
 	if #data == 0 then
 		padded = string.rep("\0", 128)
 	elseif #data % 128 == 0 then
-		padded = data .. string.rep("\0", 128)
+		padded = data
 	else
 		padded = data .. string.rep("\0", 128 - #data % 128)
 	end
@@ -330,14 +332,14 @@ function Hash.blake2b(msg, digestLen)
 		local m = {}
 		for i = 1, 16 do
 			local o = (block - 1) * 128 + (i - 1) * 8
-			local lo = string.byte(padded, o + 5)
-				+ string.byte(padded, o + 6) * 256
-				+ string.byte(padded, o + 7) * 65536
-				+ string.byte(padded, o + 8) * 16777216
-			local hi = string.byte(padded, o + 1)
+			local lo = string.byte(padded, o + 1)
 				+ string.byte(padded, o + 2) * 256
 				+ string.byte(padded, o + 3) * 65536
 				+ string.byte(padded, o + 4) * 16777216
+			local hi = string.byte(padded, o + 5)
+				+ string.byte(padded, o + 6) * 256
+				+ string.byte(padded, o + 7) * 65536
+				+ string.byte(padded, o + 8) * 16777216
 			m[i] = { hi, lo }
 		end
 		local v = {}
@@ -346,7 +348,7 @@ function Hash.blake2b(msg, digestLen)
 			v[8 + i] = { blake2b_iv[i][1], blake2b_iv[i][2] }
 		end
 		-- counter: bytes so far (128 per block)
-		local counterBytes = 128 * (block - 1)
+		local counterBytes = math.min(128 * block, #data)
 		v[13] = xor64(v[13], pair(counterBytes))
 		if block == nblocks then
 			v[15] = xor64(v[15], { 0xFFFFFFFF, 0xFFFFFFFF })
@@ -367,7 +369,7 @@ function Hash.blake2b(msg, digestLen)
 		end
 	end
 	local out = {}
-	for i = 1, digestLen / 8 do
+	for i = 1, math.ceil(digestLen / 8) do
 		local w = h[i]
 		out[i] = string.char(
 			w[2] % 256,
@@ -380,125 +382,17 @@ function Hash.blake2b(msg, digestLen)
 			math.floor(w[1] / 16777216) % 256
 		)
 	end
-	return table.concat(out)
+	return table.concat(out):sub(1, digestLen)
 end
 
 -- ============================ Blake-3 ============================
-local blake3_iv = {
-	0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-	0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
-}
-local blake3_msg_perm = {
-	{ 2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8 },
-	{ 3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 8, 15, 1 },
-	{ 10, 7, 12, 9, 14, 3, 13, 11, 4, 15, 8, 6, 5, 1, 0, 2 },
-	{ 12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 6, 4, 1 },
-	{ 9, 14, 15, 7, 8, 12, 4, 10, 13, 6, 2, 1, 3, 0, 11, 5 },
-	{ 14, 11, 8, 15, 5, 9, 10, 6, 12, 0, 3, 13, 1, 4, 2, 7 },
-	{ 11, 15, 5, 14, 6, 8, 12, 4, 10, 3, 2, 13, 0, 1, 7, 9 },
-}
-
 function Hash.blake3(msg, digestLen)
-	digestLen = digestLen or 32
-	local len = #msg
-	local padded
-	if len == 0 then
-		padded = string.rep("\0", 64)
-	elseif len % 64 == 0 then
-		padded = msg .. string.rep("\0", 64)
-	else
-		padded = msg .. string.rep("\0", 64 - len % 64)
-	end
-	local nchunks = #padded / 64
-
-	local cv = { table.unpack(blake3_iv) }
-	local outWords = {}
-
-	local function round_fn(state, m, s)
-		local function g(a, b, c, d, mx, my)
-			state[a + 1] = (state[a + 1] + state[b + 1] + mx) % TWO32
-			state[d + 1] = rotr(bxor(state[d + 1], state[a + 1]), 16)
-			state[c + 1] = (state[c + 1] + state[d + 1]) % TWO32
-			state[b + 1] = rotr(bxor(state[b + 1], state[c + 1]), 12)
-			state[a + 1] = (state[a + 1] + state[b + 1] + my) % TWO32
-			state[d + 1] = rotr(bxor(state[d + 1], state[a + 1]), 8)
-			state[c + 1] = (state[c + 1] + state[d + 1]) % TWO32
-			state[b + 1] = rotr(bxor(state[b + 1], state[c + 1]), 7)
-		end
-		g(0, 4, 8, 12, m[s[1] + 1], m[s[2] + 1])
-		g(1, 5, 9, 13, m[s[3] + 1], m[s[4] + 1])
-		g(2, 6, 10, 14, m[s[5] + 1], m[s[6] + 1])
-		g(3, 7, 11, 15, m[s[7] + 1], m[s[8] + 1])
-		g(0, 5, 10, 15, m[s[9] + 1], m[s[10] + 1])
-		g(1, 6, 11, 12, m[s[11] + 1], m[s[12] + 1])
-		g(2, 7, 8, 13, m[s[13] + 1], m[s[14] + 1])
-		g(3, 4, 9, 14, m[s[15] + 1], m[s[16] + 1])
-	end
-
-	for c = 1, nchunks do
-		local m = {}
-		for i = 1, 16 do
-			local o = (c - 1) * 64 + (i - 1) * 4
-			m[i] = string.byte(padded, o + 1) * 16777216
-				+ string.byte(padded, o + 2) * 65536
-				+ string.byte(padded, o + 3) * 256
-				+ string.byte(padded, o + 4)
-		end
-		local isLast = c == nchunks
-		local state = { table.unpack(cv) }
-		local blockLen = 64
-		if isLast and len % 64 ~= 0 then
-			blockLen = len % 64
-		elseif isLast and len % 64 == 0 and len > 0 then
-			-- full final chunk: this chunk is full
-			blockLen = 64
-		end
-		local startFlag = c == 1
-		-- flags: START=1 (first chunk), CHUNK_END=2, PARENT=4, ROOT=8
-		local flags = 0
-		if startFlag then
-			flags = flags + 1
-		end
-		if isLast then
-			flags = flags + 2 + 8 -- CHUNK_END | ROOT
-		end
-		state[9], state[10], state[11] = 0, 0, 0
-		state[12] = 0
-		state[13] = blockLen
-		state[14] = flags
-		state[15] = 0
-		state[16] = 0
-		local sched = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }
-		for r = 1, 7 do
-			round_fn(state, m, sched)
-			local perm = blake3_msg_perm[r]
-			local newm = {}
-			for i = 1, 16 do
-				newm[i] = m[perm[i] + 1]
-			end
-			m = newm
-		end
-		for i = 1, 8 do
-			state[i] = bxor(state[i], state[i + 8])
-			state[8 + i] = bxor(state[8 + i], cv[i])
-		end
-		cv = { table.unpack(state, 1, 8) }
-	end
-
-	-- output: little-endian words from the final cv
-	local out = {}
-	local words = digestLen / 4
-	for i = 1, words do
-		local idx = ((i - 1) % 8) + 1
-		local w = cv[idx]
-		out[i] = string.char(
-			w % 256,
-			math.floor(w / 256) % 256,
-			math.floor(w / 65536) % 256,
-			math.floor(w / 16777216) % 256
-		)
-	end
-	return table.concat(out)
+    digestLen = digestLen or 32
+    -- Lune provides the real BLAKE3-256 implementation. Its hash function
+    -- returns hex; EncodingService expects raw bytes. XOF is not exposed.
+    if digestLen ~= 32 then error("BLAKE3 supports 32 bytes only", 2) end
+    local hex = serde.hash("blake3", msg)
+    return (hex:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end))
 end
 
 return Hash
