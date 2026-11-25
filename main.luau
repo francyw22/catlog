@@ -12031,7 +12031,8 @@ local efuncs = {
     ypcall = pcall,
     collectgarbage = function(opt, arg)
         if opt == "count" then
-            return 0, 0
+            -- Match gcinfo's synthetic heap-size result and return arity.
+            return 512
         end
         return 0
     end,
@@ -15527,14 +15528,14 @@ local hcor = {
         end)
     end,
     resume = function(co, ...)
-        local res = { _cor.resume(co, ...) }
+        local res = _pack(_cor.resume(co, ...))
         if not res[1] then
             local e = res[2]
             if _type(e) == "string" and e:match("TIMEOUT") then
                 error(e)
             end
         end
-        return _unpack(res)
+        return _unpack(res, 1, res.n)
     end,
     yield = _cor.yield,
     status = _cor.status,
@@ -15592,26 +15593,9 @@ local utf8 = {}
 for k, v in _pairs(_G.utf8 or {}) do
     utf8[k] = v
 end
-utf8.graphemes = function(s, i, j)
-    if type(s) ~= "string" then return function() end, s, nil end
-    i = i or 1
-    j = j or #s
-    local pos = i
-    return function()
-        if pos > j then return nil end
-        local start = pos
-        local byte = string.byte(s, pos)
-        local len = 1
-        if byte then
-            if byte >= 0xF0 then len = 4
-            elseif byte >= 0xE0 then len = 3
-            elseif byte >= 0xC0 then len = 2
-            else len = 1 end
-        end
-        pos = pos + len
-        return start, math.min(pos - 1, j)
-    end, s, i - 1
-end
+-- Roblox exposes grapheme clusters, not individual Unicode code points.
+-- The table-backed fallback is offline and covers Unicode 15.1.
+utf8.graphemes = require("./core/io/graphemes")
 utf8.charpattern = utf8.charpattern or "[\0-\x7F\xC2-\xFD][\x80-\xBF]*"
 utf8.char = utf8.char or string.char
 utf8.codepoint = utf8.codepoint or function(s, i, j)
@@ -15991,11 +15975,11 @@ _G.UserSettings = function()
     return st.usersettings_singleton
 end
 _G.gcinfo = function()
-    return 512, 0
+    return 512
 end
 _G.collectgarbage = function(opt, arg)
     if opt == "count" then
-        return 512, 0
+        return 512
     end
     return 0
 end
