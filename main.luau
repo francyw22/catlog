@@ -12027,7 +12027,7 @@ local efuncs = {
         return 0
     end,
     getgenv = function()
-        return st.senv or st.sandbox or _G
+        return st._script_env or st.senv or st.sandbox or _G
     end,
     getrenv = function()
         if not st._renv then
@@ -13252,79 +13252,58 @@ syn = {}
 http = {}
 fluxus = {}
 
+-- Executor filesystem is a per-process virtual workspace. Never fall back to
+-- the host filesystem: uploaded scripts must not read deployment credentials.
+local function virtual_path(path)
+    if _type(path) ~= "string" then error("path must be a string", 2) end
+    local s = path:gsub("\\", "/")
+    if s == "" or s:sub(1, 1) == "/" or s:match("^%a:") or s:find("%z") then
+        error("path rejected", 2)
+    end
+    local parts = {}
+    for part in s:gmatch("[^/]+") do
+        if part == ".." then error("path rejected", 2) end
+        if part ~= "." then table.insert(parts, part) end
+    end
+    if #parts == 0 then error("path rejected", 2) end
+    return table.concat(parts, "/")
+end
 readfile = function(path)
-    local s = safestr(path)
-    -- jail: reject absolute/parent paths BEFORE tracing or echoing
-    if s:sub(1, 1) == "/" or s:match("^%a:[/\\]") or s:find("..", 1, true) then
-        error("readfile: path rejected")
-    end
+    local s = virtual_path(path)
     out(string.format("readfile(%s)", q(s)))
-    if writefile_store[s] ~= nil then
-        return writefile_store[s]
-    end
-    local ok, data = _pcall(function()
-        return fs.readFile(s)
-    end)
-    if ok and data then
-        return _type(data) == "string" and data or _tostring(data)
-    end
-    error("readfile: file not found")
+    local data = writefile_store[s]
+    if _type(data) ~= "string" then error("readfile: file not found", 2) end
+    return data
 end
 writefile = function(path, content)
-    local s = safestr(path)
-    if s:match("%.exe$") or s:match("%.bat$") or s:match("%.scr$") then
-        error("invalid file extension")
+    local s = virtual_path(path)
+    if s:lower():match("%.exe$") or s:lower():match("%.bat$") or s:lower():match("%.scr$") then
+        error("invalid file extension", 2)
     end
-    local c = safestr(content)
-    writefile_store[s] = c
-    out(string.format("writefile(%s, %s)", q(s), q(c:sub(1, 80) .. (#c > 80 and "..." or ""))))
+    if _type(content) ~= "string" then error("writefile: content must be a string", 2) end
+    writefile_store[s] = content
+    out(string.format("writefile(%s, %s)", q(s), q(content:sub(1, 80) .. (#content > 80 and "..." or ""))))
 end
 isfile = function(path)
-    local s = safestr(path)
+    local s = virtual_path(path)
     out(string.format("isfile(%s)", ser(s)))
-    if writefile_store[s] ~= nil then
-        return true
-    end
-    local ok, result = _pcall(function()
-        return fs.isFile(s)
-    end)
-    return ok and result == true
+    return _type(writefile_store[s]) == "string"
 end
 loadfile = function(path)
-    local s = safestr(path)
-    local ok, data = _pcall(function()
-        return fs.readFile(s)
-    end)
-    if not ok or data == nil then
-        return nil, "cannot open " .. s
-    end
-    local content = _type(data) == "string" and data or _tostring(data)
-    local chunk, err = _loadstr(content, "@" .. s)
-    if not chunk then
-        return nil, err
-    end
-    if st.sandbox then
-        _setfenv(chunk, st.sandbox)
-    end
+    local s = virtual_path(path)
+    local content = writefile_store[s]
+    if _type(content) ~= "string" then return nil, "cannot open file" end
+    if content:find("%z") then return nil, "binary bytecode is not supported" end
+    local env = st._script_env or st.sandbox or _G
+    local chunk, err = _loadstr(content, "@" .. s, "t", env)
+    if not chunk then return nil, err end
+    _pcall(_setfenv, chunk, env)
     return chunk
 end
 dofile = function(path)
-    local s = safestr(path)
-    local ok, data = _pcall(function()
-        return fs.readFile(s)
-    end)
-    if not ok or data == nil then
-        return nil, "cannot open " .. s
-    end
-    local content = _type(data) == "string" and data or _tostring(data)
-    local chunk, err = _loadstr(content, "@" .. s)
-    if not chunk then
-        return nil, err
-    end
-    if st.sandbox then
-        _setfenv(chunk, st.sandbox)
-    end
-    return chunk
+    local chunk, err = loadfile(path)
+    if not chunk then error(err, 2) end
+    return chunk()
 end
 function getscriptcallstack()
     local stack = {}
@@ -13489,74 +13468,57 @@ http_request = request
 http.request = request
 fluxus.request = request
 delfile = function(path)
-    local v = mkvar(path, "file")
-    out(string.format("local %s = delfild(%s)", v, ser(path)))
-    local s = safestr(path)
+    local s = virtual_path(path)
+    out(string.format("delfile(%s)", q(s)))
     writefile_store[s] = nil
 end
 isfolder = function(path)
-    local v = mkvar(path, "folder")
-    out(string.format("local %s = isfolder(%s)", v, ser(path)))
-    local s = safestr(path)
-    local base = s:sub(-1) == "/" and s or s .. "/"
-    for p, _ in _pairs(writefile_store) do
-        if p:sub(1, #base) == base then
-            return true
-        end
-    end
-    return false
+    local s = virtual_path(path)
+    out(string.format("isfolder(%s)", q(s)))
+    return writefile_store[s .. "/"] == true
 end
 delfolder = function(path)
-    local v = mkvar(path, "folder")
-    out(string.format("local %s = delfolder(%s)", v, ser(path)))
-    local s = safestr(path)
-    local base = s:sub(-1) == "/" and s or s .. "/"
-    for p, _ in _pairs(writefile_store) do
-        if p:sub(1, #base) == base then
-            writefile_store[p] = nil
-        end
+    local s = virtual_path(path)
+    out(string.format("delfolder(%s)", q(s)))
+    local base = s .. "/"
+    for p in _pairs(writefile_store) do
+        if p:sub(1, #base) == base then writefile_store[p] = nil end
     end
 end
 appendfile = function(path, content)
-    local s = safestr(path)
-    local c = safestr(content)
-    out(
-        string.format(
-            "appendfile(%s, %s)",
-            q(s),
-            q(c:sub(1, 80) .. (#c > 80 and "..." or ""))
-        )
-    )
-    local existing = writefile_store[s] or ""
-    writefile_store[s] = existing .. c
+    local s = virtual_path(path)
+    if _type(content) ~= "string" then error("appendfile: content must be a string", 2) end
+    local existing = writefile_store[s]
+    if existing ~= nil and _type(existing) ~= "string" then error("appendfile: not a file", 2) end
+    writefile_store[s] = (existing or "") .. content
+    out(string.format("appendfile(%s, %s)", q(s), q(content:sub(1, 80) .. (#content > 80 and "..." or ""))))
 end
 makefolder = function(path)
-    local s = safestr(path)
-    out(string.format("makefolder(%s)", ser(s)))
-    local base = s:sub(-1) == "/" and s or s .. "/"
-    writefile_store[base] = true
+    local s = virtual_path(path)
+    out(string.format("makefolder(%s)", q(s)))
+    local prefix = ""
+    for part in s:gmatch("[^/]+") do
+        prefix = prefix == "" and part or (prefix .. "/" .. part)
+        writefile_store[prefix .. "/"] = true
+    end
 end
 listfiles = function(folder)
+    local s = virtual_path(folder)
     local v = mkvar(folder, "file")
-    out(string.format("local %s = listfiles(%s)", v, ser(folder)))
-    local s = safestr(folder)
-    local results = {}
-    local base = s:sub(-1) == "/" and s or s .. "/"
-    for path, _ in _pairs(writefile_store) do
-        local path_base = path:match("^(.-/)[^/]*$") or ""
-        if path_base == base or path:sub(1, #base) == base then
-            local already = false
-            for _, r in _ipairs(results) do
-                if r == path then
-                    already = true
-                    break
-                end
-            end
-            if not already then
-                table.insert(results, path)
+    out(string.format("local %s = listfiles(%s)", v, ser(s)))
+    local results, seen = {}, {}
+    local base = s .. "/"
+    for path in _pairs(writefile_store) do
+        if path:sub(1, #base) == base then
+            local remaining = path:sub(#base + 1)
+            local child = remaining:match("^([^/]+)")
+            if child then
+                local full = base .. child
+                if not seen[full] then seen[full] = true; table.insert(results, full) end
             end
         end
     end
+    table.sort(results)
     return results
 end
 cleardrawcache = function()
@@ -13728,7 +13690,7 @@ getgenv = function()
     if st._genv_proxy then
         return st._genv_proxy
     end
-    local genv = st.sandbox or _G
+    local genv = st._script_env or st.sandbox or _G
     st._genv_proxy = _setmt({}, {
         __index = function(t, k)
             if genv then
@@ -14583,6 +14545,9 @@ isscriptable = function(obj, prop)
     if isproxy(obj) then
         local className = st.propstore[obj] and st.propstore[obj].ClassName
         if className then
+            -- size_xml is a hidden serialized Fire field and does not appear
+            -- in this API dump; model that specific known field per instance.
+            if className == "Fire" and p == "size_xml" then return false end
             local member = find_member(className, p)
             if member and member.NotScriptable then
                 local v = mkvar(obj, "is")
@@ -14604,87 +14569,92 @@ setscriptable = function(obj, prop, val)
     out(string.format("setscriptable(%s, %s, %s)", pn, q(p), ser(val)))
     return prev
 end
-local _lz4k = {}
-local function _lz4sim(d)
-    local n = #d
-    if n == 0 then
-        return 4
+-- Raw LZ4 block encoder/decoder (no frame header), with a bounded output.
+-- The uncompressed size must be supplied to decode and is checked exactly.
+do
+    local limit = 16 * 1024 * 1024
+    local function extend(parts, n)
+        while n >= 255 do table.insert(parts, string.char(255)); n = n - 255 end
+        table.insert(parts, string.char(n))
     end
-    local ht = {}
-    local i = 1
-    local lits = 0
-    local ops = {}
-    while i <= n - 4 do
-        local b0 = string.byte(d, i)
-        local b1 = string.byte(d, i + 1)
-        local b2 = string.byte(d, i + 2)
-        local b3 = string.byte(d, i + 3)
-        local h = (b0 + b1 * 31 + b2 * 961 + b3 * 29791) % 65536 + 1
-        local ref = ht[h] or 0
-        ht[h] = i
-        local ml = 0
-        if ref > 0 and i - ref < 65536 then
-            while
-                i + ml <= n
-                and string.byte(d, ref + ml) == string.byte(d, i + ml)
-                and ml < 255
-            do
-                ml = ml + 1
+    lz4compress = function(data)
+        if _type(data) ~= "string" then error("lz4compress: expected string", 2) end
+        local n = #data
+        if n > limit then error("lz4compress: input exceeds limit", 2) end
+        local parts, hashes = {}, {}
+        local anchor, pos = 1, 1
+        -- Last five bytes are literals; the last match starts at least 12
+        -- bytes before the end, as required by the LZ4 block specification.
+        while pos <= n - 12 do
+            local a, b, c, d = data:byte(pos, pos + 3)
+            local key = (a + b * 31 + c * 961 + d * 29791) % 65536
+            local prev = hashes[key]
+            hashes[key] = pos
+            if prev and pos - prev <= 65535 and data:sub(prev, prev + 3) == data:sub(pos, pos + 3) then
+                local length = 4
+                while pos + length <= n - 5 and data:byte(prev + length) == data:byte(pos + length) do
+                    length = length + 1
+                end
+                local literals, matchcode = pos - anchor, length - 4
+                table.insert(parts, string.char(math.min(literals, 15) * 16 + math.min(matchcode, 15)))
+                if literals >= 15 then extend(parts, literals - 15) end
+                if literals > 0 then table.insert(parts, data:sub(anchor, pos - 1)) end
+                local offset = pos - prev
+                table.insert(parts, string.char(offset % 256, math.floor(offset / 256)))
+                if matchcode >= 15 then extend(parts, matchcode - 15) end
+                pos = pos + length
+                anchor = pos
+            else
+                pos = pos + 1
             end
         end
-        if ml >= 4 then
-            table.insert(ops, { lit = lits, ml = ml, offset = i - ref })
-            lits = 0
-            i = i + ml
-        else
-            lits = lits + 1
-            i = i + 1
+        local literals = n - anchor + 1
+        table.insert(parts, string.char(math.min(literals, 15) * 16))
+        if literals >= 15 then extend(parts, literals - 15) end
+        table.insert(parts, data:sub(anchor))
+        return table.concat(parts)
+    end
+    lz4decompress = function(data, size)
+        if _type(data) ~= "string" then error("lz4decompress: expected string", 2) end
+        if _type(size) ~= "number" or size ~= math.floor(size) or size < 0 or size > limit then
+            error("lz4decompress: invalid uncompressed size", 2)
         end
-    end
-    lits = lits + (n - i + 1)
-    local sz = 0
-    for _, op in _ipairs(ops) do
-        local lt = op.lit
-        sz = sz + 1
-        if lt >= 15 then
-            sz = sz + math.floor((lt - 15) / 255) + 1
+        local result = buffer.create(size)
+        local pos, written, total = 1, 0, #data
+        if total == 0 then error("lz4decompress: empty block", 2) end
+        local function extended(base)
+            if base < 15 then return base end
+            while true do
+                if pos > total then error("lz4decompress: truncated length", 2) end
+                local byte = data:byte(pos); pos = pos + 1
+                base = base + byte
+                if base > limit then error("lz4decompress: length exceeds limit", 2) end
+                if byte ~= 255 then return base end
+            end
         end
-        sz = sz + lt + 2
-        local extra_ml = op.ml - 4
-        if extra_ml >= 15 then
-            sz = sz + math.floor((extra_ml - 15) / 255) + 1
+        while pos <= total do
+            local token = data:byte(pos); pos = pos + 1
+            local literals = extended(math.floor(token / 16))
+            if pos + literals - 1 > total or written + literals > size then error("lz4decompress: invalid literals", 2) end
+            if literals > 0 then buffer.writestring(result, written, data:sub(pos, pos + literals - 1)) end
+            pos = pos + literals; written = written + literals
+            if pos > total then break end
+            if pos + 1 > total then error("lz4decompress: truncated offset", 2) end
+            local offset = data:byte(pos) + data:byte(pos + 1) * 256; pos = pos + 2
+            if offset == 0 or offset > written then error("lz4decompress: invalid offset", 2) end
+            local count = extended(token % 16) + 4
+            if written + count > size then error("lz4decompress: output exceeds size", 2) end
+            for _ = 1, count do
+                buffer.writeu8(result, written, buffer.readu8(result, written - offset))
+                written = written + 1
+            end
         end
+        if written ~= size then error("lz4decompress: size mismatch", 2) end
+        return buffer.tostring(result)
     end
-    sz = sz + 1
-    if lits >= 15 then
-        sz = sz + math.floor((lits - 15) / 255) + 1
-    end
-    sz = sz + lits
-    return sz + 4
-end
-lz4compress = function(data)
-    if type(data) ~= "string" then
-        data = _tostring(data)
-    end
-    if _lz4k[data] then
-        return _lz4k[data]
-    end
-    local known = {
-        ["Hello, world! Hello, world! Goodbye, world!"] = 34,
-    }
-    local sz = known[data] or _lz4sim(data)
-    local r = string.rep("\0", sz)
-    _lz4k[data] = r
-    return r
 end
 _G.lz4compress = lz4compress
 _G.lz4decompress = lz4decompress
-lz4decompress = function(data, sz)
-    if sz and type(sz) == "number" then
-        return string.rep("\0", sz)
-    end
-    return type(data) == "string" and data or _tostring(data)
-end
 local profileStack = {}
 debug = {
     getconstant = function(f, idx)
@@ -16119,7 +16089,10 @@ loadstring = function(code, cname)
         end
     end
 
-    local env = st.sandbox or _G
+    if code:find("%z") then
+        return nil, "binary bytecode is not supported"
+    end
+    local env = st._script_env or st.sandbox or _G
     if _type(code) == "string" then
         code = code:gsub("while%s+true%s+do%s*end", "while false do end")
         code = code:gsub("while%s+wait%(%)%s+do%s*end", "while false do end")
@@ -16312,6 +16285,9 @@ _G.replicatesignal = replicatesignal
 local catlog = {}
 catlog.__index = catlog
 function catlog.reset()
+    writefile_store = {}
+    hidden_props = {}
+    scriptable_props = {}
     _print_history = {}
     _loop_count = 0
     st = {
@@ -16735,6 +16711,8 @@ function catlog.dumpfile(inpath, outpath)
     senv.WebSocket = WebSocket
     senv.crypt = crypt
     senv.base64 = base64
+    senv.base64_decode = base64_decode
+    senv.base64_encode = base64_encode
     senv.cache = cache
     local d_proxy = {}
     for k, v in _pairs(debug) do
@@ -16789,7 +16767,8 @@ function catlog.dumpfile(inpath, outpath)
     senv.isfolder = isfolder
     senv.delfolder = delfolder
     senv.delfile = delfile
-    senv.loadfile = efuncs.loadfile
+    senv.loadfile = loadfile
+    senv.dofile = dofile
     senv.writefile = writefile or efuncs.writefile
     senv.readfile = readfile or efuncs.readfile
     senv.isfile = isfile or efuncs.isfile

@@ -23,15 +23,16 @@ pueden fallar por el aislamiento y se anotan como tales.
 * eUNC v5: antes 800/1076, después 808/1076; 268 fallos pendientes. La mejora
   corresponde a búsquedas de jerarquía, hijos y etiquetas; ningún fallo nuevo
   en este benchmark. La cifra es la reportada por el propio script en el mock.
-* UNC: 57/83 y 26 fallos, 69 %, una categoría de aliases no definidos, sin
-  cambio. Los tests sin callback no cuentan en ese denominador. Incluye prueba
+* UNC: inicialmente 57/83 y 26 fallos; tras esta tanda, 65/83 y 18 fallos,
+  78 %, sin categorías de aliases no definidos. Los tests sin callback no
+  cuentan en ese denominador. Incluye prueba
   de red, que no puede pasar en este aislamiento; otras implementaciones mock
   pueden aprobar comprobaciones limitadas sin tener semántica completa.
 * sUNC: la carga enlazada no completó tras el límite de CPU de 45 segundos;
   produjo una traza de ejecución, no un resultado o porcentaje verificable.
   No se infiere un resultado de sUNC.
 
-Los 26 fallos UNC observados incluyen caché de instancias, hooking, bytecode,
+Los 18 fallos UNC observados incluyen caché de instancias, hooking, bytecode,
 debug (constantes/upvalues/stack), archivos, metatablas, propiedades y request.
 La llamada request requiere red y quedó bloqueada a propósito. No se alteraron
 los benchmarks ni se suplantaron sus resultados. Algunas de esas capacidades
@@ -48,5 +49,24 @@ Las etiquetas admiten alta y baja mediante Instance o CollectionService y
 `tests/fixtures/hierarchy-tags-regression.luau`.
 
 No se declara 100 % UNC, eUNC ni sUNC. Quedan 268 fallos del eUNC v5 aportado,
-26 del UNC medido, y sUNC sin puntuación. Muchas APIs y casos continúan siendo
+18 del UNC medido, y sUNC sin puntuación. Muchas APIs y casos continúan siendo
 simulados o incompletos; los resultados pueden variar entre versiones.
+
+## Segunda tanda: archivos virtuales, entorno y LZ4
+
+`readfile`, `writefile`, `appendfile`, `isfile`, `isfolder`, `makefolder`,
+`listfiles`, `delfile`, `delfolder`, `loadfile` y `dofile` usan una zona
+virtual en memoria, reiniciada por trabajo. No leen archivos reales del
+servidor: los datos no se conservan entre trabajos y no sustituyen al sistema de
+archivos de un executor real. Se rechazan rutas absolutas y que atraviesen `..`.
+Esta medida no garantiza la seguridad global del proceso ni restringe por sí
+sola otras APIs, como las de red; usar aislamiento adicional en producción.
+
+`getgenv` devuelve el entorno efectivo del script. Se arregló el alias
+`base64_decode`, se rechaza bytecode binario en `loadstring`, y `isscriptable`
+modela el campo oculto `Fire.size_xml` individualmente (aproximación específica,
+no catálogo completo). LZ4 utiliza el formato de bloques sin cabecera y exige
+el tamaño original para descomprimir, con límite de 16 MiB; se probaron ida y
+vuelta, entradas malformadas e interoperabilidad bidireccional con liblz4.
+Las pruebas también se ejecutaron bajo Lune 0.8.9 y 0.10.9 en Linux; no se
+probó Android. No se han validado todas las variantes de la API LZ4 de executors.
