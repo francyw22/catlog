@@ -18,6 +18,7 @@ from catlog import binpath, lune_setup
 
 LOG = logging.getLogger("catlog.router")
 INCOMPLETE_TRACE = "Execution stopped in the simulated environment; the trace is incomplete."
+STATIC_LOADER_ONLY = "Static loader recovered; the remote stage was not fetched."
 ROOT = pathlib.Path(__file__).resolve().parent
 V1SEXY = ROOT / "v1sexy"
 
@@ -210,6 +211,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 
     # The engine may exit 0 and save a partial trace even when the sandbox
     # coroutine failed. Do not label it as a completed deobfuscation.
+    if engine == "envlog" and "STATIC LOADER ONLY: remote stage not fetched;" in log:
+        return False, STATIC_LOADER_ONLY, took, engine
     if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
                                or "FUNCTION BODY NOT OBSERVED:" in log):
         return False, INCOMPLETE_TRACE, took, engine

@@ -65,6 +65,15 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
         self.assertIn(b'assert(true)', result.output)
         self.assertNotEqual(result.output, source)
 
+    async def test_offline_loader_returns_static_source_with_partial_status(self):
+        source = (Path(__file__).resolve().parent / 'fixtures/offline-loader.luau').read_bytes()
+        result = await run_job(source, timeout=60)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, 'static loader recovered; the remote stage was not fetched')
+        self.assertIn(b'local address = "https"', result.output)
+        self.assertIn(b'Headers={Key="source-value"}', result.output)
+        self.assertNotIn(b'loadstring("{}")', result.output)
+
     async def test_stellar_disabled_and_module_staged_in_isolated_job(self):
         source = b'''local r = syn.request({Url="https://trystellar.wtf/api/submit", Method="POST", Body="{}"})
 assert(r.Success == false and r.StatusCode == 0)

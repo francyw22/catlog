@@ -14180,6 +14180,7 @@ request = function(opts)
         result = stellar.submit(opts, false, function() return _require("@lune/net") end)
     end
     if result then
+        st._stellar_interaction = true
         out('request({Url = "https://trystellar.wtf/api/submit", Method = "POST"})')
         if result.StatusMessage ~= "Stellar upload queued" then
             note("Stellar POST failed or disabled: " .. _tostring(result.StatusMessage))
@@ -14189,22 +14190,25 @@ request = function(opts)
     if _type(opts) ~= "table" then
         out(string.format("request(%s)", ser(opts)))
         return {
-            Body = "{}",
-            StatusCode = 200,
-            StatusMessage = "OK",
+            Body = "",
+            StatusCode = 0,
+            StatusMessage = "HTTP request not executed by CatLog",
             Headers = {},
-            Success = true,
+            Success = false,
         }
     end
+    st._offline_request = true
     local url = _type(opts.Url) == "string" and opts.Url or ""
     local method = _type(opts.Method) == "string" and opts.Method or "GET"
     out(string.format('request({Url="%s", Method="%s"})', url, method))
+    -- The default request implementation logs but does not send. Never
+    -- report a fabricated HTTP 200 or hand fake source code to loadstring.
     return {
-        Body = "{}",
-        StatusCode = 200,
-        StatusMessage = "OK",
+        Body = "",
+        StatusCode = 0,
+        StatusMessage = "HTTP request not executed by CatLog",
         Headers = {},
-        Success = true,
+        Success = false,
     }
 end
 syn.http_request = request
@@ -17318,6 +17322,80 @@ function catlog.stats()
         gassigns = st.gassigns,
     }
 end
+-- Conservative static folding of literal string.char calls. Never runs the
+-- input and preserves all unrelated source bytes, comments, and whitespace.
+-- If the string library might be shadowed/mutated, preserve the input instead.
+function catlog._decode_literal_chars(code)
+    if #code > 1024 * 1024 or code:find("`", 1, true) then return code, 0 end
+    local ok, tokens = _pcall(lex, code)
+    if not ok or not tokens then return code, 0 end
+    local significant, cursor = {}, 1
+    for _, token in _ipairs(tokens) do
+        local value = token.value
+        local first, last = code:find(value, cursor, true)
+        if not first or not code:sub(cursor, first-1):match("^%s*$") then return code, 0 end
+        if token.type ~= "newline" and token.type ~= "comment" then
+            table.insert(significant, {value=value, type=token.type, first=first, last=last})
+        end
+        cursor = last+1
+    end
+    if not code:sub(cursor):match("^%s*$") then return code, 0 end
+    local forbidden = {getfenv=true, setfenv=true, getgenv=true, getrenv=true,
+        _G=true, rawset=true, setmetatable=true, require=true, load=true}
+    for i, token in _ipairs(significant) do
+        if token.type == "ident" and forbidden[token.value] then return code, 0 end
+        if token.type == "ident" and token.value == "string" then
+            local before = significant[i-1]
+            local dot, member, call = significant[i+1], significant[i+2], significant[i+3]
+            if (before and (before.value == "." or before.value == ":")) or
+                not dot or dot.value ~= "." or not member or member.type ~= "ident" or
+                not call or call.value ~= "(" then return code, 0 end
+        end
+    end
+    local edits = {}
+    for i, token in _ipairs(significant) do
+        local a,b,c = significant[i+1], significant[i+2], significant[i+3]
+        if token.value == "string" and token.type == "ident" and a and a.value=="." and
+            b and b.value=="char" and c and c.value=="(" then
+            local j, bytes, expectNumber = i+4, {}, true
+            local valid = true
+            while significant[j] and significant[j].value ~= ")" do
+                local t = significant[j]
+                if expectNumber then
+                    if t.type ~= "number" or not t.value:match("^%d+$") then valid=false; break end
+                    local n = tonumber(t.value)
+                    if not n or n>255 then valid=false; break end
+                    table.insert(bytes, n); expectNumber=false
+                else
+                    if t.value ~= "," then valid=false; break end
+                    expectNumber=true
+                end
+                j += 1
+            end
+            if expectNumber and #bytes>0 then valid=false end
+            if not significant[j] or significant[j].value ~= ")" then valid=false end
+            if valid then
+                local original = code:sub(token.first, significant[j].last)
+                -- Comments within a call must not be deleted by a fold.
+                if not original:find("--",1,true) then
+                    local chars = {}
+                    for _, n in _ipairs(bytes) do table.insert(chars, string.char(n)) end
+                    table.insert(edits, {first=token.first, last=significant[j].last,
+                        replacement=string.format("%q",table.concat(chars))})
+                end
+            end
+        end
+    end
+    if #edits==0 then return code, 0 end
+    for i=#edits,1,-1 do
+        local e=edits[i]
+        code=code:sub(1,e.first-1)..e.replacement..code:sub(e.last+1)
+    end
+    -- Do not emit a transformation that cannot be compiled.
+    local loaded, chunk = _pcall(_loadstr, code, "static_source_check", "t", {})
+    if not loaded or not chunk then return nil, 0 end
+    return code, #edits
+end
 function catlog.dumpfile(inpath, outpath)
     catlog.reset()
     -- Save the trace produced by the sandbox, not the original input.
@@ -17703,6 +17781,7 @@ function catlog.dumpfile(inpath, outpath)
                 local res = { _cor.resume(co, _unpack(resume_args)) }
                 local cok = res[1]
                 if not cok then
+                    st._script_error = true
                     local ce = res[2]
                     _print("COROUTINE ERROR:", ce)
                     if _type(ce) == "string" then
@@ -17807,6 +17886,18 @@ function catlog.dumpfile(inpath, outpath)
     end
     st._checkpoint_path = nil
     local banner = "-- this file was generated by catmio | https://discord.gg/2aDSEyhcq"
+    -- When a loader aborts after a logged-but-unsent request, preserve its
+    -- source rather than pretending that a remote payload was observed.
+    -- The incomplete error remains on stdout so callers can report it.
+    if st._offline_request and st._script_error and not st._stellar_interaction
+        and code:find("loadstring", 1, true) then
+        local static, folded = catlog._decode_literal_chars(code)
+        if not static then static = code end
+        st.verbatim = true
+        st.out = {banner, static}
+        _print("STATIC LOADER ONLY: remote stage not fetched; literal strings folded:", folded)
+        return catlog.save(outpath or cfg.outfile)
+    end
     table.insert(st.out, 1, banner)
     return catlog.save(outpath or cfg.outfile)
 end

@@ -207,7 +207,8 @@ async def worker():
                                f"`{label}` · `{lines:,} lines` · "
                                f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`")
                 else:
-                    content = f"**`{out_name}`**\n\n{FAILURE_MESSAGE}"
+                    failure_text = reason if reason == router.STATIC_LOADER_ONLY else FAILURE_MESSAGE
+                    content = f"**`{out_name}`**\n\n{failure_text}"
                 with io.BytesIO(data) as fh:
                     await safe_reply(message, content=content,
                                      file=discord.File(fh, filename=out_name))

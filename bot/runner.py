@@ -270,6 +270,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # the exit code can't tell it from a clean run. The reason from the
         # COROUTINE ERROR line is the user-facing status.
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
+        if any(line.startswith("STATIC LOADER ONLY: remote stage not fetched;") for line in diagnostics):
+            return JobResult(False, "static loader recovered; the remote stage was not fetched",
+                             data if len(data) <= max_output and payload_has_code(data) else None,
+                             "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",

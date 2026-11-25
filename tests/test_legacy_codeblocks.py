@@ -81,6 +81,21 @@ class CodeblockTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('print("ud", "")', trace)
             self.assertNotIn('print("dtc"', trace)
 
+    async def test_offline_loader_attached_with_honest_status(self):
+        source = (ROOT / 'tests' / 'fixtures' / 'offline-loader.luau').read_text()
+        jobs = await legacy.gather_jobs(message('.l ```lua\n' + source + '\n```'))
+        code = await legacy.fetch_source(jobs[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            inp, out = Path(tmp) / 'source.lua', Path(tmp) / 'trace.lua'
+            inp.write_text(code)
+            ok, reason, _, _ = legacy._dump_blocking(inp, out, 'envlog')
+            self.assertFalse(ok)
+            self.assertEqual(reason, legacy.router.STATIC_LOADER_ONLY)
+            data = out.read_text()
+            self.assertIn('local address = "https"', data)
+            self.assertIn('Headers={Key="source-value"}', data)
+            self.assertNotIn('loadstring("{}")', data)
+
     async def test_reported_global_probe_through_l_command(self):
         src = (ROOT / 'tests' / 'fixtures' / 'user-global-check.luau').read_text()
         jobs = await legacy.gather_jobs(message('.l ```\n' + src + '\n```'))
