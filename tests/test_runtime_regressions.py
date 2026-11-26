@@ -33,6 +33,14 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertTrue(embed.description.startswith('```\n-- CatLog could not finish:'))
         self.assertIn('attempt to compare nil < number', embed.description)
 
+    def test_static_loader_embed_does_not_call_source_a_trace(self):
+        with patch.dict(os.environ, {'DISCORD_TOKEN': 'test'}):
+            cfg = Config.from_env()
+        result = JobResult(False, 'static loader recovered; an HTTP request was not executed and the result is incomplete', b'print(1)', '', [], 1)
+        embed = _result_embed(result, 'input.lua', cfg)
+        self.assertIn('The static loader is attached.', embed.description)
+        self.assertNotIn('partial trace', embed.description)
+
     def test_recovered_directory_and_size_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
             # The new engine's diagnostics land in core/misc/ inside the job
@@ -69,9 +77,17 @@ assert(d:ToIsoDate() == "2024-02-29T12:34:56.789Z")
         source = (Path(__file__).resolve().parent / 'fixtures/offline-loader.luau').read_bytes()
         result = await run_job(source, timeout=60)
         self.assertFalse(result.ok)
-        self.assertEqual(result.status, 'static loader recovered; the remote stage was not fetched')
+        self.assertEqual(result.status, 'static loader recovered; an HTTP request was not executed and the result is incomplete')
         self.assertIn(b'local address = "https"', result.output)
         self.assertIn(b'Headers={Key="source-value"}', result.output)
+        self.assertNotIn(b'loadstring("{}")', result.output)
+
+    async def test_offline_xor_loader_early_return_is_incomplete(self):
+        source = (Path(__file__).resolve().parent / 'fixtures/offline-xor-loader.luau').read_bytes()
+        result = await run_job(source, timeout=60)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, 'static loader recovered; an HTTP request was not executed and the result is incomplete')
+        self.assertIn(b'local url="https://example.invalid/main.lua";', result.output)
         self.assertNotIn(b'loadstring("{}")', result.output)
 
     async def test_stellar_disabled_and_module_staged_in_isolated_job(self):

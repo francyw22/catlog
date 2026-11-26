@@ -32,6 +32,13 @@ local function normalizePayload(body)
     return encoded
 end
 
+function stellar.prepare(opts)
+    if type(opts) ~= 'table' or opts.Url ~= ENDPOINT or
+        type(opts.Method) ~= 'string' or opts.Method:upper() ~= 'POST' or
+        type(opts.Body) ~= 'string' or #opts.Body > MAX_BODY then return nil end
+    return normalizePayload(opts.Body)
+end
+
 function stellar.submit(opts, enabled, loadNet)
     if type(opts) ~= 'table' or opts.Url ~= ENDPOINT or
         type(opts.Method) ~= 'string' or opts.Method:upper() ~= 'POST' then

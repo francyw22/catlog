@@ -36,7 +36,6 @@ import discord
 from discord.ext import commands
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from catlog.redact import clean_output  # noqa: E402
 from catlog.output import brand_lua, random_name, FAILURE_MESSAGE  # noqa: E402
 
 from . import ui, views  # noqa: E402
@@ -92,7 +91,7 @@ class CatLogBot(commands.Bot):
     def __init__(self, cfg: Config) -> None:
         silence_voice_warnings()
         super().__init__(command_prefix=".", intents=build_intents(),
-                         help_command=None, allowed_mentions=None)
+                         help_command=None, allowed_mentions=discord.AllowedMentions.none())
         self.cfg = cfg
         self.sem = asyncio.Semaphore(cfg.concurrency)
         self.busy: set[int] = set()
@@ -190,7 +189,8 @@ async def _download(attachment: discord.Attachment) -> bytes | None:
         return None
     if attachment.size > MAX_ATTACHMENT_BYTES:
         return None
-    return await attachment.read()
+    data = await attachment.read()
+    return data if len(data) <= MAX_ATTACHMENT_BYTES else None
 
 
 def _result_files(payload: bytes, filename: str = "catlog_result.lua") -> list[discord.File]:
@@ -232,9 +232,13 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
                        ", ".join(f"`{n}` ({ui.human_bytes(len(d))})" for n, d in result.recovered[:6]),
                        False))
     reason = result.status.replace("`", "'").replace("\n", " ")[:300]
+    attachment_note = ""
+    if result.output:
+        attachment_note = ("\nThe static loader is attached." if result.status.startswith("static loader recovered;")
+                           else "\nA partial trace is attached.")
     description = (f"Input: `{source_name}`\nThe result is attached." if result.ok else
                    f"```\n-- CatLog could not finish: {reason or 'reason unavailable'}\n```\n"
-                   f"Input: `{source_name}`" + ("\nA partial trace is attached." if result.output else ""))
+                   f"Input: `{source_name}`" + attachment_note)
     return ui.embed(
         "CatLog finished" if result.ok else "CatLog could not finish",
         description,
@@ -314,11 +318,8 @@ def register(b: CatLogBot) -> None:
                                       name=source_name if "." in source_name else "input.lua")
                 payload = result.output
                 if payload:
-                    try:
-                        payload = clean_output(payload.decode("utf-8", "replace")).encode("utf-8")
-                    except Exception:                      # noqa: BLE001
-                        LOG.warning("could not strip comments; sending as-is")
-                if payload:
+                    # Preserve source/loader comments; never send untrusted
+                    # output to a compiler running in the bot process.
                     payload = brand_lua(payload)
                 embed = _result_embed(result, source_name, b.cfg)
                 if extras:

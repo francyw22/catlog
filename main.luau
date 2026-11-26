@@ -918,6 +918,7 @@ local function is_roblox_class(className)
 end
 -- Roblox bit32 uses unsigned 32-bit semantics; keep it separate from LuaJIT bit.
 local _native_buffer = buffer
+local _native_vector = vector
 local _native_bit32 = bit32
 local _cor = coroutine
 local get_event_mock_args
@@ -3558,8 +3559,6 @@ local function cleanpath(txt)
         { from = env.USERPROFILE, to = "user" },
         { from = userprofile_nodrive, to = "user" },
         { from = env.HOME, to = "user" },
-        { from = "main.luau", to = "file" },
-        { from = "main.lua", to = "file" },
     }
     local function esc(s)
         if not s then
@@ -14163,6 +14162,7 @@ end
 do
 local stellar = _require("./core/io/stellar")
 local stellarEnabled = (proc.env or {}).CATMIO_STELLAR_POST == "1"
+local stellarBroker = (proc.env or {}).CATMIO_STELLAR_BROKER == "1"
 request = function(opts)
     local result
     if stellarEnabled and st._scheduler_running and _type(opts) == "table"
@@ -14173,6 +14173,13 @@ request = function(opts)
         -- the real response link to the trace. Never claim a fake success.
         local saved = {Url = opts.Url, Method = opts.Method, Body = opts.Body}
         st._stellar_job = function()
+            if stellarBroker then
+                local body = stellar.prepare(saved)
+                if not body then return {Success=false, StatusMessage="Stellar body invalid"} end
+                local ok = _pcall(fs.writeFile, "core/misc/stellar_post.json", body)
+                if not ok then return {Success=false, StatusMessage="Stellar broker staging failed"} end
+                return {Success=false, StatusMessage="Stellar broker queued"}
+            end
             return stellar.submit(saved, true, function() return _require("@lune/net") end)
         end
         result = {Body = "", StatusCode = 0, StatusMessage = "Stellar upload queued", Success = false}
@@ -16543,7 +16550,8 @@ _G.CatalogSearchParams = CatalogSearchParams
 _G.PathWaypoint = PathWaypoint
 _G.Faces = Faces
 _G.Axes = Axes
-_G.vector = Vector3
+-- Luau vector is a separate optional library, not the Roblox Vector3 constructor.
+_G.vector = _native_vector
 _G.SecurityCapabilities = SecurityCapabilities
 _G.loadstring = loadstring
 _G.load = load
@@ -16773,6 +16781,21 @@ do
             out("buffer." .. name .. "(" .. table.concat(recorded, ", ") .. ")")
         end
     end
+    -- Bit-level APIs exist on newer Luau runtimes; delegate where available.
+    if _type(native.readbits) == "function" then
+        _G.buffer.readbits = function(b, ...) return native.readbits(get_buffer(b), ...) end
+    end
+    if _type(native.writebits) == "function" then
+        _G.buffer.writebits = function(b, ...)
+            local nb = get_buffer(b)
+            local args = _pack(...)
+            native.writebits(nb, _unpack(args, 1, args.n))
+            st.propstore[b]._bufstr = native.tostring(nb)
+            local recorded = {ser(b)}
+            for i = 1, args.n do table.insert(recorded, ser(args[i])) end
+            out("buffer.writebits(" .. table.concat(recorded, ", ") .. ")")
+        end
+    end
     _G.buffer.copy = function(target, targetOffset, source, sourceOffset, count)
         local dst = get_buffer(target)
         local src = target == source and dst or get_buffer(source)
@@ -16841,6 +16864,7 @@ local function pull_junkie(code)
     return nil
 end
 loadstring = function(code, cname)
+    st._dynamic_load_seen = true
     if _type(code) == "number" then
         error("bad argument #1 to 'loadstring' (string expected, got number)", 2)
     end
@@ -17396,6 +17420,213 @@ function catlog._decode_literal_chars(code)
     if not loaded or not chunk then return nil, 0 end
     return code, #edits
 end
+-- Static decoder for a strictly matched pure XOR helper. It never evaluates
+-- input code. Unknown helper shapes, reassignment or nonliteral arguments
+-- are preserved unchanged, rather than guessed.
+function catlog._decode_xor_literals(code)
+    if #code > 1024*1024 or code:find("`",1,true) then return code, 0 end
+    local ok, toks = _pcall(lex, code)
+    if not ok or not toks then return code, 0 end
+    local ts, cursor = {}, 1
+    for _, t in _ipairs(toks) do
+        local a,b = code:find(t.value,cursor,true)
+        if not a or not code:sub(cursor,a-1):match("^%s*$") then return code,0 end
+        if t.type ~= "newline" and t.type ~= "comment" and t.value ~= ";" then
+            table.insert(ts,{value=t.value,type=t.type,first=a,last=b})
+        end
+        cursor=b+1
+    end
+    if not code:sub(cursor):match("^%s*$") then return code,0 end
+    local pattern = [[
+local $char = string . char local $byte = string . byte local $sub = string . sub
+local $bit = bit32 or bit local $xor = $bit . bxor
+local $concat = table . concat local $insert = table . insert
+local function $decode ( $source , $key ) local $result = { }
+for $index = 1 , # $source do
+$insert ( $result , $char ( $xor ( $byte ( $sub ( $source , $index , $index + 1 ) ) ,
+$byte ( $sub ( $key , 1 + ( $index % # $key ) , 1 + ( $index % # $key ) + 1 ) ) ) % 256 ) )
+end return $concat ( $result ) end
+]]
+    local spec={};for part in pattern:gmatch("%S+") do table.insert(spec,part) end
+    local vars, assigned = {}, {}
+    for i, expected in _ipairs(spec) do
+        local t=ts[i];if not t then return code,0 end
+        if expected:sub(1,1)=="$" then
+            local name=expected:sub(2)
+            if t.type ~= "ident" then return code,0 end
+            if vars[name] and vars[name] ~= t.value then return code,0 end
+            if not vars[name] and assigned[t.value] then return code,0 end
+            vars[name]=t.value;assigned[t.value]=true
+        elseif t.value~=expected then return code,0 end
+    end
+    -- Aliases/decoder are local, and may not be reassigned, shadowed or
+    -- referenced elsewhere. Decoder calls must be two literal strings.
+    local counts={}
+    for i,t in _ipairs(ts) do
+        if t.type=="ident" then counts[t.value]=(counts[t.value] or 0)+1 end
+    end
+    local signatureCounts={}
+    for i=1,#spec do
+        local t=ts[i];if t.type=="ident" then signatureCounts[t.value]=(signatureCounts[t.value] or 0)+1 end
+    end
+    for _, name in _ipairs({"char","byte","sub","bit","xor","concat","insert"}) do
+        local v=vars[name]
+        if counts[v] ~= signatureCounts[v] then return code,0 end
+    end
+    local function decimal_bytes(lit)
+        if lit:sub(1,1)~='"' or lit:sub(-1)~='"' then return nil end
+        local bytes, i = {}, 2
+        while i<#lit do
+            if lit:sub(i,i)~="\\" then return nil end
+            local digits=lit:sub(i+1):match("^(%d%d?%d?)")
+            if not digits then return nil end
+            local n=tonumber(digits)
+            if n>255 then return nil end
+            table.insert(bytes,n);i=i+1+#digits
+        end
+        return bytes
+    end
+    local edits={}
+    for i=#spec+1,#ts do
+        local t=ts[i]
+        if t.type=="ident" and t.value==vars.decode then
+            local before=ts[i-1]
+            local op,a,comma,b,close=ts[i+1],ts[i+2],ts[i+3],ts[i+4],ts[i+5]
+            if (before and (before.value=="." or before.value==":")) or
+                not op or op.value~="(" or not a or a.type~="string" or
+                not comma or comma.value~="," or not b or b.type~="string" or
+                not close or close.value~=")" then return code,0 end
+            local original=code:sub(t.first,close.last)
+            if original:find("--",1,true) then return code,0 end
+            local encrypted,key=decimal_bytes(a.value),decimal_bytes(b.value)
+            if not encrypted or not key or #key==0 then return code,0 end
+            local outbytes={}
+            for j,n in _ipairs(encrypted) do
+                table.insert(outbytes,string.char(_native_bit32.bxor(n,key[(j%#key)+1])%256))
+            end
+            table.insert(edits,{first=t.first,last=close.last,value=string.format("%q",table.concat(outbytes))})
+        end
+    end
+    if #edits==0 then return code,0 end
+    local changed=code
+    for i=#edits,1,-1 do
+        local e=edits[i];changed=changed:sub(1,e.first-1)..e.value..changed:sub(e.last+1)
+    end
+    local loaded,chunk=_pcall(_loadstr,changed,"static_xor_check","t",{})
+    if not loaded or not chunk then return code,0 end
+    return changed,#edits
+end
+-- Narrow constant-folding for the cache/keyed XOR helper shown below. Never
+-- execute the loader or anything except a single validated literal chunk.
+function catlog._decode_positional_xor_literals(code)
+    local signature = [=[local _k4at=(1+0)
+local _mp5u={}
+local function _czrb(s)
+local r=_mp5u[s]
+if r then return r end
+local n,o,p=#s,{},1
+local by,ch,bx=string.byte,string.char,bit32.bxor
+while p<=n do
+local e=p+3999
+if e>n then e=n end
+local t={by(s,p,e)}
+for i=1,#t do t[i]=bx(t[i],(_k4at+(p+i-2)*7)%256) end
+o[#o+1]=ch(table.unpack(t))
+p=e+1
+end
+r=table.concat(o)
+_mp5u[s]=r
+return r
+end
+]=]
+    if #code > 1024*1024 or code:sub(1,#signature) ~= signature then return code,0 end
+    local ok,tokens=_pcall(lex,code)
+    if not ok or not tokens then return code,0 end
+    local ts,cursor={},1
+    for _,t in _ipairs(tokens) do
+        local a,b=code:find(t.value,cursor,true)
+        if not a or not code:sub(cursor,a-1):match("^%s*$") then return code,0 end
+        if t.type ~= "newline" and t.type ~= "comment" then
+            if t.value == "`" then return code,0 end
+            table.insert(ts,{value=t.value,type=t.type,first=a,last=b})
+        end
+        cursor=b+1
+    end
+    if not code:sub(cursor):match("^%s*$") then return code,0 end
+    local keyUses, cacheUses, edits = 0,0,{}
+    for i,t in _ipairs(ts) do
+        if t.type == "ident" and t.value == "_k4at" then keyUses+=1 end
+        if t.type == "ident" and t.value == "_mp5u" then cacheUses+=1 end
+        -- Reject direct rebinding or mutation of a helper dependency.
+        if t.first > #signature and t.type == "ident" and
+            (t.value == "string" or t.value == "table" or t.value == "bit32") then
+            local before, next1, next2, next3 = ts[i-1], ts[i+1], ts[i+2], ts[i+3]
+            if (before and before.value == "local") or
+                (next1 and (next1.value == "=" or next1.value == "[")) or
+                (next1 and next1.value == "." and next2 and next3 and next3.value == "=") then
+                return code,0
+            end
+        end
+        if t.type == "ident" and t.value == "_czrb" and t.first > #signature then
+            local before=ts[i-1]
+            local op,lit,close=ts[i+1],ts[i+2],ts[i+3]
+            if (before and (before.value == "." or before.value == ":")) or
+                not op or op.value~="(" or not lit or lit.type~="string" or
+                not close or close.value~=")" then return code,0 end
+            local quote=lit.value:sub(1,1)
+            if (quote~='"' and quote~="'") or lit.value:sub(-1)~=quote then return code,0 end
+            if code:sub(t.last+1,lit.first-1):find("--",1,true) or
+                code:sub(lit.last+1,close.first-1):find("--",1,true) then return code,0 end
+            -- The lexer has isolated exactly one quoted literal; the compiled
+            -- chunk can only return that literal, not execute user statements.
+            local parsed,fn=_pcall(_loadstr,"return "..lit.value,"literal_only","t",{})
+            if not parsed or not fn then return code,0 end
+            local got,bytes=_pcall(fn)
+            if not got or _type(bytes)~="string" then return code,0 end
+            local out={}
+            for j=1,#bytes do out[j]=string.char(_native_bit32.bxor(string.byte(bytes,j),(1+(j-1)*7)%256)) end
+            local escaped = {'"'}
+            for _, ch in _ipairs(out) do
+                local byte = string.byte(ch)
+                if byte >= 32 and byte <= 126 and ch ~= '"' and ch ~= "\\" then
+                    table.insert(escaped, ch)
+                else
+                    table.insert(escaped, string.format("\\%03d", byte))
+                end
+            end
+            table.insert(escaped, '"')
+            table.insert(edits,{first=t.first,last=close.last,value=table.concat(escaped)})
+        end
+    end
+    if keyUses~=2 or cacheUses~=3 or #edits==0 then return code,0 end
+    local out=code
+    for i=#edits,1,-1 do local e=edits[i];out=out:sub(1,e.first-1)..e.value..out:sub(e.last+1) end
+    local parsed,fn=_pcall(_loadstr,out,"static_positional_xor_check","t",{})
+    if not parsed or not fn then return code,0 end
+    return out,#edits
+end
+-- Safe readability improvement: split statement/table semicolons using the
+-- lexer (never change a semicolon inside strings or comments).
+function catlog._split_static_semicolons(code)
+    if #code > 1024*1024 or code:find("`",1,true) then return code end
+    local ok,tokens=_pcall(lex,code)
+    if not ok or not tokens then return code end
+    local positions,cursor={},1
+    for _,token in _ipairs(tokens) do
+        local a,b=code:find(token.value,cursor,true)
+        if not a or not code:sub(cursor,a-1):match("^%s*$") then return code end
+        if token.type=="punct" and token.value==";" and code:sub(b+1,b+1)~="\n" then
+            table.insert(positions,b)
+        end
+        cursor=b+1
+    end
+    if not code:sub(cursor):match("^%s*$") then return code end
+    local out=code
+    for i=#positions,1,-1 do local p=positions[i];out=out:sub(1,p).."\n"..out:sub(p+1) end
+    local parsed,chunk=_pcall(_loadstr,out,"static_format_check","t",{})
+    if not parsed or not chunk then return code end
+    return out
+end
 function catlog.dumpfile(inpath, outpath)
     catlog.reset()
     -- Save the trace produced by the sandbox, not the original input.
@@ -17491,6 +17722,7 @@ function catlog.dumpfile(inpath, outpath)
         utf8 = _G.utf8,
         debug = efuncs.debug,
         buffer = _G.buffer,
+        vector = _G.vector,
         Vector3 = Vector3,
         Vector2 = Vector2,
         CFrame = CFrame,
@@ -17862,7 +18094,9 @@ function catlog.dumpfile(inpath, outpath)
         local upload_ok, response = _pcall(st._stellar_job)
         host_env._VERSION = saved_version
         st._stellar_job = nil
-        if upload_ok and response and response.Success then
+        if upload_ok and response and response.StatusMessage == "Stellar broker queued" then
+            _print("STELLAR BROKER QUEUED")
+        elseif upload_ok and response and response.Success then
             local json_ok, data = _pcall(serde.decode, "json", response.Body)
             if json_ok and _type(data) == "table" and _type(data.url) == "string"
                 and data.url:match("^https://[^%s]+$") then
@@ -17886,16 +18120,19 @@ function catlog.dumpfile(inpath, outpath)
     end
     st._checkpoint_path = nil
     local banner = "-- this file was generated by catmio | https://discord.gg/2aDSEyhcq"
-    -- When a loader aborts after a logged-but-unsent request, preserve its
-    -- source rather than pretending that a remote payload was observed.
-    -- The incomplete error remains on stdout so callers can report it.
-    if st._offline_request and st._script_error and not st._stellar_interaction
-        and code:find("loadstring", 1, true) then
+    -- If a loader cannot progress after a logged-but-unsent request, retain
+    -- its source instead of passing a short execution trace off as its code.
+    -- The diagnostic stays on stdout rather than inside the generated file.
+    if st._offline_request and (st._script_error or not st._dynamic_load_seen)
+        and not st._stellar_interaction and code:find("loadstring", 1, true) then
         local static, folded = catlog._decode_literal_chars(code)
         if not static then static = code end
+        local xorStatic, xorFolded = catlog._decode_xor_literals(static)
+        local positionalStatic, positionalFolded = catlog._decode_positional_xor_literals(xorStatic or static)
+        static = positionalFolded > 0 and positionalStatic or catlog._split_static_semicolons(xorStatic or static)
         st.verbatim = true
         st.out = {banner, static}
-        _print("STATIC LOADER ONLY: remote stage not fetched; literal strings folded:", folded)
+        _print("STATIC LOADER ONLY: an HTTP request was not executed; literal strings folded:", folded + xorFolded + positionalFolded)
         return catlog.save(outpath or cfg.outfile)
     end
     table.insert(st.out, 1, banner)

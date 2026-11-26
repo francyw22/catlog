@@ -1,6 +1,17 @@
+# Security first
+
+**Run untrusted scripts only through the Python bot/router in this hardened
+version**, on Linux with Landlock ABI 2+ and libseccomp2. Direct commands such
+as `lune run main.luau ...` bypass the worker sandbox and must not be used on
+untrusted scripts. See [SECURITY-HARDENING.md](SECURITY-HARDENING.md) for
+requirements, network restrictions, disabled features and incident response.
+No sandbox guarantees the absence of vulnerabilities. Prometheus is disabled;
+Windows/Android without these Linux isolation primitives fail closed. URL fetch
+is limited by default to HTTPS/443 and an exact list of trusted hosts.
+
 # Linux support
 
-This project now includes native Linux x86_64 builds of **Lune** and **Lute** instead of the original Windows `.exe` files.
+The source-only security archive does not include native binaries. Install a trusted Linux Lune runtime or use the Docker build. Lute is not required by the hardened worker.
 
 ## Requirements
 
@@ -15,13 +26,13 @@ npm install --omit=dev
 cd ..
 ```
 
-The Prometheus obfuscator menu also uses the `lua` command, so install Lua 5.1 if that menu option is needed. The bundled `lune` and `lute` files are already executable; if permissions were lost during copying, run:
+If a trusted local Lune binary is supplied, make it executable and set `LUNE_BIN` if needed:
 
 ```bash
-chmod +x lune lute
+chmod +x lune
 ```
 
-Set the Discord settings in `.env`. On Linux, `HOOKOP_BIN` should be `lute`, not `lute.exe`.
+Set the Discord settings in `.env`. Do not reuse an exposed token.
 
 ## Run
 
@@ -77,7 +88,12 @@ See [MOBILE.md](MOBILE.md) for the full guide — install, daily use, lute on th
 
 ## Docker
 
-The Dockerfile installs the Linux Lune runtime, copies the native `lute` binary, installs the Python and Node dependencies, and starts the bot with:
+The Dockerfile installs Lune, Python dependencies and libseccomp, uses a
+non-root user, and copies an explicit file allowlist. Compose supplies a
+read-only root filesystem, resource limits, dropped capabilities and tmpfs.
+The host must allow the Landlock syscalls; otherwise script execution is
+refused. The container has not been validated on every host configuration.
+Start it with:
 
 ```bash
 docker compose up --build -d
@@ -87,7 +103,10 @@ Keep `.env` private because it contains the Discord token and channel configurat
 
 ## Portability details
 
-The Python launcher retains its Windows fallback logic, but Linux selects the extensionless `lune` and `lute` binaries. Process-tree termination uses `taskkill` on Windows and process groups on Linux. The bot also imports `asyncio` explicitly so its queue can be initialized correctly on a clean Linux installation.
+The hardened worker requires Linux with Landlock and seccomp. Windows and
+Android without those features fail closed; the historical phone instructions
+above describe earlier, less-isolated versions and are not sufficient for
+running untrusted scripts securely.
 
 The native runtime files were obtained from the official releases of [Lune](https://github.com/lune-org/lune/releases/tag/v0.8.9) and [Lute](https://github.com/luau-lang/lute/releases/tag/v1.0.0).
 
@@ -95,9 +114,9 @@ The native runtime files were obtained from the official releases of [Lune](http
 
 Set `CATMIO_STELLAR_POST=1` in the bot's environment or `.env` to enable
 publishing when a traced script calls `request`/`syn.request` with **POST** to
-`https://trystellar.wtf/api/submit`. Direct runs use, for example,
-`CATMIO_STELLAR_POST=1 ./lune run main.luau input.lua output.lua`. The bot
-passes this one flag to its job process. The feature is off by default. Only
+`https://trystellar.wtf/api/submit`. The offline job queues a bounded body;
+the trusted parent broker posts it to the fixed endpoint, with DNS validation
+and no redirects. The feature is off by default. Only
 turn it on for scripts/results you consent to publish: the third-party service
 may expose them publicly, including a paste on another domain.
 
@@ -106,9 +125,9 @@ finishes**, because CatLog's virtual scheduler cannot safely wait for Lune's
 network future inline. Consequently the immediate `request` return has
 `Success=false`, `StatusCode=0`, and `StatusMessage="Stellar upload queued"`;
 the script itself does not receive the eventual response. On successful HTTP
-response containing a valid HTTPS `url`, CatLog adds a labelled `print` with
-that real URL to the generated output. If the upload fails, or returns no URL,
-the output reports the failure instead. A script error (such as the UNC's own
+response containing a valid `https://trystellar.wtf/results/...` URL, CatLog
+adds a labelled `print` with that real URL to the generated output. If the
+upload fails, no URL is claimed. A script error (such as the UNC's own
 `assert(stellar, final_link)`) is still reported; a result link does not make
 an incomplete trace successful. A nonterminating script is not uploaded.
 

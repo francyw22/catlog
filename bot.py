@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 import time
+import tempfile
+import shutil
 import pathlib
 from datetime import datetime
 
@@ -15,6 +17,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
+from bot.fetch import fetch as secure_fetch
 from catlog.output import brand_lua, random_name, FAILURE_MESSAGE
 
 # ------------------------------------------------------------------ config from .env
@@ -42,8 +45,7 @@ MAX_DL     = int(_env("MAX_DL", str(8 * 1024 * 1024)))
 
 _default_lute = "lute.exe" if sys.platform == "win32" else "lute"
 LUTE = ROOT / _env("HOOKOP_BIN", _default_lute)
-TMP  = ROOT / "bot_tmp"
-TMP.mkdir(exist_ok=True)
+# Each job uses a random private temporary directory, not a predictable path.
 
 ACCENT  = 0x5865F2
 GOOD    = 0x57F287
@@ -89,9 +91,10 @@ def _dump_blocking(in_path: pathlib.Path, out_path: pathlib.Path, engine=None):
 # ------------------------------------------------------------------ bot
 intents = discord.Intents.default()
 intents.message_content = True
-bot = discord.Client(intents=intents)
-queue: "asyncio.Queue[dict]" = asyncio.Queue()
+bot = discord.Client(intents=intents, allowed_mentions=discord.AllowedMentions.none())
+queue: "asyncio.Queue[dict]" = asyncio.Queue(maxsize=30)
 http: aiohttp.ClientSession | None = None
+worker_task: asyncio.Task | None = None
 
 
 async def react(msg, emoji):
@@ -154,27 +157,23 @@ async def gather_jobs(message) -> list[dict]:
 
 async def fetch_source(job) -> str:
     if job.get("code") is not None:
-        return job["code"]
+        code = job["code"]
+        if len(code.encode("utf-8")) > MAX_DL: raise ValueError("file too large")
+        return code
     if job["att"] is not None:
-        return (await job["att"].read()).decode("utf-8", "ignore")
-    url = _raw_url(job["url"])
-    headers = {"User-Agent": UA, "Accept": "*/*"}
-    async with http.get(url, headers=headers,
-                        timeout=aiohttp.ClientTimeout(total=30)) as r:
-        r.raise_for_status()
-        ctype = r.headers.get("Content-Type", "").lower()
-        if "text/html" in ctype:
-            raise ValueError("got an HTML page, not a raw script — use a raw link")
-        chunks, total = [], 0
-        async for part in r.content.iter_chunked(65536):
-            total += len(part)
-            if total > MAX_DL:
-                raise ValueError("file too large")
-            chunks.append(part)
-        body = b"".join(chunks).decode("utf-8", "ignore")
-        if body.lstrip()[:1] == "<":
-            raise ValueError("got an HTML page, not a raw script — use a raw link")
-        return body
+        att = job["att"]
+        if getattr(att, "size", 0) > MAX_DL:
+            raise ValueError("file too large")
+        data = await att.read()
+        if len(data) > MAX_DL: raise ValueError("file too large")
+        return data.decode("utf-8", "ignore")
+    result = await secure_fetch(_raw_url(job["url"]), max_bytes=MAX_DL)
+    if not result.ok or result.data is None:
+        raise ValueError(result.error or "link could not be fetched")
+    body = result.data.decode("utf-8", "ignore")
+    if body.lstrip()[:1] == "<":
+        raise ValueError("got an HTML page, not a raw script")
+    return body
 
 
 async def worker():
@@ -182,10 +181,8 @@ async def worker():
     while True:
         job = await queue.get()
         message, name = job["message"], job["name"]
-        stamp = f"{int(time.time()*1000)}_{os.getpid()}"
-        in_rel  = f"bot_tmp/{stamp}.lua"
-        out_rel = f"bot_tmp/{stamp}_out.lua"
-        in_path, out_path = ROOT / in_rel, ROOT / out_rel
+        jobdir = pathlib.Path(tempfile.mkdtemp(prefix="catlog_legacy_"))
+        in_path, out_path = jobdir / "input.lua", jobdir / "output.lua"
 
         await unreact(message, "🕓")
         await react(message, "⏳")
@@ -240,15 +237,17 @@ async def worker():
             for p in (in_path, out_path):
                 try: p.unlink()
                 except OSError: pass
+            shutil.rmtree(jobdir, ignore_errors=True)
             queue.task_done()
 
 
 @bot.event
 async def on_ready():
-    global http
+    global http, worker_task
     if http is None:
         http = aiohttp.ClientSession()
-    bot.loop.create_task(worker())
+    if worker_task is None or worker_task.done():
+        worker_task = bot.loop.create_task(worker())
     await bot.change_presence(activity=discord.Activity(
         type=discord.ActivityType.watching, name=f"{PREFIX} · dumps"))
     print(f"online as {bot.user} · channel {CHANNEL_ID}")
@@ -256,12 +255,19 @@ async def on_ready():
 
 async def enqueue(message, jobs, engine):
     """Queue jobs against a given engine (None = auto-detect)."""
+    if len(jobs) > 5 or queue.qsize() + len(jobs) > queue.maxsize:
+        await safe_reply(message, "Too many jobs; try again later.")
+        return
     await react(message, "🕓")
     pos = queue.qsize()
     for j in jobs:
         j["message"] = message
         j["engine"] = engine
-        await queue.put(j)
+        try:
+            queue.put_nowait(j)
+        except asyncio.QueueFull:
+            await safe_reply(message, "Queue is full; try again later.")
+            break
     if pos or len(jobs) > 1:
         note = f"queued `{len(jobs)}` · `{pos}` ahead" if pos else f"queued `{len(jobs)}`"
         try:

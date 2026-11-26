@@ -13,12 +13,13 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 
-from catlog import binpath, lune_setup
+from catlog import binpath, lune_setup, sandbox, stellar_broker
 
 LOG = logging.getLogger("catlog.router")
 INCOMPLETE_TRACE = "Execution stopped in the simulated environment; the trace is incomplete."
-STATIC_LOADER_ONLY = "Static loader recovered; the remote stage was not fetched."
+STATIC_LOADER_ONLY = "Static loader recovered; an HTTP request was not executed and the result is incomplete."
 ROOT = pathlib.Path(__file__).resolve().parent
 V1SEXY = ROOT / "v1sexy"
 
@@ -107,26 +108,29 @@ def _spawn(cmd, cwd, timeout, env=None):
     else:
         kwargs["start_new_session"] = True
 
-    try:
-        proc = subprocess.Popen(
-            cmd, cwd=str(cwd), env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kwargs,
-        )
-    except OSError:
-        # Do not send host paths or raw exceptions to Discord. ENOENT may also
-        # mean an ELF interpreter is missing even when the file is present.
-        return 127, ("Unable to start the selected runtime. Check its CPU architecture "
-                     "and system loader; on Android use the Debian/proot installer.")
-    try:
-        log, _ = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill_tree(proc.pid)
+    # Child stdout can be attacker-controlled: spool to a capped regular file
+    # (the sandbox applies RLIMIT_FSIZE) rather than an unbounded memory pipe.
+    with tempfile.TemporaryFile() as log_file:
         try:
-            proc.communicate(timeout=5)
-        except Exception:
-            pass
-        return None, "timeout"
-    return proc.returncode, log or ""
+            proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                    stdout=log_file, stderr=subprocess.STDOUT, **kwargs)
+        except OSError:
+            return 127, ("Unable to start the selected runtime. Check its CPU architecture "
+                         "and system loader; on Android use the Debian/proot installer.")
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc.pid)
+            proc.wait()
+            return None, "timeout"
+        finally:
+            if sys.platform != "win32":
+                try: os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+        log_file.seek(0)
+        log = log_file.read(1024 * 1024).decode('utf-8', 'replace')
+        return proc.returncode, log
+
 
 
 def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
@@ -143,18 +147,11 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         old_output = None
 
     if engine == "prom":
-        # main.js resolves ./mods and ./reversing relative to its own dir.
-        code, log = _spawn(
-            ["node", "main.js", str(in_path.resolve()), str(out_path.resolve()),
-             *extra_args],
-            cwd=V1SEXY, timeout=timeout,
-        )
+        # The Node engine does not yet have a tested isolated worker. Never
+        # silently execute public submissions in the bot process environment.
+        return False, "Prometheus is disabled until its isolated worker is available.", time.perf_counter() - started, engine
     else:
         lune_path = pathlib.Path(LUNE)
-        # A mobile-only path is often accidentally exported in a PC shell or
-        # Docker container. If it is absent, use the bundled runtime only when
-        # it is executable and its CPU and loader match; warn the operator.
-        # Other explicit LUNE_BIN values are never silently overridden.
         if (str(lune_path) == "/opt/crock-bin/lune" and not lune_path.is_file()
                 and _LUNE_EMBEDDED.is_file() and os.access(_LUNE_EMBEDDED, os.X_OK)
                 and not binpath.arch_problem(str(_LUNE_EMBEDDED))
@@ -171,21 +168,28 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         loader_problem = lune_setup._loader_problem(lune_path)
         if loader_problem:
             return False, loader_problem, time.perf_counter() - started, engine
-        env = os.environ.copy()
-        env.setdefault("CATMIO_ENGINE_TIMEOUT", str(max(1, int(timeout) - 3)))
-        if stellar_post is not None:
-            if stellar_post:
-                env["CATMIO_STELLAR_POST"] = "1"
-            else:
-                env.pop("CATMIO_STELLAR_POST", None)
-        if lute_bin:
-            env["HOOKOP_BIN"] = str(lute_bin)
-        in_rel = os.path.relpath(in_path, ROOT).replace("\\", "/")
-        out_rel = os.path.relpath(out_path, ROOT).replace("\\", "/")
-        code, log = _spawn(
-            [str(lune_path), "run", "main.luau", in_rel, out_rel, *extra_args],
-            cwd=ROOT, timeout=timeout, env=env,
-        )
+        try:
+            with tempfile.TemporaryDirectory(prefix="catlog_secure_") as td:
+                work = pathlib.Path(td)
+                sandbox.stage(work)
+                (work / 'input.lua').write_bytes(in_path.read_bytes())
+                cmd = sandbox.command(work, lune_path, 'input.lua', 'output.lua')
+                enabled = stellar_post if stellar_post is not None else os.environ.get("CATMIO_STELLAR_POST") == "1"
+                code, log = _spawn(cmd, cwd=work, timeout=timeout, env=sandbox.environment(timeout, bool(enabled)))
+                result = sandbox.read_regular(work / 'output.lua')
+                if enabled and "STELLAR BROKER QUEUED" in log and result is not None:
+                    body = sandbox.read_regular_at(work, 'core/misc/stellar_post.json', stellar_broker.MAX_BODY)
+                    link = stellar_broker.submit(body or b'')
+                    if link:
+                        result += ('\nprint("Stellar result: ' + link + '")\n').encode('ascii')
+                    else:
+                        log += "\nStellar broker could not submit the result.\n"
+                if result is not None:
+                    out_path.write_bytes(result)
+        except OSError:
+            return False, "Secure worker could not be prepared; execution refused.", time.perf_counter() - started, engine
+        if code == 189 or "SECURE SANDBOX UNAVAILABLE:" in log:
+            return False, "Secure sandbox unavailable; execution refused.", time.perf_counter() - started, engine
 
     if code is None:
         # The tracer can save a useful partial file before the external
@@ -211,7 +215,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 
     # The engine may exit 0 and save a partial trace even when the sandbox
     # coroutine failed. Do not label it as a completed deobfuscation.
-    if engine == "envlog" and "STATIC LOADER ONLY: remote stage not fetched;" in log:
+    if engine == "envlog" and "STATIC LOADER ONLY: an HTTP request was not executed;" in log:
         return False, STATIC_LOADER_ONLY, took, engine
     if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
                                or "FUNCTION BODY NOT OBSERVED:" in log):

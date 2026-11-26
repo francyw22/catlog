@@ -36,6 +36,12 @@ from urllib.parse import urlsplit, urljoin
 
 import aiohttp
 
+# Do not contact attacker-controlled hosts by default: IP-echo blocklists
+# cannot prevent disclosure to an arbitrary domain. Admins may configure an
+# explicit list of trusted fetch hosts; every redirect is checked again.
+DEFAULT_ALLOW = ("raw.githubusercontent.com", "github.com", "gist.githubusercontent.com",
+                 "pastefy.app", "pastebin.com", "api.pastes.dev")
+
 MAX_BYTES = 4 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT = 25
@@ -111,16 +117,22 @@ def validate_url(url: str) -> str:
         parts = urlsplit(url.strip())
     except ValueError:
         return "that link is not a valid URL"
-    if parts.scheme not in ("http", "https"):
-        return "only http and https links can be fetched"
+    if parts.scheme != "https":
+        return "only https links can be fetched"
+    try:
+        if parts.port not in (None, 443):
+            return "only the standard https port is allowed"
+    except ValueError:
+        return "that link has an invalid port"
     if not parts.hostname:
         return "that link has no host name"
     if parts.username or parts.password:
         return "links with a username or password in them are not fetched"
     host = parts.hostname.lower().rstrip(".")
 
-    allow = _env_hosts("CATLOG_FETCH_ALLOW")
-    if allow and not _matches(host, allow):
+    configured = _env_hosts("CATLOG_FETCH_ALLOW")
+    allowed = _matches(host, configured) if configured else host in DEFAULT_ALLOW
+    if not allowed:
         return "that link is not on the list of allowed hosts"
     if _matches(host, _env_hosts("CATLOG_FETCH_BLOCK")):
         return "that link is not fetched by this bot"
