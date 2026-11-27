@@ -65,21 +65,22 @@ class EngineSandboxTests(unittest.TestCase):
         cmd = captured['cmd']
         # argv shape: <lune> run <engine> <input> <output>. The input name is
         # one the runner chose, and the output sits inside the job directory.
-        self.assertEqual(cmd[0], sys.executable)
-        self.assertEqual(cmd[1], str(runner.sandbox.LAUNCHER))
-        self.assertEqual(cmd[3], str(runner._lune_bin().resolve()))
-        self.assertEqual(cmd[4:], ['--', 'run', 'main.luau', 'input.lua', 'result.lua'])
+        self.assertEqual(cmd[0], str(runner._lune_bin().resolve()))
+        self.assertEqual(cmd[1], 'run')
+        self.assertEqual(cmd[2], str(runner.ENGINE.resolve()))
+        self.assertEqual(cmd[3], 'input.lua')
+        self.assertTrue(cmd[4].endswith('result.lua'))
         env = captured['env']
         self.assertNotIn('DISCORD_TOKEN', env)
-        self.assertEqual(set(env), {'PATH', 'LUNE_LUAU_JIT', 'CATMIO_ENGINE_TIMEOUT', 'CATLOG_SANDBOX_CPU'})
+        self.assertEqual(set(env), {'PATH', 'LUNE_LUAU_JIT', 'CATMIO_ENGINE_TIMEOUT'} | ({'LD_LIBRARY_PATH'} if os.environ.get('LD_LIBRARY_PATH') else set()))
         self.assertEqual(env['LUNE_LUAU_JIT'], '0')
         # cwd is the throwaway job directory, and the engine's tree was staged
         # into it (symlinked API dump, diagnostics dir) before the spawn.
         apidump_symlink, misc_dir, job_name = captured['staged']
         self.assertTrue(job_name)
-        self.assertFalse(apidump_symlink)
+        self.assertTrue(apidump_symlink)
         self.assertTrue(misc_dir)
-        self.assertIsNone(captured['preexec'])
+        self.assertTrue(callable(captured['preexec']))
 
     def test_child_environment_is_built_not_inherited(self):
         """run_job builds the child env from scratch; inherited vars are dropped."""
@@ -87,8 +88,8 @@ class EngineSandboxTests(unittest.TestCase):
                                      'PATH': '/data/data/com.termux/files/usr/bin'}):
             captured = self._spy_job()
         self.assertEqual(captured['env'],
-                         {'PATH': '/usr/bin:/bin', 'LUNE_LUAU_JIT': '0',
-                          'CATMIO_ENGINE_TIMEOUT': '2', 'CATLOG_SANDBOX_CPU': '7'})
+                         {'PATH': '/data/data/com.termux/files/usr/bin',
+                          'LUNE_LUAU_JIT': '0', 'CATMIO_ENGINE_TIMEOUT': '2', **({'LD_LIBRARY_PATH': os.environ['LD_LIBRARY_PATH']} if os.environ.get('LD_LIBRARY_PATH') else {})})
         self.assertNotIn('DISCORD_TOKEN', captured['env'])
         self.assertNotIn('HOME', captured['env'])
 
@@ -104,7 +105,7 @@ class EngineSandboxTests(unittest.TestCase):
     def test_attachment_name_never_becomes_a_path(self):
         """`"; rm -rf ~"` as an upload name stays `input.lua` on disk and in argv."""
         captured = self._spy_job_with_name('"; rm -rf ~.lua')
-        self.assertEqual(captured['cmd'][-2], 'input.lua')
+        self.assertEqual(captured['cmd'][3], 'input.lua')
 
     def _spy_job_with_name(self, name):
         captured = {}
@@ -117,13 +118,55 @@ class EngineSandboxTests(unittest.TestCase):
             asyncio.run(runner.run_job(b'print("hi")', timeout=5, name=name))
         return captured
 
-    def test_launcher_enforces_resource_limits(self):
-        # Runtime limits are now enforced inside the fail-closed launcher.
-        text = runner.sandbox.LAUNCHER.read_text()
-        for name in ('RLIMIT_CPU', 'RLIMIT_AS', 'RLIMIT_FSIZE', 'RLIMIT_NOFILE'):
-            self.assertIn(name, text)
-        self.assertIn('seccomp_load', text)
-        self.assertIn('libc.syscall(446', text)
+    def test_resource_limits_are_applied(self):
+        """The preexec_fn sets the hard rlimits the engine relies on.
+
+        The limits are verified inside a child process: applying them in this
+        test process would poison every later test (hard limits cannot be
+        raised again without privileges).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / 'input.lua'
+            sample.write_text('print("hi")')
+            with patch('asyncio.create_subprocess_exec') as fake:
+                fake.return_value = _FakeProc()
+                asyncio.run(runner.run_job(b'input', timeout=5, name='sample.lua'))
+                preexec = fake.call_args.kwargs.get('preexec_fn')
+            self.assertTrue(callable(preexec))
+            # The child imports the module itself and applies the same limits
+            # (timeout=5 → cpu cap 5+2), then reports them: no cross-process
+            # closure passing involved. On Android (Termux) the module skips
+            # RLIMIT_AS and RLIMIT_NPROC — Bionic's allocator aborts under
+            # the address-space cap and per-uid limits make NPROC moot — so
+            # the child also reports which of the two variants it applied.
+            child = ('import resource, sys; sys.path.insert(0, %r); '
+                     'import importlib.util; '
+                     'spec = importlib.util.spec_from_file_location("bot.runner", %r); '
+                     'm = importlib.util.module_from_spec(spec); '
+                     'sys.modules["bot.runner"] = m; '
+                     'spec.loader.exec_module(m); '
+                     'apply = m._apply_limits(7); '
+                     'android = apply.__wrapped_android__; apply(); '
+                     'print(resource.getrlimit(resource.RLIMIT_AS)[0], '
+                     'resource.getrlimit(resource.RLIMIT_CPU)[0], '
+                     'resource.getrlimit(resource.RLIMIT_FSIZE)[0], '
+                     'resource.getrlimit(resource.RLIMIT_NPROC)[0], android)'
+                     % (str(ROOT), str(ROOT / 'bot' / 'runner.py')))
+            proc = subprocess.run([sys.executable, '-c', child], capture_output=True,
+                                  text=True, timeout=30)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            as_, cpu, fsize, nproc, android = proc.stdout.split()
+            android = android == 'True'
+            if android:
+                # Termux: only CPU and FSIZE are capped; AS/NPROC keep the
+                # inherited (soft) limits.
+                self.assertEqual(int(cpu), 7)
+                self.assertEqual(int(fsize), 20 * 1024 ** 2)
+            else:
+                self.assertEqual(int(as_), 1024 ** 3)
+                self.assertEqual(int(cpu), 7)
+                self.assertEqual(int(fsize), 20 * 1024 ** 2)
+                self.assertEqual(int(nproc), 64)
 
 
 class PreflightTests(unittest.TestCase):

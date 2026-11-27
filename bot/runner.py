@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import logging
-from catlog import sandbox, stellar_broker
 
 LOG = logging.getLogger("catlog.runner")
 
@@ -108,7 +107,8 @@ def _engine_cmd(input_name: str, output_path: Path, timeout: int) -> list[str]:
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
     if not ENGINE.is_file() or not APIDUMP.is_file():
         raise EngineMissing("the Aspect engine is missing from this checkout")
-    return sandbox.command(output_path.parent, _lune_bin(), input_name, output_path.name)
+    return [str(_lune_bin()), "run", str(ENGINE),
+            input_name, str(output_path)]
 
 
 # Comment-only diagnostic output is not executable code either. Long bracket
@@ -147,11 +147,18 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
     out: list[tuple[str, bytes]] = []
     remaining = max_bytes
     for rel in _DIAGNOSTICS:
-        data = sandbox.read_regular_at(workdir, rel, remaining)
-        if not data:
+        path = workdir / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+            if size > remaining or size == 0:
+                continue
+            data = path.read_bytes()
+        except OSError:
             continue
         remaining -= len(data)
-        out.append((Path(rel).name, data))
+        out.append((path.name, data))
     return out
 
 
@@ -164,8 +171,11 @@ async def run_job(source: bytes, *, timeout: int = 180,
     close the bytes under ``discord.File`` and the upload would fail. So the
     bytes are read into memory first, then the directory dies.
 
-    Each job gets a private copy of the necessary engine and data files. The
-    Linux launcher refuses to run unless Landlock and seccomp are enforced.
+    The engine resolves ``core/io/apidump.json`` relative to the process cwd,
+    so the job directory gets a ``core/`` tree (a read-only symlink to
+    the checkout's API dump) and the command runs with ``cwd=workdir``: the
+    throwaway directory is only its working directory, not OS isolation.
+    The process can still access files and network available to the bot user.
     """
     import time
 
@@ -177,49 +187,71 @@ async def run_job(source: bytes, *, timeout: int = 180,
         input_path.write_bytes(source)
         output_path = workdir / JOB_OUTPUT
         cmd = _engine_cmd(safe_name, output_path, timeout)
-        # A private copy rather than symlinks: the child cannot follow paths
-        # into the checkout or access another job's files.
-        sandbox.stage(workdir)
-        stellar_enabled = os.environ.get("CATMIO_STELLAR_POST") == "1"
-        env = sandbox.environment(timeout, stellar_enabled)
-        log_file = tempfile.TemporaryFile()
+        # The engine resolves "core/io/apidump.json" relative to the process
+        # cwd, so the job directory gets the Aspect tree: a read-only symlink
+        # to the checkout's API dump, and a scratch dir for its diagnostics.
+        apidump_link = workdir / "core" / "io" / "apidump.json"
+        apidump_link.parent.mkdir(parents=True, exist_ok=True)
+        apidump_link.symlink_to(APIDUMP)
+        # The engine also requires the pure-Luau hash module (its core/io/hash
+        # require path) — same cwd-relative resolution, same read-only symlink.
+        hash_link = workdir / "core" / "io" / "hash"
+        if not hash_link.exists():
+            hash_link.symlink_to(ROOT / "core" / "io" / "hash")
+        # DateTime compatibility uses a local module; stage it alongside hash.
+        datetime_link = workdir / "core" / "io" / "datetime"
+        if not datetime_link.exists():
+            datetime_link.symlink_to(ROOT / "core" / "io" / "datetime")
+        graphemes_link = workdir / "core" / "io" / "graphemes"
+        if not graphemes_link.exists():
+            graphemes_link.symlink_to(ROOT / "core" / "io" / "graphemes")
+        random_link = workdir / "core" / "io" / "random"
+        if not random_link.exists():
+            random_link.symlink_to(ROOT / "core" / "io" / "random")
+        stellar_link = workdir / "core" / "io" / "stellar"
+        if not stellar_link.exists():
+            stellar_link.symlink_to(ROOT / "core" / "io" / "stellar")
+        (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
+        # PATH is inherited (not secret, and Termux lives at /data/data/...),
+        # everything else is dropped: no tokens, proxies or home paths leak in.
+        # LUNE_LUAU_JIT=0 disables Luau's native codegen: `lune run` turns it
+        # on by default, and on some aarch64 hosts (Termux among them) the
+        # generated code traps with SIGTRAP mid-run — silently, since a
+        # native brk produces no stderr. The interpreter is plenty for the
+        # engine's static analysis, so we always decide, never inherit.
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+               "LUNE_LUAU_JIT": "0",
+               "CATMIO_ENGINE_TIMEOUT": os.environ.get("CATMIO_ENGINE_TIMEOUT", str(max(1, timeout - 3)))}
+        # Explicitly opt in: a submitted script can publish its results to
+        # Stellar. No other credentials or settings are passed to the child.
+        if os.environ.get("CATMIO_STELLAR_POST") == "1":
+            env["CATMIO_STELLAR_POST"] = "1"
+        # Native Termux Lune needs the Termux libc++ library directory.
+        if os.environ.get("LD_LIBRARY_PATH"):
+            env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(workdir), env=env,
-            stdin=asyncio.subprocess.DEVNULL, stdout=log_file,
-            stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            limit=1 << 20, start_new_session=True,
+            preexec_fn=_apply_limits(timeout + 2))
         try:
-            await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
-            if proc.pid > 1:
-                try: os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError: pass
-            log_file.seek(0)
-            out, err = log_file.read(1024 * 1024), b""
-            log_file.close()
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
         except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             await proc.wait()
-            log_file.close()
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            data = sandbox.read_regular(output_path, max_output)
+            data = output_path.read_bytes() if output_path.is_file() and output_path.stat().st_size <= max_output else None
             return JobResult(False, "the engine ran out of time", data, "result.lua", [],
                              time.monotonic() - started)
         stdout_text = out.decode("utf-8", "replace")
         stderr_text = err.decode("utf-8", "replace")
         status = redact(_status_line(stdout_text + "\n" + stderr_text))
         reason = _failure_reason(stdout_text, stderr_text)
-        data = sandbox.read_regular(output_path, max_output) or b""
-        if stellar_enabled and "STELLAR BROKER QUEUED" in stdout_text and data:
-            body = sandbox.read_regular_at(workdir, 'core/misc/stellar_post.json', stellar_broker.MAX_BODY)
-            link = await asyncio.to_thread(stellar_broker.submit, body or b'')
-            if link:
-                data += ('\nprint("Stellar result: ' + link + '")\n').encode('ascii')
-        if proc.returncode == 189 or "SECURE SANDBOX UNAVAILABLE:" in stdout_text:
-            return JobResult(False, "secure sandbox unavailable; execution refused", None, "", [],
-                             time.monotonic() - started)
+        data = output_path.read_bytes() if output_path.is_file() else b""
         if proc.returncode:
             return JobResult(False,
                              reason or status or "the engine could not complete the run",

@@ -14162,7 +14162,6 @@ end
 do
 local stellar = _require("./core/io/stellar")
 local stellarEnabled = (proc.env or {}).CATMIO_STELLAR_POST == "1"
-local stellarBroker = (proc.env or {}).CATMIO_STELLAR_BROKER == "1"
 request = function(opts)
     local result
     if stellarEnabled and st._scheduler_running and _type(opts) == "table"
@@ -14173,13 +14172,6 @@ request = function(opts)
         -- the real response link to the trace. Never claim a fake success.
         local saved = {Url = opts.Url, Method = opts.Method, Body = opts.Body}
         st._stellar_job = function()
-            if stellarBroker then
-                local body = stellar.prepare(saved)
-                if not body then return {Success=false, StatusMessage="Stellar body invalid"} end
-                local ok = _pcall(fs.writeFile, "core/misc/stellar_post.json", body)
-                if not ok then return {Success=false, StatusMessage="Stellar broker staging failed"} end
-                return {Success=false, StatusMessage="Stellar broker queued"}
-            end
             return stellar.submit(saved, true, function() return _require("@lune/net") end)
         end
         result = {Body = "", StatusCode = 0, StatusMessage = "Stellar upload queued", Success = false}
@@ -18094,9 +18086,7 @@ function catlog.dumpfile(inpath, outpath)
         local upload_ok, response = _pcall(st._stellar_job)
         host_env._VERSION = saved_version
         st._stellar_job = nil
-        if upload_ok and response and response.StatusMessage == "Stellar broker queued" then
-            _print("STELLAR BROKER QUEUED")
-        elseif upload_ok and response and response.Success then
+        if upload_ok and response and response.Success then
             local json_ok, data = _pcall(serde.decode, "json", response.Body)
             if json_ok and _type(data) == "table" and _type(data.url) == "string"
                 and data.url:match("^https://[^%s]+$") then

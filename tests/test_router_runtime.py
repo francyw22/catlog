@@ -57,7 +57,7 @@ class RouterRuntimeTests(unittest.TestCase):
             with patch.object(router, 'LUNE', exe):
                 ok, reason, _, _ = router.run(source, root/'out.lua', engine='envlog')
             self.assertFalse(ok)
-            self.assertIn('Secure sandbox unavailable', reason)
+            self.assertIn('Unable to start', reason)
             self.assertNotIn(str(root), reason)
 
     def test_lune_stack_footer_is_not_the_user_error(self):

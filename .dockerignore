@@ -11,9 +11,3 @@ v1sexy/formatted.lua
 v1sexy/inlined.lua
 v1sexy/localified.lua
 v1sexy/igbro.lua
-.git/
-.env.*
-uploads/
-logs*/
-core/misc/
-core/io/dumped_output.lua

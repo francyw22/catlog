@@ -75,18 +75,16 @@ print("queued")''')
                                    cwd=tmp, env=env, capture_output=True, text=True, timeout=20)
                 self.assertIn('COROUTINE ERROR', p.stdout)
                 self.assertIn('Stellar result: https://trystellar.wtf/results/test.lua', out.read_text())
-                # The secure bot worker must never contact a script-selected
-                # localhost endpoint, even when Stellar is enabled.
+                # Exercise the Discord job staging/flag pass-through too. The
+                # script failure must not discard the partial file with link.
                 with patch.object(runner, 'ROOT', tmp), \
                      patch.object(runner, 'ENGINE', tmp / 'main.luau'), \
                      patch.object(runner, 'APIDUMP', tmp / 'core/io/apidump.json'), \
                      patch.object(runner, 'LUNE', ROOT / 'lune'), \
                      patch.dict(os.environ, {'CATMIO_STELLAR_POST': '1'}):
-                    before = len(Handler.received)
                     result = asyncio.run(runner.run_job(script.read_bytes(), timeout=30))
                 self.assertFalse(result.ok)
-                self.assertEqual(len(Handler.received), before)
-                self.assertNotIn(b'Stellar result: https://trystellar.wtf/results/test.lua', result.output)
+                self.assertIn(b'Stellar result: https://trystellar.wtf/results/test.lua', result.output)
                 Handler.status = 500
                 p = subprocess.run([str(ROOT / 'lune'), 'run', 'main.luau', str(script), str(out)],
                                    cwd=tmp, env=env, capture_output=True, text=True, timeout=20)
