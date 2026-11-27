@@ -3610,13 +3610,22 @@ local function cleanpath(txt)
             end
         end
     end
-    txt = txt:gsub('[^%s"]+%.luau:%d+:?', "")
-    txt = txt:gsub('[^%s"]+%.lua:%d+:?', "")
-    txt = txt:gsub('[^%s"]+catlog:%d+:?', "")
-    txt = txt:gsub('[^%s"]+catlog:%d+:?', "")
+    -- Avoid quadratic backtracking over a large minified loadstring. First
+    -- check for the literal suffix, then match once per whitespace token.
+    local function strip_token_pattern(text, marker, pattern)
+        if not text:find(marker, 1, true) then return text end
+        return (text:gsub('[^%s"]+', function(token)
+            return (token:gsub(pattern, ""))
+        end))
+    end
+    txt = strip_token_pattern(txt, ".luau:", '^[^%s"]+%.luau:%d+:?')
+    txt = strip_token_pattern(txt, ".lua:", '^[^%s"]+%.lua:%d+:?')
+    txt = strip_token_pattern(txt, "catlog:", '^[^%s"]+catlog:%d+:?')
     txt = txt:gsub('rootcatlog:%d+:?', "")
-    txt = txt:gsub('[^%s"]+[Aa]spect[^%s"]*:%d+:?', "")
-    txt = txt:gsub("Isolates/.*:%d+:?", "")
+    if txt:find("Aspect", 1, true) or txt:find("aspect", 1, true) then
+        txt = strip_token_pattern(txt, "spect", '^[^%s"]+[Aa]spect[^%s"]*:%d+:?')
+    end
+    if txt:find("Isolates/", 1, true) then txt = txt:gsub("Isolates/.*:%d+:?", "") end
     return txt
 end
 local function clean_traceback(tb)
@@ -5416,7 +5425,9 @@ local function resolve_buf_name(buf)
 end
 local function get_buf_str(buf)
     if isproxy(buf) and st.propstore[buf] and st.propstore[buf]._bufstr then
-        return st.propstore[buf]._bufstr
+        local props = st.propstore[buf]
+        if props._bufnative then return _native_buffer.tostring(props._bufnative) end
+        return props._bufstr
     elseif _type(buf) == "string" then
         return buf
     end
@@ -16552,7 +16563,20 @@ _G.PathWaypoint = PathWaypoint
 _G.Faces = Faces
 _G.Axes = Axes
 -- Luau vector is a separate optional library, not the Roblox Vector3 constructor.
-_G.vector = _native_vector
+if _type(_native_vector) == "function" then
+    -- Lune 0.8 exposes the native constructor directly, newer Lune exposes
+    -- the Luau vector library. Keep both vector(...) and vector.create(...).
+    _G.vector = _setmt({
+        create = _native_vector,
+        magnitude = function(v) return (v.x * v.x + v.y * v.y + v.z * v.z) ^ 0.5 end,
+        zero = _native_vector(0, 0, 0),
+        one = _native_vector(1, 1, 1),
+    }, {
+        __call = function(_, ...) return _native_vector(...) end,
+    })
+else
+    _G.vector = _native_vector
+end
 _G.SecurityCapabilities = SecurityCapabilities
 _G.loadstring = loadstring
 _G.load = load
@@ -16749,22 +16773,25 @@ do
         if not isproxy(value) or not st.propstore[value] or _type(st.propstore[value]._bufstr) ~= "string" then
             _err("buffer expected", 3)
         end
-        return native.fromstring(st.propstore[value]._bufstr)
+        local props = st.propstore[value]
+        if not props._bufnative then props._bufnative = native.fromstring(props._bufstr) end
+        return props._bufnative
     end
-    local function make_buffer(bytes, expr)
+    local function make_buffer(buffer_value, expr)
         local proxy = mkpx("buffer", false)
-        st.propstore[proxy]._bufstr = bytes
+        st.propstore[proxy]._bufstr = "" -- marker; materialize bytes only when needed
+        st.propstore[proxy]._bufnative = buffer_value
         local v = mkvar(proxy, "buf")
         out("local " .. v .. " = " .. expr)
         return proxy
     end
     _G.buffer.create = function(size)
         local b = native.create(size)
-        return make_buffer(native.tostring(b), "buffer.create(" .. ser(size) .. ")")
+        return make_buffer(b, "buffer.create(" .. ser(size) .. ")")
     end
     _G.buffer.fromstring = function(value)
         local b = native.fromstring(value)
-        return make_buffer(native.tostring(b), "buffer.fromstring(" .. ser(value) .. ")")
+        return make_buffer(b, "buffer.fromstring(" .. ser(value) .. ")")
     end
     _G.buffer.tostring = function(b) return native.tostring(get_buffer(b)) end
     _G.buffer.len = function(b) return native.len(get_buffer(b)) end
@@ -16776,7 +16803,6 @@ do
             local nb = get_buffer(b)
             local args = _pack(...)
             native[name](nb, _unpack(args, 1, args.n))
-            st.propstore[b]._bufstr = native.tostring(nb)
             local recorded = { ser(b) }
             for i = 1, args.n do table.insert(recorded, ser(args[i])) end
             out("buffer." .. name .. "(" .. table.concat(recorded, ", ") .. ")")
@@ -16791,7 +16817,6 @@ do
             local nb = get_buffer(b)
             local args = _pack(...)
             native.writebits(nb, _unpack(args, 1, args.n))
-            st.propstore[b]._bufstr = native.tostring(nb)
             local recorded = {ser(b)}
             for i = 1, args.n do table.insert(recorded, ser(args[i])) end
             out("buffer.writebits(" .. table.concat(recorded, ", ") .. ")")
@@ -16801,7 +16826,6 @@ do
         local dst = get_buffer(target)
         local src = target == source and dst or get_buffer(source)
         native.copy(dst, targetOffset, src, sourceOffset, count)
-        st.propstore[target]._bufstr = native.tostring(dst)
         local recorded = { ser(target), ser(targetOffset), ser(source) }
         if sourceOffset ~= nil or count ~= nil then table.insert(recorded, ser(sourceOffset)) end
         if count ~= nil then table.insert(recorded, ser(count)) end
