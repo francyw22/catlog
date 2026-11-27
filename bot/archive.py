@@ -23,6 +23,7 @@ import io
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
+from catlog.file_policy import protected_name
 
 PER_FILE = 2 * 1024 * 1024          # 2 MB of text is already a huge script
 TOTAL = 6 * 1024 * 1024
@@ -107,6 +108,9 @@ def read_zip(data: bytes) -> Archive:
             safe = _safe_member(info.filename)
             if safe is None:
                 archive.skipped.append(f"unsafe path refused: {info.filename!r}")
+                continue
+            if protected_name(safe):
+                archive.skipped.append("protected filename, skipped")
                 continue
             if not safe.lower().endswith(SCRIPT_SUFFIXES):
                 archive.skipped.append(f"not a text script, skipped: {info.filename!r}")

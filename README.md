@@ -121,17 +121,15 @@ Other HTTP mock paths retain their previous behavior. Existing `game:HttpGet`
 and other parts of the engine are not a complete network or security sandbox.
 The service controls link availability and its own handling of submitted data.
 
-### Output word filter and security limitation
+### File names and security limitation
 
-The Discord bots remove lines containing selected leak-related terms (such as
-`DISCORD_TOKEN`, `authorization`, `webhook`, `getenv`, `readfile`, and
-`writefile`) or the bot's exact token before sending text attachments. Binary
-and non-UTF-8 attachments cannot be inspected and are omitted. When filtering
-occurs, the Discord message warns that the output may be incomplete or invalid;
-no filter notes are inserted into the Lua file. The modern bot also filters
-`.get`, ZIP extras and recovered artifacts. This is a best-effort text filter,
-not a sandbox: it cannot detect encoded, split, renamed, or previously sent
-secrets and does not prevent the executed program from reading files, using the
-network or leaking data directly. Do not run untrusted scripts on a device that
-contains secrets. Legacy Prometheus and network fetching have their original
-pre-hardening behavior. Stellar remains opt-in and can publish data externally.
+The Discord bot does not send the specifically named files `.env` and
+`.main.luau`. Its virtual executor filesystem also rejects these names.
+Other code is not redacted by keyword. This is not system isolation: renamed,
+encoded, or indirectly accessed files are not protected, and a script with
+network access can transmit data directly. Never use untrusted scripts on a
+host containing secrets. Executor `request`, `syn.request`, `http.request`, `game:HttpGet` and
+`game:HttpPost` use real HTTP. Set `CATLOG_HTTP=off` to disable these script
+requests. Stellar's special submission remains explicitly opt-in. A script can
+send data to external services and reach local addresses; keep secrets off the
+host and only run scripts you trust.

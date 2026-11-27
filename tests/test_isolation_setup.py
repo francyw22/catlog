@@ -163,7 +163,7 @@ class EngineSandboxTests(unittest.TestCase):
                 self.assertEqual(int(cpu), 7)
                 self.assertEqual(int(fsize), 20 * 1024 ** 2)
             else:
-                self.assertEqual(int(as_), 1024 ** 3)
+                self.assertEqual(int(as_), 4 * 1024 ** 3)
                 self.assertEqual(int(cpu), 7)
                 self.assertEqual(int(fsize), 20 * 1024 ** 2)
                 self.assertEqual(int(nproc), 64)

@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit, urljoin
 
 import aiohttp
+from catlog.file_policy import protected_url
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_REDIRECTS = 3
@@ -107,6 +108,8 @@ def validate_url(url: str) -> str:
     """A fixed sentence describing why this URL may not be fetched, or ''."""
     if mode() == "off":
         return "fetching links is turned off on this bot; attach the file instead"
+    if protected_url(url):
+        return "that filename is protected"
     try:
         parts = urlsplit(url.strip())
     except ValueError:

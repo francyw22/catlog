@@ -85,7 +85,7 @@ def _apply_limits(cpu_cap: int):
     def apply():
         import resource
         if not android:
-            resource.setrlimit(resource.RLIMIT_AS, (1024 ** 3, 1024 ** 3))
+            resource.setrlimit(resource.RLIMIT_AS, (4 * 1024 ** 3, 4 * 1024 ** 3))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_cap, cpu_cap))
         resource.setrlimit(resource.RLIMIT_FSIZE, (20 * 1024 ** 2, 20 * 1024 ** 2))
         if not android:
@@ -226,6 +226,9 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # Stellar. No other credentials or settings are passed to the child.
         if os.environ.get("CATMIO_STELLAR_POST") == "1":
             env["CATMIO_STELLAR_POST"] = "1"
+        # Operator can disable the otherwise real HTTP bridge per deployment.
+        if os.environ.get("CATLOG_HTTP") == "off":
+            env["CATLOG_HTTP"] = "off"
         # Native Termux Lune needs the Termux libc++ library directory.
         if os.environ.get("LD_LIBRARY_PATH"):
             env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]

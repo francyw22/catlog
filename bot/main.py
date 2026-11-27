@@ -23,7 +23,6 @@ Security rules enforced here
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 import hashlib
 import io
 import logging
@@ -39,7 +38,7 @@ from discord.ext import commands
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catlog.redact import clean_output  # noqa: E402
 from catlog.output import brand_lua, random_name, FAILURE_MESSAGE  # noqa: E402
-from catlog.leak_filter import filter_output  # noqa: E402
+from catlog.file_policy import protected_name, protected_url  # noqa: E402
 
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
@@ -174,7 +173,11 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
     url = find_url(_strip_code(ctx.message.content))
     if not url:
         return None, "", "nothing to work on"
+    if protected_url(url):
+        return None, "", "That filename is protected"
     result = await fetch(url, max_bytes=MAX_ATTACHMENT_BYTES)
+    if result.ok and protected_url(result.url):
+        return None, "", "That filename is protected"
     if not result.ok or result.data is None:
         return None, url, result.error or "that link could not be fetched"
     name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
@@ -187,6 +190,8 @@ def _strip_code(content: str) -> str:
 
 
 async def _download(attachment: discord.Attachment) -> bytes | None:
+    if protected_name(attachment.filename):
+        return None
     suffix = "." + attachment.filename.rsplit(".", 1)[-1].lower() if "." in attachment.filename else ""
     if suffix not in ALLOWED:
         return None
@@ -319,30 +324,14 @@ def register(b: CatLogBot) -> None:
                                       max_output=b.cfg.max_output_bytes,
                                       name=source_name if "." in source_name else "input.lua")
                 payload = result.output
-                filtered = False
                 if payload:
-                    original = payload
-                    payload, filtered = filter_output(original, secrets=(b.cfg.token,))
-                    if payload is not None:
-                        try:
-                            cleaned = clean_output(original.decode("utf-8")).encode("utf-8")
-                        except Exception:                      # noqa: BLE001
-                            LOG.warning("could not strip comments; keeping original formatting")
-                            cleaned = original
-                        payload, changed = filter_output(cleaned, secrets=(b.cfg.token,))
-                        filtered |= changed
-                        payload = brand_lua(payload)
-                clean_extras = []
-                for name, blob in extras:
-                    safe_blob, changed = filter_output(blob, secrets=(b.cfg.token,))
-                    filtered |= changed
-                    if safe_blob is not None:
-                        clean_extras.append((name, safe_blob))
-                extras = clean_extras
-                display_result = replace(result, output=payload)
-                embed = _result_embed(display_result, source_name, b.cfg)
-                if filtered and not payload:
-                    embed.add_field(name="Output filter", value="A binary or non-UTF-8 result was omitted.", inline=False)
+                    try:
+                        payload = clean_output(payload.decode("utf-8", "replace")).encode("utf-8")
+                    except Exception:  # noqa: BLE001
+                        LOG.warning("could not strip comments; preserving output")
+                    payload = brand_lua(payload)
+                extras = [(name, blob) for name, blob in extras if not protected_name(name)]
+                embed = _result_embed(result, source_name, b.cfg)
                 if extras:
                     embed.add_field(
                         name="From the same zip",
@@ -355,8 +344,7 @@ def register(b: CatLogBot) -> None:
                         inline=False)
                 if payload:
                     files = _result_files(payload, result.output_name or "catlog_result.lua")
-                    # Discord allows 10 files per message. Extras were filtered
-                    # before they were attached.
+                    # Discord allows 10 files per message.
                     for name, blob in extras[:max(0, 10 - len(files))]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
                     if result.ok:
@@ -365,22 +353,15 @@ def register(b: CatLogBot) -> None:
                                    f"`{len(payload)/1024:.1f} KB` · `{result.seconds:.2f}s`")
                     else:
                         content = f"**`{files[0].filename}`**\n\n{FAILURE_MESSAGE}"
-                    if filtered:
-                        content += "\nSome lines were removed or binary attachments omitted by the output filter; code may be incomplete."
                     await ctx.reply(content=content, files=files, mention_author=False)
                     await thinking.delete()
                 else:
                     if result.recovered:
-                        recovered = [filter_output(blob, secrets=(b.cfg.token,))
-                                     for _, blob in result.recovered[:10]]
-                        files = [discord.File(fp=io.BytesIO(safe), filename=random_name(name))
-                                 for (name, _), (safe, _) in zip(result.recovered[:10], recovered)
-                                 if safe is not None]
+                        files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
+                                 for name, blob in result.recovered[:10] if not protected_name(name)]
                         if files:
-                            note = "Recovered runtime artifacts (not necessarily original source)."
-                            if any(changed for _, changed in recovered):
-                                note += " Some lines were removed or binary attachments omitted by the output filter."
-                            await ctx.reply(content=note, files=files, mention_author=False)
+                            await ctx.reply(content="Recovered runtime artifacts (not necessarily original source):",
+                                            files=files, mention_author=False)
                     await thinking.edit(embed=embed)
         finally:
             b.busy.discard(ctx.author.id)
@@ -448,6 +429,9 @@ def register(b: CatLogBot) -> None:
                 "It sends you the file exactly as the server gave it.",
                 fields=[("Links", ui.link_lines(b.links) or "—", False)]))
             return
+        if protected_url(url):
+            await ctx.reply(embed=ui.embed("Not sent", "That filename is protected.", colour=ui.WARN))
+            return
         refusal = b.check_user(ctx.author.id)
         if refusal:
             await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
@@ -461,16 +445,14 @@ def register(b: CatLogBot) -> None:
                                                    colour=ui.WARN))
                     return
                 name = (result.url.rstrip("/").rsplit("/", 1)[-1] or "script.lua").split("?")[0]
-                safe_data, changed = filter_output(result.data, secrets=(b.cfg.token,))
-                if safe_data is None:
-                    await ctx.reply(embed=ui.embed("Not sent", "The output filter cannot inspect this binary file.", colour=ui.WARN))
+                if protected_url(result.url):
+                    await ctx.reply(embed=ui.embed("Not sent", "That filename is protected.", colour=ui.WARN))
                     return
-                footer = ("Some lines were removed by the output filter; code may be incomplete." if changed
-                          else "Sent as received · .l to run it through CatLog")
                 await ctx.reply(
                     embed=ui.embed("Fetched", f"`{ui.clip(name, 200)}` · "
-                                   f"{ui.human_bytes(len(safe_data))}", footer=footer),
-                    file=discord.File(fp=io.BytesIO(safe_data), filename=random_name(name)))
+                                   f"{ui.human_bytes(len(result.data))}",
+                                   footer="Sent exactly as received · .l to run it through CatLog"),
+                    file=discord.File(fp=io.BytesIO(result.data), filename=random_name(name)))
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()

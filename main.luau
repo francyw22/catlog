@@ -994,6 +994,41 @@ end
 
 local _setfenv = setfenv
 local _getfenv = getfenv
+
+-- Real HTTP is intentionally available to submitted scripts. This is not an
+-- isolation boundary. The host must not run untrusted code with secrets.
+local function perform_script_http(opts)
+    if (proc.env or {}).CATLOG_HTTP == "off" then
+        return {Body="", StatusCode=0, StatusMessage="HTTP disabled", Headers={}, Success=false}
+    end
+    if _type(opts) ~= "table" or _type(opts.Url) ~= "string"
+        or not opts.Url:lower():match("^https?://") then
+        return {Body="", StatusCode=0, StatusMessage="Invalid HTTP request", Headers={}, Success=false}
+    end
+    -- Best-effort literal URL-path check, not a filesystem boundary.
+    local path = opts.Url:match("^[%a][%w+.-]*://[^/]+(/[^?#]*)") or ""
+    path = path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+    for part in path:gmatch("[^/]+") do
+        if part:lower() == ".env" or part:lower() == ".main.luau" then
+            return {Body="", StatusCode=0, StatusMessage="Protected filename", Headers={}, Success=false}
+        end
+    end
+    local env = _getfenv(0)
+    local previous = env._VERSION
+    env._VERSION = "Lune 0"
+    local ok, response = _pcall(function()
+        return _require("@lune/net").request({url=opts.Url, method=opts.Method or "GET",
+            headers=opts.Headers or {}, body=opts.Body})
+    end)
+    env._VERSION = previous
+    if not ok or (_type(response) ~= "table" and _type(response) ~= "userdata") then
+        return {Body="", StatusCode=0, StatusMessage="HTTP request failed", Headers={}, Success=false}
+    end
+    local code = response.statusCode or 0
+    return {Body=response.body or "", StatusCode=code,
+        StatusMessage=response.statusMessage or "", Headers=response.headers or {},
+        Success=code >= 200 and code < 300}
+end
 local dbg = debug or {}
 local _getinfo = dbg.getinfo
 local _traceback = dbg.traceback
@@ -3711,7 +3746,19 @@ local function out(str, noind)
             print(ln)
         end
     end
-    checkpoint_trace(false)
+    -- Filesystem writes yield in Lune. Checkpoint from the host scheduler,
+    -- never inside a manually resumed script coroutine; otherwise an async
+    -- HTTP wait can cause the script coroutine to resume prematurely.
+    if st._executing_script then
+        -- __index / __newindex and some C callbacks cannot yield. Leave the
+        -- checkpoint pending until a yieldable observation or scheduler turn.
+        if _cor.isyieldable and _cor.isyieldable() and
+            (not st._checkpoint_time or os.clock() - st._checkpoint_time >= 0.5) then
+            _cor.yield("catlog_checkpoint")
+        end
+    else
+        checkpoint_trace(false)
+    end
 end
 local function note(str)
     out("-- " .. _tostring(str or ""))
@@ -5203,7 +5250,16 @@ local function run_task_item(item)
     st.pending_iter = 0
     local od = st.cf_depth
     st.cf_depth = 0
+    st._executing_script = true
     local res = { _cor.resume(thread, _unpack(args)) }
+    st._executing_script = false
+    while res[1] and (res[2] == "catlog_http" or res[2] == "catlog_checkpoint") do
+        local value = nil
+        if res[2] == "catlog_http" then value = perform_script_http(res[3]) else checkpoint_trace(false) end
+        st._executing_script = true
+        res = { _cor.resume(thread, value) }
+        st._executing_script = false
+    end
     st.cf_depth = od
     while st.pending_iter and st.pending_iter > 0 do
         st.ind = st.ind - 1
@@ -8087,77 +8143,19 @@ methods.ChangeState = function(self, state)
     end
 end
 methods.HttpGet = function(self, url)
-    local pn = "game"
     local url_str = safestr(url)
     st.last_url = url_str
-    local seed = math.floor((os.clock() * 1000000) % 100000000)
-    math.randomseed(seed)
-    local r_ip = string.format(
-        "%d.%d.%d.%d",
-        math.random(1000, 9999),
-        math.random(1000, 9999),
-        math.random(1000, 9999),
-        math.random(1000, 9999)
-    )
-    local fake_responses = {
-        ["ipinfo.io"] = '{"ip":"'
-            .. r_ip
-            .. '","hostname":"dynamic.ip.resolver","city":"Chicago","region":"Illinois","country":"US","org":"AS7922 Comcast Cable Communications, LLC"}',
-        ["api.ipify.org"] = '{"ip":"' .. r_ip .. '"}',
-        ["ip-api.com"] = '{"status":"success","message":"","proxy":false,"hosting":false,"query":"'
-            .. r_ip
-            .. '"}',
-        ["checkip.amazonaws.com"] = r_ip,
-        ["icanhazip.com"] = r_ip,
-        ["ipecho.net"] = r_ip,
-        ["myip.com"] = '{"ip":"' .. r_ip .. '"}',
-        ["whatismyipaddress.com"] = '{"ip":"' .. r_ip .. '"}',
-        ["vpnapi.io"] = '{"ip":"'
-            .. r_ip
-            .. '","security":{"vpn":false,"proxy":false,"tor":false,"relay":false}}',
-        ["proxycheck.io"] = '{"'
-            .. r_ip
-            .. '":{"status":"ok","proxy":"no","type":"Residential"}}',
-        ["iphub.info"] = '{"ip":"' .. r_ip .. '","countryCode":"US","block":0}',
-    }
-    for pat, fake_body in _pairs(fake_responses) do
-        if url_str:find(pat, 1, true) then
-            st._silent_json = true
-            return fake_body
-        end
-    end
-    local ok, net = _pcall(nett)
-    if ok and net then
-        local request_ok, response = _pcall(net.request, url_str)
-        if request_ok and response.statusCode == 200 then
-            out(string.format('local httpres = game:HttpGet("%s")', url_str))
-            return response.body
-        end
-    end
-    local r = mkpx("HttpResult", false)
-    local v = mkvar(r, "httpres")
-    out(string.format('local %s = game:HttpGet("%s")', v, url_str))
-    st.reg[r] = v
-    local rmt = _getmt(r)
-    rmt.__call = function(t, ...)
-        return r
-    end
+    out("local httpres = game:HttpGet(" .. q(url_str) .. ")")
+    local res = request({Url=url_str, Method="GET", _CatlogWrapped=true})
+    if res.Success then return res.Body end
+    error("HttpGet failed: " .. _tostring(res.StatusMessage), 2)
 end
 methods.HttpPost = function(self, url, data)
-    local pn = "game"
-    local r = mkpx("HttpResult", false)
-    local v = mkvar(r, "httpres")
-    out(
-        string.format(
-            'local %s = %s:HttpPost("%s", %s)',
-            v,
-            pn,
-            safestr(url),
-            ser(data)
-        )
-    )
-    st.reg[r] = v
-    return r
+    local url_str = safestr(url)
+    out("local httpres = game:HttpPost(" .. q(url_str) .. ", " .. ser(data) .. ")")
+    local res = request({Url=url_str, Method="POST", Body=data, _CatlogWrapped=true})
+    if res.Success then return res.Body end
+    error("HttpPost failed: " .. _tostring(res.StatusMessage), 2)
 end
 methods.PromptProductPurchase = function(
     self,
@@ -13832,6 +13830,10 @@ task = _setmt({
         local od = st.cf_depth
         st.cf_depth = 0
         local res = { _cor.resume(thread, _unpack(args)) }
+        while res[1] and (res[2] == "catlog_http" or res[2] == "catlog_checkpoint") do
+            local response = _cor.yield(res[2], res[3])
+            res = { _cor.resume(thread, response) }
+        end
         st.cf_depth = od
         while st.cf_depth > 0 do
             st.ind = st.ind - 1
@@ -13981,7 +13983,9 @@ local function virtual_path(path)
     end
     local parts = {}
     for part in s:gmatch("[^/]+") do
-        if part == ".." then error("path rejected", 2) end
+        if part == ".." or part:lower() == ".env" or part:lower() == ".main.luau" then
+            error("path rejected", 2)
+        end
         if part ~= "." then table.insert(parts, part) end
     end
     if #parts == 0 then error("path rejected", 2) end
@@ -14188,27 +14192,21 @@ request = function(opts)
     end
     if _type(opts) ~= "table" then
         out(string.format("request(%s)", ser(opts)))
-        return {
-            Body = "",
-            StatusCode = 0,
-            StatusMessage = "HTTP request not executed by CatLog",
-            Headers = {},
-            Success = false,
-        }
+        return {Body="", StatusCode=0, StatusMessage="Invalid HTTP request", Headers={}, Success=false}
     end
-    st._offline_request = true
-    local url = _type(opts.Url) == "string" and opts.Url or ""
-    local method = _type(opts.Method) == "string" and opts.Method or "GET"
-    out(string.format('request({Url="%s", Method="%s"})', url, method))
-    -- The default request implementation logs but does not send. Never
-    -- report a fabricated HTTP 200 or hand fake source code to loadstring.
-    return {
-        Body = "",
-        StatusCode = 0,
-        StatusMessage = "HTTP request not executed by CatLog",
-        Headers = {},
-        Success = false,
-    }
+    if not opts._CatlogWrapped then out("request(" .. ser(opts) .. ")") end
+    local response
+    if st._scheduler_running then
+        if _cor.isyieldable and not _cor.isyieldable() then
+            return {Body="", StatusCode=0, StatusMessage="HTTP cannot await in this callback", Headers={}, Success=false}
+        end
+        response = _cor.yield("catlog_http", opts)
+    else
+        response = perform_script_http(opts)
+    end
+    if not response or not response.Success then st._offline_request = true end
+    return response or {Body="", StatusCode=0, StatusMessage="HTTP request failed", Headers={}, Success=false}
+
 end
 syn.http_request = request
 syn.request = request
@@ -16252,12 +16250,23 @@ local hcor = {
         end)
     end,
     wrap = function(f)
-        return _cor.wrap(function(...)
-            return f(...)
-        end)
+        local co = _cor.create(f)
+        return function(...)
+            local res = _pack(_cor.resume(co, ...))
+            while res[1] and (res[2] == "catlog_http" or res[2] == "catlog_checkpoint") do
+                local response = _cor.yield(res[2], res[3])
+                res = _pack(_cor.resume(co, response))
+            end
+            if not res[1] then error(res[2], 2) end
+            return _unpack(res, 2, res.n)
+        end
     end,
     resume = function(co, ...)
         local res = _pack(_cor.resume(co, ...))
+        while res[1] and (res[2] == "catlog_http" or res[2] == "catlog_checkpoint") do
+            local response = _cor.yield(res[2], res[3])
+            res = _pack(_cor.resume(co, response))
+        end
         if not res[1] then
             local e = res[2]
             if _type(e) == "string" and e:match("TIMEOUT") then
@@ -18002,7 +18011,9 @@ function catlog.dumpfile(inpath, outpath)
                 break
             end
             if not main_dead then
+                st._executing_script = true
                 local res = { _cor.resume(co, _unpack(resume_args)) }
+                st._executing_script = false
                 local cok = res[1]
                 if not cok then
                     st._script_error = true
@@ -18022,7 +18033,12 @@ function catlog.dumpfile(inpath, outpath)
                 if _cor.status(co) ~= "dead" then
                     local yield_type = res[2]
                     local yield_val = res[3]
-                    if yield_type == "wait" then
+                    if yield_type == "catlog_checkpoint" then
+                        checkpoint_trace(false)
+                        resume_args = {}
+                    elseif yield_type == "catlog_http" then
+                        resume_args = { perform_script_http(yield_val) }
+                    elseif yield_type == "wait" then
                         local wait_dur = yield_val or 0.03
                         advance_virtual_time(wait_dur)
                         resume_args = { wait_dur, os.clock() }

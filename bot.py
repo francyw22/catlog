@@ -16,7 +16,7 @@ import discord
 import router
 from bot.code import extract_code, FENCE, INLINE
 from catlog.output import brand_lua, random_name, FAILURE_MESSAGE
-from catlog.leak_filter import filter_output
+from catlog.file_policy import protected_name, protected_url
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -127,7 +127,7 @@ async def gather_jobs(message) -> list[dict]:
     jobs, seen = [], set()
     for src in sources:
         for att in getattr(src, "attachments", []):
-            if att.filename.lower().endswith(OK_EXT) and att.id not in seen:
+            if not protected_name(att.filename) and att.filename.lower().endswith(OK_EXT) and att.id not in seen:
                 seen.add(att.id)
                 jobs.append({"name": att.filename, "att": att, "url": None})
 
@@ -143,7 +143,7 @@ async def gather_jobs(message) -> list[dict]:
         outside_code = INLINE.sub("", FENCE.sub("", text))
         for url in URL_RE.findall(outside_code):
             url = url.rstrip(".,)`'\"")
-            if url in CMD_ENGINE or url in seen:
+            if url in CMD_ENGINE or url in seen or protected_url(url):
                 continue
             seen.add(url)
             name = url.split("?")[0].rstrip("/").split("/")[-1] or "script"
@@ -159,10 +159,14 @@ async def fetch_source(job) -> str:
     if job["att"] is not None:
         return (await job["att"].read()).decode("utf-8", "ignore")
     url = _raw_url(job["url"])
+    if protected_url(url):
+        raise ValueError("protected filename")
     headers = {"User-Agent": UA, "Accept": "*/*"}
     async with http.get(url, headers=headers,
                         timeout=aiohttp.ClientTimeout(total=30)) as r:
         r.raise_for_status()
+        if protected_url(str(r.url)):
+            raise ValueError("protected filename")
         ctype = r.headers.get("Content-Type", "").lower()
         if "text/html" in ctype:
             raise ValueError("got an HTML page, not a raw script — use a raw link")
@@ -199,12 +203,7 @@ async def worker():
 
             # All dump engines and input types use the same result format.
             if out_path.is_file() and out_path.stat().st_size > 0:
-                data, filtered = filter_output(out_path.read_bytes(), secrets=(TOKEN,))
-                if data is None:
-                    await safe_reply(message, content="The output filter cannot inspect this binary result; it was not sent.")
-                    await unreact(message, "⏳")
-                    continue
-                data = brand_lua(data)
+                data = brand_lua(out_path.read_bytes())
                 out_name = random_name("result.lua")
                 lines = len(data.splitlines())
                 label = ENGINE_LABEL.get(used, str(used or "engine"))
@@ -215,8 +214,6 @@ async def worker():
                 else:
                     failure_text = reason if reason == router.STATIC_LOADER_ONLY else FAILURE_MESSAGE
                     content = f"**`{out_name}`**\n\n{failure_text}"
-                if filtered:
-                    content += "\nSome lines were removed by the output filter; code may be incomplete."
                 with io.BytesIO(data) as fh:
                     await safe_reply(message, content=content,
                                      file=discord.File(fh, filename=out_name))
