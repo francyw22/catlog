@@ -69,6 +69,22 @@ class DiscordRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('ud', result.stdout.splitlines())
 
+    async def test_user_terminal_error_trace_stops_before_bypass(self):
+        payload = await self._worker_dump(ROOT/'lune', 'terminal-error-user.luau', failed=True)
+        self.assertIn(b'print("lol")', payload)
+        self.assertIn(b'error(', payload)
+        self.assertNotIn(b'error bypass', payload)
+        import tempfile
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp)/'trace.luau'
+            trace.write_bytes(payload)
+            result = subprocess.run([str(ROOT/'lune'), 'run', str(trace)], cwd=ROOT,
+                                    capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout.splitlines(), ['lol'])
+            self.assertIn('ok', result.stdout + result.stderr)
+
     async def test_worker_attaches_trace_after_error(self):
         payload = await self._worker_dump(ROOT/'lune', 'discord-error-check.luau', failed=True)
         self.assertIn(b'print("before error")', payload)

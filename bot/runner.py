@@ -278,6 +278,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
             return JobResult(False, "static loader recovered; an HTTP request was not executed and the result is incomplete",
                              data if len(data) <= max_output and payload_has_code(data) else None,
                              "result.lua", [], time.monotonic() - started)
+        if any(line.startswith("STATIC LOADER ONLY: execution stopped before dynamic loading;") for line in diagnostics):
+            return JobResult(False, "static loader recovered; execution stopped before dynamic loading and the result is incomplete",
+                             data if len(data) <= max_output and payload_has_code(data) else None,
+                             "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
