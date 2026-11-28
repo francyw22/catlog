@@ -16416,7 +16416,11 @@ _G.xpcall = xpcall
 _G.error = _err
 local _assert = assert
 assert = function(v, ...)
-    if get_current_script_line() then
+    -- This successful environment guard was already evaluated by the script.
+    -- Avoid emitting the synthetic, constant no-op; still run native assert.
+    -- Never filter source, other strings, failing assertions, or other checks.
+    local env_guard = v == true and _select("#", ...) == 1 and _select(1, ...) == "env"
+    if not env_guard and get_current_script_line() then
         local sargs = { ser(v) }
         local n = select("#", ...)
         for i = 1, n do

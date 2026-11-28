@@ -23,6 +23,21 @@ chmod +x lune lute
 
 Set the Discord settings in `.env`. On Linux, `HOOKOP_BIN` should be `lute`, not `lute.exe`.
 
+For `python3 bot.py bot`, keep your existing `CHANNEL_ID` and add more channels
+as a comma-separated list in `CHANNEL_IDS`, for example:
+
+```dotenv
+CHANNEL_ID=YOUR_EXISTING_CHANNEL_ID
+CHANNEL_IDS=1570100656994521150,ANOTHER_CHANNEL_ID
+```
+
+Replace the placeholders with numeric Discord channel IDs, with no quotes or
+brackets, and omit extra placeholders if not needed. The bot listens to the
+union of `CHANNEL_ID` and `CHANNEL_IDS`; restart it after editing `.env`.
+Do not put your actual `.env` or token in Git or chat. The alternate bot reads
+these settings from its process environment; when neither variable is set,
+that entrypoint retains its previous behavior of accepting any channel.
+
 ## Run
 
 Use the interactive menu with:
@@ -57,6 +72,8 @@ print("hello")
 The resulting file records operations observed while executing in CatLog's
 mock environment. It is not necessarily the original source, a complete
 execution, or the behavior of real Roblox; untaken branches are not recovered.
+The tracer omits the synthetic `assert(true, "env")` guard after it succeeds; the
+original assertion still executes, and static source is never filtered.
 Protected calls still run during tracing, but CatLog no longer adds synthetic
 `pcall`/`xpcall` wrappers to the output. Some `do ... end` scopes are inserted
 to keep large traces within Luau's local-variable limit. Without the original

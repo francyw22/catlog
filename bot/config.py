@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from catlog.channel_policy import channel_ids
 
 
 def _int(name: str, default: int, low: int = 1, high: int = 10 ** 6) -> int:
@@ -70,6 +71,7 @@ class Config:
     # BOT_NO_RATELIMIT (comma-separated Discord user ids); the repository
     # owner is always included so the bot can never lock them out of it.
     no_ratelimit_ids: frozenset[int] = field(default_factory=frozenset)
+    channel_ids: frozenset[int] = field(default_factory=frozenset)
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -79,6 +81,11 @@ class Config:
                 "DISCORD_TOKEN is not set. Put it in .env (see .env.example) or the environment."
             )
         guild = os.environ.get("GUILD_ID", "").strip()
+        try:
+            allowed_channels = channel_ids(os.environ.get("CHANNEL_ID", ""),
+                                           os.environ.get("CHANNEL_IDS", ""))
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         return cls(
             token=token,
             guild_id=_int("GUILD_ID", 0, 0, 10 ** 20) or None if guild else None,
@@ -96,6 +103,7 @@ class Config:
             log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
             extra_links=_csv("EXTRA_LINKS"),
             no_ratelimit_ids=_ids("BOT_NO_RATELIMIT", default=(209741563213905920,)),
+            channel_ids=allowed_channels,
         )
 
     def links(self) -> dict[str, str]:

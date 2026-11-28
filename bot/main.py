@@ -98,6 +98,15 @@ class CatLogBot(commands.Bot):
         self.cooldown: dict[int, float] = {}
         self.links = cfg.links()
 
+    async def on_message(self, message: discord.Message) -> None:
+        # An unset allowlist retains this bot's previous unrestricted behavior.
+        # When set, ignore messages from every channel outside the allowlist.
+        if message.author.bot:
+            return
+        if self.cfg.channel_ids and message.channel.id not in self.cfg.channel_ids:
+            return
+        await self.process_commands(message)
+
     async def on_ready(self) -> None:
         LOG.info("logged in as %s (%s)", self.user, getattr(self.user, "id", "?"))
         if not self.intents.message_content:

@@ -17,6 +17,7 @@ import router
 from bot.code import extract_code, FENCE, INLINE
 from catlog.output import brand_lua, prepare_output, random_name, failure_message
 from catlog.file_policy import protected_name, protected_url
+from catlog.channel_policy import channel_ids
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -35,7 +36,11 @@ def _env(key: str, default: str = "") -> str:
 
 TOKEN      = _env("DISCORD_TOKEN", "ur bot token")
 # Configure the channel explicitly in .env; do not embed a real channel ID in source.
-CHANNEL_ID = int(_env("CHANNEL_ID", "0"))
+CHANNEL_ID = int(_env("CHANNEL_ID", "0") or "0")
+try:
+    CHANNEL_IDS = channel_ids("", _env("CHANNEL_IDS", ""))
+except ValueError as exc:
+    raise SystemExit(str(exc)) from exc
 PREFIX     = _env("PREFIX", ".l")
 TIMEOUT    = int(_env("TIMEOUT", "300"))
 SUPPORT_URL = _env("SUPPORT_SERVER", "https://discord.gg/2aDSEyhcq").strip() or "https://discord.gg/2aDSEyhcq"
@@ -258,7 +263,7 @@ async def on_ready():
     bot.loop.create_task(worker())
     await bot.change_presence(activity=discord.Activity(
         type=discord.ActivityType.watching, name=f"{PREFIX} · dumps"))
-    print(f"online as {bot.user} · channel {CHANNEL_ID}")
+    print(f"online as {bot.user} · channels {sorted({CHANNEL_ID, *CHANNEL_IDS} - {0})}")
 
 
 async def enqueue(message, jobs, engine):
@@ -330,7 +335,7 @@ class EnginePicker(discord.ui.View):
 
 @bot.event
 async def on_message(message):
-    if message.author.bot or message.channel.id != CHANNEL_ID:
+    if message.author.bot or (message.channel.id != CHANNEL_ID and message.channel.id not in CHANNEL_IDS):
         return
 
     content = message.content.strip()
