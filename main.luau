@@ -12791,6 +12791,13 @@ local efuncs = {
         error("invalid argument #1 to 'getfenv' (number or function expected)", 2)
     end,
     setfenv = function(fn, env)
+        -- Invalid numeric levels must not mutate the sandbox. Delegate those
+        -- errors to Luau so a protected call observes the native failure.
+        if _type(fn) == "number" and (fn ~= fn or fn <= -1 or fn == math.huge) then
+            local ok, result = _pcall(_setfenv, fn, env)
+            if not ok then _raw_error(result, 0) end
+            return result
+        end
         if _type(fn) == "function" and _setfenv then
             _setmt(env, { __index = st.sandbox or _G })
             local result = _setfenv(fn, env)
@@ -15623,15 +15630,18 @@ debug = {
     end,
     getmetatable = _getmt,
     setmetatable = _setmt,
-    traceback = function(msg, level)
-        level = level or 1
-        local ok, tb = _pcall(function()
-            return _traceback(_tostring(msg or ""), level + 1)
-        end)
-        if ok and _type(tb) == "string" then
-            return clean_traceback(tb)
+    traceback = function(...)
+        -- Let Luau validate both ordinary and thread overloads. In particular,
+        -- a bad level must throw rather than becoming a successful traceback.
+        local ok, validation = _pcall(_traceback, ...)
+        if not ok then _raw_error(validation, 0) end
+        local first, second = ...
+        if _type(first) == "thread" then
+            return clean_traceback(validation)
         end
-        return _tostring(msg or "")
+        local level = second == nil and 1 or tonumber(second)
+        local ok2, tb = _pcall(_traceback, first, level + 1)
+        return clean_traceback(ok2 and tb or validation)
     end,
     getregistry = function()
         local reg = {}
@@ -15769,6 +15779,10 @@ debug = {
             end
             -- Native Luau returns no results for levels above the stack.
             if not target_fn then return end
+            -- Native protected-call frames are represented by CatLog's public
+            -- wrappers in the script environment, not by hidden host functions.
+            if target_fn == _pcall then target_fn = pcall end
+            if target_fn == _xpcall then target_fn = xpcall end
             fn = target_fn
         end
         local is_c = false
@@ -17890,7 +17904,24 @@ function catlog.dumpfile(inpath, outpath)
                     end
                 end
                 st._in_ser = old_ser
-                out(string.format("debug.%s(%s)", k, table.concat(sargs, ", ")))
+                local call = string.format("debug.%s(%s)", k, table.concat(sargs, ", "))
+                local depths = st._trace_protected_depths
+                local protected = depths and depths[_cor.running() or st]
+                -- A protected call that is invalid in native Luau will throw
+                -- again on replay. Preserve that call but keep its protection;
+                -- do not emit a bare failing call before the rest of the trace.
+                local valid = true
+                if protected and k == "info" then
+                    valid = _pcall(dbg.info, ...)
+                elseif protected and k == "traceback" then
+                    valid = _pcall(_traceback, ...)
+                end
+                if valid then
+                    out(call)
+                else
+                    local suffix = #sargs > 0 and (", " .. table.concat(sargs, ", ")) or ""
+                    out("pcall(debug." .. k .. suffix .. ")")
+                end
                 return v(...)
             end
         else

@@ -55,6 +55,20 @@ class DiscordRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'print("pass")', payload)
         self.assertNotIn(b'print("dtc")', payload)
 
+    async def test_user_anti_env_check_through_discord_worker(self):
+        payload = await self._worker_dump(ROOT/'lune', 'anti-env-user-check.luau')
+        self.assertIn(b'print("ud")', payload)
+        self.assertIn(b'pcall(debug.traceback, "m", "bad")', payload)
+        import tempfile
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp)/'trace.luau'
+            trace.write_bytes(payload)
+            result = subprocess.run([str(ROOT/'lune'), 'run', str(trace)], cwd=ROOT,
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('ud', result.stdout.splitlines())
+
     async def test_worker_attaches_trace_after_error(self):
         payload = await self._worker_dump(ROOT/'lune', 'discord-error-check.luau', failed=True)
         self.assertIn(b'print("before error")', payload)
