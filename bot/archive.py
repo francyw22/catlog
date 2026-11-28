@@ -61,7 +61,7 @@ class Archive:
         for e in self.entries:
             if main is not None and e.name == main.name:
                 continue
-            out.append((PurePosixPath(e.name).name, e.text.encode("utf-8")))
+            out.append((PurePosixPath(e.name).name, e.text.encode("utf-8", "surrogateescape")))
         return out
 
 
@@ -99,7 +99,8 @@ def read_zip(data: bytes) -> Archive:
 
     total = 0
     with zf:
-        for info in zf.infolist()[:MAX_FILES * 4]:
+        infos = zf.infolist()
+        for info in infos[:MAX_FILES * 4]:
             if info.is_dir():
                 continue
             if len(archive.entries) >= MAX_FILES:
@@ -131,7 +132,10 @@ def read_zip(data: bytes) -> Archive:
                 archive.skipped.append(f"could not read {info.filename!r} ({type(exc).__name__})")
                 continue
             total += len(raw)
-            archive.entries.append(Entry(safe, raw.decode("utf-8", "replace"), len(raw)))
+            archive.entries.append(Entry(safe, raw.decode("utf-8", "surrogateescape"), len(raw)))
+        else:
+            if len(infos) > MAX_FILES * 4:
+                archive.skipped.append("archive has more entries than the scan limit; the rest were not examined")
 
     main = archive.pick_main()
     if main is not None:                       # entry point first, deterministic order

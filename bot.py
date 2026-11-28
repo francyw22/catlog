@@ -15,7 +15,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
-from catlog.output import brand_lua, random_name, FAILURE_MESSAGE
+from catlog.output import brand_lua, prepare_output, random_name, failure_message
 from catlog.file_policy import protected_name, protected_url
 
 # ------------------------------------------------------------------ config from .env
@@ -157,7 +157,7 @@ async def fetch_source(job) -> str:
     if job.get("code") is not None:
         return job["code"]
     if job["att"] is not None:
-        return (await job["att"].read()).decode("utf-8", "ignore")
+        return (await job["att"].read()).decode("utf-8", "surrogateescape")
     url = _raw_url(job["url"])
     if protected_url(url):
         raise ValueError("protected filename")
@@ -176,7 +176,7 @@ async def fetch_source(job) -> str:
             if total > MAX_DL:
                 raise ValueError("file too large")
             chunks.append(part)
-        body = b"".join(chunks).decode("utf-8", "ignore")
+        body = b"".join(chunks).decode("utf-8", "surrogateescape")
         if body.lstrip()[:1] == "<":
             raise ValueError("got an HTML page, not a raw script — use a raw link")
         return body
@@ -196,14 +196,16 @@ async def worker():
         await react(message, "⏳")
         try:
             src = await fetch_source(job)
-            in_path.write_text(src, encoding="utf-8", errors="ignore")
+            in_path.write_text(src, encoding="utf-8", errors="surrogateescape")
 
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
             # All dump engines and input types use the same result format.
             if out_path.is_file() and out_path.stat().st_size > 0:
-                data = brand_lua(out_path.read_bytes())
+                raw = out_path.read_bytes()
+                data = (prepare_output(raw, reason if not ok else "")
+                        if used == "envlog" else brand_lua(raw))
                 out_name = random_name("result.lua")
                 lines = len(data.splitlines())
                 label = ENGINE_LABEL.get(used, str(used or "engine"))
@@ -212,7 +214,7 @@ async def worker():
                                f"`{label}` · `{lines:,} lines` · "
                                f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`")
                 else:
-                    failure_text = reason if reason == router.STATIC_LOADER_ONLY else FAILURE_MESSAGE
+                    failure_text = failure_message(reason)
                     content = f"**`{out_name}`**\n\n{failure_text}"
                 with io.BytesIO(data) as fh:
                     await safe_reply(message, content=content,

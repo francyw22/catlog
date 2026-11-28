@@ -148,7 +148,10 @@ class RouterRuntimeTests(unittest.TestCase):
             source, out = Path(tmp)/'input.lua', Path(tmp)/'out.lua'
             source.write_text((Path(__file__).parent/'fixtures/debug-info-validation.luau').read_text())
             ok, reason, _, _ = router.run(source, out, engine='envlog', timeout=15)
-            self.assertTrue(ok, reason)
+            # The debug checks ran, but the tracer did not observe f's body;
+            # do not report a function placeholder as a complete dump.
+            self.assertFalse(ok)
+            self.assertEqual(reason, router.INCOMPLETE_TRACE)
             trace = out.read_text()
             self.assertIn('print("ud")', trace)
             self.assertNotIn('task.wait()', trace)

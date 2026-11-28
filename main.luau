@@ -1457,7 +1457,6 @@ local cfg = {
     -- The launcher can allow more time on slower devices, while still keeping
     -- an outer wall-clock limit. Standalone runs keep the historical default.
     timeout = math.clamp(tonumber((proc.env or {}).CATMIO_ENGINE_TIMEOUT) or 30, 1, 1800),
-    maxrepeat = 12,
     mindeobf = 150,
     maxsize = 10 * 1024 * 1024,
     cap_str = true,
@@ -3647,9 +3646,6 @@ local function clean_traceback(tb)
     end
     return table.concat(lines, "\n")
 end
-local _print_history = {}
-local _print_window = 8
-local _loop_count = 0
 -- A yielding scheduler cannot interrupt a tight Luau loop on runtimes that
 -- lack debug.sethook. Keep an explicitly incomplete checkpoint so the outer
 -- process timeout can recover observations already made.
@@ -3674,53 +3670,8 @@ local function out(str, noind)
     if clean == "" then
         return
     end
-    msg = tostring(str)
-    table.insert(_print_history, msg)
-    if #_print_history > _print_window then
-        table.remove(_print_history, 1)
-    end
-    if #_print_history == _print_window then
-        local half = math.floor(_print_window / 2)
-        local first_half = {}
-        local second_half = {}
-        for i = 1, half do first_half[i] = _print_history[i] end
-        for i = half + 1, _print_window do second_half[i - half] = _print_history[i] end
-        local repeated = true
-        for i = 1, #second_half do
-            if second_half[i] ~= first_half[i] then
-                repeated = false
-                break
-            end
-        end
-        if repeated and half > 0 then
-            _loop_count = _loop_count + 1
-            return
-        else
-            _loop_count = 0
-        end
-    end
-    local line_num = get_current_script_line()
-    if line_num then
-            local active_blocks = get_active_spied_blocks(line_num)
-            if #active_blocks > 0 then
-                local wrapped = clean
-                for i = #active_blocks, 1, -1 do
-                    local block = active_blocks[i]
-                    local cond_str = translate_tokens(block.cond)
-                if block.type == "while" then
-                    wrapped = string.format("while %s do\n    %s\nend", cond_str, wrapped:gsub("\n", "\n    "))
-                elseif block.type == "if" then
-                    if #st.out > 0 and st.out[#st.out]:match("^%s*end%s*$") and _G._last_active_cond == cond_str then
-                         table.remove(st.out)
-                         wrapped = "    " .. clean .. "\nend"
-                    else
-                        _G._last_active_cond = cond_str
-                        wrapped = string.format("if %s then\n    %s\nend", cond_str, wrapped:gsub("\n", "\n    "))
-                    end
-                end
-            end
-        end 
-    end
+    -- is_spied currently always returns false; the old stack walk and
+    -- parsed-block loop could not wrap any line and was purely overhead.
     local pfx = noind and "" or string.rep("    ", st.ind)
     local lines = {}
     for line in clean:gmatch("[^\r\n]+") do
@@ -3730,27 +3681,21 @@ local function out(str, noind)
         local llen = #ln + 1
         if st.cur_size + llen > cfg.maxsize then
             st.limit_hit = true
-            local msg = "-- file size limit grr"
+            local msg = "-- file size limit reached; trace is incomplete"
             table.insert(st.out, msg)
             st.cur_size = st.cur_size + #msg
             error("DUMP_LIMIT_EXCEEDED")
         end
+        -- Keep all observed lines, including repeated calls. A repetition may
+        -- represent a real side effect, not a redundant log message.
         if ln == st.last_line then
             st.rep_count = st.rep_count + 1
-            if st.rep_count <= cfg.maxrepeat then
-                table.insert(st.out, ln)
-                st.cur_size = st.cur_size + llen
-            elseif st.rep_count == cfg.maxrepeat + 1 then
-                local msg = pfx .. "-- repeated lines cucked"
-                table.insert(st.out, msg)
-                st.cur_size = st.cur_size + #msg
-            end
         else
             st.last_line = ln
             st.rep_count = 0
-            table.insert(st.out, ln)
-            st.cur_size = st.cur_size + llen
         end
+        table.insert(st.out, ln)
+        st.cur_size = st.cur_size + llen
         if cfg.verbose and st.rep_count <= 1 then
             print(ln)
         end
@@ -4396,6 +4341,14 @@ local function ser(val, depth, seen, inline)
             table.insert(st.strrefs, { value = val, hint = "url" })
         elseif val:match("rbxasset://") or val:match("rbxassetid://") then
             table.insert(st.strrefs, { value = val, hint = "asset" })
+        end
+        -- %q can emit literal control bytes, physical newlines and non-UTF-8
+        -- bytes. The bot reads UTF-8, so encode unsafe strings using fixed
+        -- three-digit decimal escapes (also unambiguous before a digit).
+        if not utf8.len(val) or val:find("[%z\1-\31\127]") then
+            return '"' .. val:gsub('[%z\1-\31\127-\255\\"]', function(ch)
+                return string.format("\\%03d", string.byte(ch))
+            end) .. '"'
         end
         return string.format("%q", val)
     elseif t == "number" then
@@ -5861,6 +5814,8 @@ methods.GetService = function(self, sname)
         error(ss .. " is not a valid Service name")
     end
     st.services = st.services or {}
+    -- Workspace is the existing DataModel child, not a new service proxy.
+    if self == game and ss == "Workspace" then st.services[ss] = workspace end
     if st.services[ss] then
         local obj = st.services[ss]
         local v = mkvar(obj, ss)
@@ -8897,7 +8852,16 @@ methods.GetValue = function(self, alpha, style, dir)
     end
     out(string.format("local value = %s:GetValue(%s, Enum.EasingStyle.%s, Enum.EasingDirection.%s)",
         pn, ser(a), style_name, dir_name))
-    -- real easing functions (Roblox matches CSS-style curves)
+    -- Piecewise bounce-out; the mirrored form supplies In and InOut.
+    local function bounce_out(x)
+        local n, d = 7.5625, 2.75
+        if x < 1 / d then return n * x * x end
+        if x < 2 / d then x = x - 1.5 / d; return n * x * x + 0.75 end
+        if x < 2.5 / d then x = x - 2.25 / d; return n * x * x + 0.9375 end
+        x = x - 2.625 / d
+        return n * x * x + 0.984375
+    end
+    -- Easing approximations for the simulated TweenService.
     local function ease_in(style, x)
         if style == "Linear" then return x end
         if style == "Quad" then return x * x end
@@ -8918,22 +8882,7 @@ methods.GetValue = function(self, alpha, style, dir)
             if x == 1 then return 1 end
             return 2 ^ (-10 * x) * math.sin((x * 10 - 0.75) * c4) + 1
         end
-        if style == "Bounce" then
-            local n1 = 7.5625
-            local d1 = 2.75
-            if x < 1 / d1 then
-                return n1 * x * x
-            elseif x < 2 / d1 then
-                local x2 = x - 1.5 / d1
-                return n1 * x2 * x + 0.75
-            elseif x < 2.5 / d1 then
-                local x2 = x - 2.25 / d1
-                return n1 * x2 * x + 0.9375
-            else
-                local x2 = x - 2.625 / d1
-                return n1 * x2 * x + 0.984375
-            end
-        end
+        if style == "Bounce" then return 1 - bounce_out(1 - x) end
         return x
     end
     local function ease_out(style, x)
@@ -8956,25 +8905,13 @@ methods.GetValue = function(self, alpha, style, dir)
             if x == 1 then return 1 end
             return 2 ^ (-10 * x) * math.sin((x * 10 - 0.75) * c4) + 1
         end
-        if style == "Bounce" then
-            local n1 = 7.5625
-            local d1 = 2.75
-            if x < 1 / d1 then
-                return n1 * x * x
-            elseif x < 2 / d1 then
-                local x2 = x - 1.5 / d1
-                return n1 * x2 * x + 0.75
-            elseif x < 2.5 / d1 then
-                local x2 = x - 2.25 / d1
-                return n1 * x2 * x + 0.9375
-            else
-                local x2 = x - 2.625 / d1
-                return n1 * x2 * x + 0.984375
-            end
-        end
+        if style == "Bounce" then return bounce_out(x) end
         return x
     end
     local function ease_inout(style, x)
+        if style == "Bounce" then
+            return x < 0.5 and (1 - bounce_out(1 - 2*x)) / 2 or (1 + bounce_out(2*x - 1)) / 2
+        end
         if style == "Linear" then return x end
         if style == "Quad" then return x < 0.5 and 2 * x * x or 1 - 2 * (1 - x) ^ 2 end
         if style == "Cubic" then return x < 0.5 and 4 * x ^ 3 or 1 - 4 * (1 - x) ^ 3 end
@@ -9854,6 +9791,20 @@ mkpx = function(hint, isroot, parent)
                 local mt2 = _getmt(v)
                 if mt2 and mt2.__typeof == "CFrame" then
                     local s = rawget(v, "__stored") or {}
+                    local rot = s.Rot
+                    if rot and (rot[1] ~= 1 or rot[2] ~= 0 or rot[3] ~= 0 or
+                        rot[4] ~= 0 or rot[5] ~= 1 or rot[6] ~= 0 or
+                        rot[7] ~= 0 or rot[8] ~= 0 or rot[9] ~= 1) then
+                        local function number_expr(n)
+                            if n ~= n then return "0/0" end
+                            if n == math.huge then return "math.huge" end
+                            if n == -math.huge then return "-math.huge" end
+                            return string.format("%.17g", n)
+                        end
+                        local values = {number_expr(s.X or 0), number_expr(s.Y or 0), number_expr(s.Z or 0)}
+                        for i = 1, 9 do values[#values + 1] = number_expr(rot[i]) end
+                        return "CFrame.new(" .. table.concat(values, ", ") .. ")"
+                    end
                     return string.format(
                         "CFrame.new(%s, %s, %s)",
                         ser(s.X or 0),
@@ -10788,7 +10739,20 @@ local function mktypecon(name)
                             Z = rot[7]*(v.X or 0) + rot[8]*(v.Y or 0) + rot[9]*(v.Z or 0),
                         }
                     end
-                    if method == "ToOrientation" or method == "toOrientation" or method == "ToEulerAnglesYXZ" or method == "ToEulerAnglesXYZ" or method == "toEulerAnglesXYZ" or method == "ToAxisAngle" or method == "toAxisAngle" then
+                    if method == "Lerp" or method == "lerp" then
+                        if typeof(args[1]) ~= "CFrame" or _type(args[2]) ~= "number" then
+                            _err("CFrame:Lerp expects a CFrame and number", 2)
+                        end
+                        local other = rawget(args[1], "__stored") or {}
+                        local p1, p2 = pos_of(tstored), pos_of(other)
+                        local a = native_roblox.CFrame.new(p1.X, p1.Y, p1.Z, _unpack(rot_of(tstored)))
+                        local b = native_roblox.CFrame.new(p2.X, p2.Y, p2.Z, _unpack(rot_of(other)))
+                        local native = a:Lerp(b, args[2])
+                        local x,y,z,r00,r01,r02,r10,r11,r12,r20,r21,r22 = native:GetComponents()
+                        rst.X, rst.Y, rst.Z = x,y,z
+                        rst.Position = Vector3.new(x,y,z)
+                        rst.Rot = {r00,r01,r02,r10,r11,r12,r20,r21,r22}
+                    elseif method == "ToOrientation" or method == "toOrientation" or method == "ToEulerAnglesYXZ" or method == "ToEulerAnglesXYZ" or method == "toEulerAnglesXYZ" or method == "ToAxisAngle" or method == "toAxisAngle" then
                         local r, p = rot_of(tstored), pos_of(tstored)
                         local native = native_roblox.CFrame.new(p.X, p.Y, p.Z, _unpack(r))
                         if method == "ToAxisAngle" or method == "toAxisAngle" then
@@ -11591,6 +11555,25 @@ local function mktypecon(name)
                     ser(s_val),
                     ser(v_val)
                 )
+            elseif k == "fromMatrix" and name == "CFrame" then
+                local pos, right, up, back = args[1], args[2], args[3], args[4]
+                if typeof(pos) ~= "Vector3" or typeof(right) ~= "Vector3"
+                    or typeof(up) ~= "Vector3" or (back ~= nil and typeof(back) ~= "Vector3") then
+                    _err("CFrame.fromMatrix expects Vector3 arguments", 2)
+                end
+                local nv = native_roblox.Vector3.new
+                local p, r, u = nv(pos.X,pos.Y,pos.Z), nv(right.X,right.Y,right.Z), nv(up.X,up.Y,up.Z)
+                local native
+                if back then
+                    native = native_roblox.CFrame.fromMatrix(p,r,u,nv(back.X,back.Y,back.Z))
+                else
+                    native = native_roblox.CFrame.fromMatrix(p,r,u)
+                end
+                local x,y,z,r00,r01,r02,r10,r11,r12,r20,r21,r22 = native:GetComponents()
+                stored.X, stored.Y, stored.Z = x, y, z
+                stored.Position = Vector3.new(x, y, z)
+                stored.Rot = {r00,r01,r02,r10,r11,r12,r20,r21,r22}
+                srep = "CFrame.fromMatrix(" .. as .. ")"
             elseif k == "lookAt" and name == "CFrame" then
                 local eye, target = args[1], args[2]
                 if typeof(eye) ~= "Vector3" or typeof(target) ~= "Vector3" then
@@ -15573,21 +15556,28 @@ debug = {
                     if rawequal(fn, resolved_f) then is_c = true; break end
                 end
             end
+            local source_ok, source = _pcall(dbg.info, resolved_f, "s")
             if not is_c then
-                local ok, src = _pcall(dbg.info, resolved_f, "s")
-                is_c = not ok or src == "[C]"
+                is_c = source_ok and source == "[C]"
             end
-            base.what = is_c and "C" or "Lua" or "C"
-            base.source = (ok and src) or "[C]"
+            base.what = is_c and "C" or "Lua"
+            base.source = is_c and "[C]" or (source_ok and source or "")
             base.short_src = base.source
-            local ok2, nparams, isva = _pcall(dbg.info, resolved_f, "a")
-            if ok2 then
-                base.numparams = nparams or 0
-                base.is_vararg = isva and 1 or 0
+            if is_c then
+                base.numparams, base.is_vararg = 0, 1
+            else
+                local ok2, nparams, isva = _pcall(dbg.info, resolved_f, "a")
+                if ok2 then
+                    base.numparams = nparams or 0
+                    base.is_vararg = isva and 1 or 0
+                end
             end
-            local ok3, name = _pcall(dbg.info, resolved_f, "n")
-            if ok3 then
-                base.name = name or ""
+            local public_name = env_functions[resolved_f]
+            if _type(public_name) == "string" then
+                base.name = public_name:match("([^.]+)$")
+            else
+                local ok3, name = _pcall(dbg.info, resolved_f, "n")
+                if ok3 then base.name = name or "" end
             end
         else
             base.what = "C"
@@ -15742,39 +15732,44 @@ debug = {
             fn = thread_or_funcOrLevel
             opts = funcOrLevel_or_opts
         end
-        if _type(fn) == "number" then
-            local current_user_frame = 0
+        local target_line
+        local zero_frame = false
+        -- The running thread overload sees the same stack as the ordinary
+        -- overload; a suspended thread has its own level-zero yield frame.
+        if thread and thread == _cor.running() then thread = nil end
+        if _type(fn) == "number" and fn == 0 and not thread then
+            zero_frame = true
+            fn = dbg.info
+        elseif _type(fn) == "number" then
+            local current_user_frame = thread and -1 or 0
             local target_fn
-            for depth = 1, 100 do
-                local ok, f
+            local depth = thread and 0 or 4
+            local implementation_source = dbg.info(reg_c_func, "s")
+            local implementation_env = _getfenv(reg_c_func)
+            while true do
+                local ok, f, src, line
                 if thread then
-                    ok, f = _pcall(dbg.info, thread, depth, "f")
+                    ok, f, src, line = _pcall(dbg.info, thread, depth, "fsl")
                 else
-                    ok, f = _pcall(dbg.info, depth, "f")
+                    ok, f, src, line = _pcall(dbg.info, depth, "fsl")
                 end
-                if not ok or not f then
-                    break
-                end
-                local ok2, src = _pcall(dbg.info, f, "s")
-                if
-                    ok2
-                    and (
-                        src == "script"
-                        or src == '[string "script"]'
-                        or src == "=@script"
-                        or src == "=script"
-                        or src:match("script")
-                        or src:match("str_input")
-                    )
-                then
-                    current_user_frame = current_user_frame + 1
+                if not ok or not f then break end
+                local env_ok, frame_env = _pcall(_getfenv, f)
+                local is_user = src ~= "[C]" and (src ~= implementation_source
+                    or (env_ok and frame_env ~= implementation_env))
+                if is_user or src == "[C]" then
+                    current_user_frame += 1
                     if current_user_frame == fn then
-                        target_fn = f
+                        target_fn, target_line = f, line
                         break
                     end
                 end
+                if st._main_chunk and f == st._main_chunk then break end
+                depth += 1
             end
-            fn = target_fn or fn
+            -- Native Luau returns no results for levels above the stack.
+            if not target_fn then return end
+            fn = target_fn
         end
         local is_c = false
         if _type(fn) == "function" then
@@ -15782,7 +15777,7 @@ debug = {
                 is_c = true
             else
                 local ok, src = _pcall(dbg.info, fn, "s")
-                if not ok or src == "[C]" or (src and (src:find("catlog") or src:find("lune"))) then
+                if ok and src == "[C]" then
                     is_c = true
                 end
             end
@@ -15792,7 +15787,7 @@ debug = {
         for i = 1, #optsStr do
             local c = optsStr:sub(i, i)
             if c == "f" then
-                table.insert(results, fn)
+                table.insert(results, zero_frame and (st._debug_info_proxy or fn) or fn)
             elseif c == "l" then
                 if _type(fn) == "function" then
                     if is_c then
@@ -15801,14 +15796,19 @@ debug = {
                         local ok, line = _pcall(dbg.info, fn, "l")
                         table.insert(
                             results,
-                            (ok and _type(line) == "number") and line or 0
+                            target_line or ((ok and _type(line) == "number") and line or 0)
                         )
                     end
                 else
                     table.insert(results, -1)
                 end
             elseif c == "a" then
-                if _type(fn) == "function" then
+                if is_c then
+                    -- Luau native C functions report zero fixed parameters
+                    -- and a variadic signature, regardless of our wrapper.
+                    table.insert(results, 0)
+                    table.insert(results, true)
+                elseif _type(fn) == "function" then
                     local ok, np, isva = _pcall(dbg.info, fn, "a")
                     if ok then
                         table.insert(results, np or 0)
@@ -15827,21 +15827,20 @@ debug = {
                         table.insert(results, "[C]")
                     else
                         local ok, src = _pcall(dbg.info, fn, "s")
-                        local clean_src = (ok and src) or "[C]"
-                        if
-                            clean_src:find("catlog") or clean_src:find("lune")
-                        then
-                            clean_src = "[C]"
-                        end
-                        table.insert(results, clean_src)
+                        table.insert(results, (ok and src) or "[C]")
                     end
                 else
                     table.insert(results, "[C]")
                 end
             elseif c == "n" then
                 if _type(fn) == "function" then
-                    local ok, name = _pcall(dbg.info, fn, "n")
-                    table.insert(results, (ok and name) or nil)
+                    local public_name = env_functions[fn]
+                    if _type(public_name) == "string" then
+                        table.insert(results, public_name:match("([^.]+)$"))
+                    else
+                        local ok, name = _pcall(dbg.info, fn, "n")
+                        table.insert(results, (ok and name) or nil)
+                    end
                 else
                     table.insert(results, nil)
                 end
@@ -16592,6 +16591,17 @@ for _, lib in _ipairs(standard_libs) do
         reg_c_func(v)
     end
 end
+-- These wrappers implement the corresponding native Luau library entries.
+-- Keep their public names for observational debug traces and their C origin
+-- for debug.info; do not classify arbitrary user functions as builtins.
+for _, name in _ipairs({"concat", "insert", "remove", "sort", "unpack", "move", "find", "clear", "clone", "freeze", "isfrozen"}) do
+    local f = htbl[name]
+    if _type(f) == "function" then env_functions[f] = "table." .. name end
+end
+for _, name in _ipairs({"char", "format", "lower", "upper"}) do
+    local f = hstr[name]
+    if _type(f) == "function" then env_functions[f] = "string." .. name end
+end
 reg_c_func(print)
 reg_c_func(warn)
 reg_c_func(error)
@@ -16614,6 +16624,18 @@ reg_c_func(settings)
 reg_c_func(UserSettings)
 reg_c_func(gcinfo)
 reg_c_func(collectgarbage)
+-- Remember public global names only for functions already registered as
+-- simulated C closures; ordinary script closures are never classified here.
+for name, f in _pairs({type=type, typeof=typeof, tostring=tostring, tonumber=tonumber,
+    pcall=pcall, xpcall=xpcall, print=print, warn=warn, error=error,
+    assert=assert, select=select, pairs=pairs, ipairs=ipairs, next=next,
+    getmetatable=getmetatable, setmetatable=setmetatable, rawget=rawget,
+    rawset=rawset, rawequal=rawequal, rawlen=rawlen, unpack=unpack}) do
+    if _type(f) == "function" and env_functions[f] then env_functions[f] = name end
+end
+-- The exposed getfenv is the registered executor wrapper, not the host
+-- function of the same name. Give debug traces its public expression.
+env_functions[efuncs.getfenv] = "getfenv"
 _G.shared = mkpx("shared", true)
 _G.ypcall = pcall
 _G.string.dump = function(f)
@@ -17118,11 +17140,10 @@ _G.replicatesignal = replicatesignal
 local catlog = {}
 catlog.__index = catlog
 function catlog.reset()
+    if st._debug_info_proxy then env_functions[st._debug_info_proxy] = nil end
     writefile_store = {}
     hidden_props = {}
     scriptable_props = {}
-    _print_history = {}
-    _loop_count = 0
     st = {
         out = {},
         ind = 0,
@@ -17665,6 +17686,10 @@ function catlog.dumpfile(inpath, outpath)
         print(e or "unknown")
         return false
     end
+    -- A normal return from a known packed VM does not establish that its
+    -- payload was recovered. This is a status only; never rewrite the source
+    -- or remove any observed trace lines based on the signature.
+    local unverified_packed_trace = code:match("^%s*%-%-%s*This script was protected by Orvyn%s*%[") ~= nil
     if code:match("ironbrew") or code:match("return%(function%(") then
         st.vm_type = "ironbrew"
     end
@@ -17836,14 +17861,29 @@ function catlog.dumpfile(inpath, outpath)
     for k, v in _pairs(debug) do
         if _type(v) == "function" then
             d_proxy[k] = function(...)
-                local args = { ... }
                 local sargs = {}
                 local old_ser = st._in_ser
                 st._in_ser = true
-                for _, a in _ipairs(args) do
-                    table.insert(sargs, pcall(function()
-                        return ser(a)
-                    end) and ser(a) or _tostring(a))
+                for i = 1, _select("#", ...) do
+                    local a = _select(i, ...)
+                    local known_name = _type(a) == "function" and env_functions[a]
+                    if _type(known_name) == "string" then
+                        sargs[i] = known_name
+                    else
+                        -- Inspecting a function must not execute it. At depth
+                        -- one ser records an unobserved body instead. Evaluate
+                        -- serialization once, never twice as a pcall probe.
+                        local ok, repr = _pcall(ser, a, 1)
+                        if ok then
+                            sargs[i] = repr
+                        else
+                            if not st.function_body_unobserved then
+                                st.function_body_unobserved = true
+                                _print("FUNCTION BODY NOT OBSERVED: trace is incomplete")
+                            end
+                            sargs[i] = "nil"
+                        end
+                    end
                 end
                 st._in_ser = old_ser
                 out(string.format("debug.%s(%s)", k, table.concat(sargs, ", ")))
@@ -17853,6 +17893,8 @@ function catlog.dumpfile(inpath, outpath)
             d_proxy[k] = v
         end
     end
+    st._debug_info_proxy = d_proxy.info
+    env_functions[d_proxy.info] = "debug.info"
     senv.debug = d_proxy
     senv.setnamecallmethod = setnamecallmethod
     senv.getreg = getreg
@@ -18150,6 +18192,9 @@ function catlog.dumpfile(inpath, outpath)
     end
     st._checkpoint_path = nil
     local banner = "-- this file was generated by catmio | https://discord.gg/2aDSEyhcq"
+    if unverified_packed_trace then
+        _print("UNVERIFIED PACKED TRACE: payload completeness is not established")
+    end
     -- If a loader cannot progress after a logged-but-unsent request, retain
     -- its source instead of passing a short execution trace off as its code.
     -- The diagnostic stays on stdout rather than inside the generated file.

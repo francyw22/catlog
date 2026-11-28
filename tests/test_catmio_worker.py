@@ -47,7 +47,31 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         kwargs = sent[0][1]
         self.assertNotIn('embed', kwargs)
         self.assertEqual(kwargs['content'],
-                         f"**`{sent[0][2]}`**\n\ndump completed but ran in an error, contact the owner please!")
+                         f"**`{sent[0][2]}`**\n\nPartial output attached; recovery is not verified.")
+
+    async def test_orvyn_attachment_is_labelled_unverified(self):
+        msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
+        job = {'message': msg, 'name': 'pasted.lua', 'att': None,
+               'url': None, 'engine': 'envlog', 'code': 'print(1)'}
+        q = asyncio.Queue()
+        await q.put(job)
+        async def ready(): pass
+        def incomplete(inp, out, engine):
+            out.write_bytes(b'print(1)\nprint(1)\n')
+            return False, 'Packed source: trace completeness could not be verified.', 0.2, engine
+        sent = []
+        async def capture(*args, **kwargs):
+            sent.append((kwargs['content'], kwargs['file'].fp.read()))
+        with patch.object(legacy, 'queue', q), patch.object(legacy.bot, 'wait_until_ready', ready), \
+             patch.object(legacy, 'react', AsyncMock()), patch.object(legacy, 'unreact', AsyncMock()), \
+             patch.object(legacy, 'safe_reply', capture), patch.object(legacy, '_dump_blocking', incomplete):
+            task = asyncio.create_task(legacy.worker())
+            await asyncio.wait_for(q.join(), 10)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertIn('unverified', sent[0][0])
+        self.assertEqual(sent[0][1].count(b'print(1)'), 2)
 
     async def test_success_uses_requested_format_and_filename(self):
         msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
@@ -100,7 +124,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(sent[0][1], r"^catmio'\d{7}\.lua$")
         self.assertNotIn(b'INCOMPLETE TRACE', sent[0][2])
         self.assertEqual(sent[0][2], legacy.brand_lua(b'print(1)'))
-        self.assertEqual(sent[0][0], f'**`{sent[0][1]}`**\n\ndump completed but ran in an error, contact the owner please!')
+        self.assertEqual(sent[0][0], f'**`{sent[0][1]}`**\n\nPartial output attached; recovery is not verified.')
 
     async def test_prom_and_d_selection_also_use_random_name_and_banner(self):
         for engine in ('prom', 'envlog'):

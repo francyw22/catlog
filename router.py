@@ -216,6 +216,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
                                or "FUNCTION BODY NOT OBSERVED:" in log):
         return False, INCOMPLETE_TRACE, took, engine
+    if engine == "envlog" and "UNVERIFIED PACKED TRACE:" in log:
+        return False, "Packed source: trace completeness could not be verified.", took, engine
     if engine == "envlog" and "run status: script compilation failed" in log:
         return False, "Script compilation failed.", took, engine
 

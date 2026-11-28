@@ -45,7 +45,7 @@ class DiscordRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(name, sent)
         self.assertRegex(name, r"^catmio'\d{7}\.lua$")
         if failed:
-            self.assertIn('dump completed but ran in an error, contact the owner please!', text)
+            self.assertIn('Partial output attached; recovery is not verified.', text)
         else:
             self.assertIn('`env logger`', text)
         return payload

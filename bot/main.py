@@ -36,13 +36,11 @@ import discord
 from discord.ext import commands
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from catlog.redact import clean_output  # noqa: E402
-from catlog.output import brand_lua, random_name, FAILURE_MESSAGE  # noqa: E402
+from catlog.output import prepare_output, random_name, failure_message  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
-from .chunker import split_safe  # noqa: E402
 from .code import extract_code, has_code, FENCE, INLINE  # noqa: E402
 from .fetch import fetch, find_url  # noqa: E402
 from .config import Config
@@ -201,17 +199,38 @@ async def _download(attachment: discord.Attachment) -> bytes | None:
 
 
 def _result_files(payload: bytes, filename: str = "catlog_result.lua") -> list[discord.File]:
-    """One file, or several **whole** ones if the result is too big to upload.
+    """Preserve all bytes; oversized outputs are ordered, rejoinable parts.
 
-    Splitting is done at a safe point by ``chunker``: never inside a string, a
-    long bracket or a comment. Files are sent in their original order, and
-    each keeps the same random naming scheme.
+    The old character-based splitter could exceed Discord's byte limit for
+    multibyte text or an unsplittable long line, and replaced invalid UTF-8.
+    Parts are not advertised as standalone scripts: join in numeric order.
     """
     if len(payload) <= PART_LIMIT:
         return [discord.File(fp=io.BytesIO(payload), filename=random_name(filename))]
-    parts = split_safe(payload.decode("utf-8", "replace"), PART_LIMIT)
-    return [discord.File(fp=io.BytesIO(part.encode("utf-8")),
-                         filename=random_name(filename)) for part in parts]
+    count = (len(payload) + PART_LIMIT - 1) // PART_LIMIT
+    if count > 10:
+        raise ValueError("output requires more than ten Discord attachments")
+    base = random_name(filename)
+    return [discord.File(fp=io.BytesIO(payload[i * PART_LIMIT:(i + 1) * PART_LIMIT]),
+                         filename=f"{base}.part{i + 1:02d}") for i in range(count)]
+
+
+async def _send_archive_extras(ctx: commands.Context, extras: list[tuple[str, bytes]]) -> None:
+    """Deliver every admitted archive entry in Discord-sized batches."""
+    for start in range(0, len(extras), 10):
+        batch = extras[start:start + 10]
+        files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
+                 for name, blob in batch]
+        await ctx.reply(content="Additional files from the archive (unchanged, not dumped):",
+                        files=files, mention_author=False)
+
+
+def _delivery_payload(result: JobResult) -> bytes | None:
+    """Clean tracer comments without rewriting static loader source or invalid bytes."""
+    payload = result.output
+    if not payload:
+        return payload
+    return prepare_output(payload, result.status if not result.ok else "")
 
 
 def _preview_text(payload: bytes) -> str:
@@ -310,7 +329,7 @@ def register(b: CatLogBot) -> None:
                     colour=ui.WARN,
                     fields=[("Skipped", "\n".join(f"• {s}" for s in skipped[:8]) or "—", False)]))
                 return
-            source = main_entry.text.encode("utf-8")
+            source = main_entry.text.encode("utf-8", "surrogateescape")
             source_name = main_entry.name
             extras = archive.extras(main_entry)
 
@@ -323,13 +342,9 @@ def register(b: CatLogBot) -> None:
                 result = await run_job(source, timeout=b.cfg.job_timeout,
                                       max_output=b.cfg.max_output_bytes,
                                       name=source_name if "." in source_name else "input.lua")
-                payload = result.output
-                if payload:
-                    try:
-                        payload = clean_output(payload.decode("utf-8", "replace")).encode("utf-8")
-                    except Exception:  # noqa: BLE001
-                        LOG.warning("could not strip comments; preserving output")
-                    payload = brand_lua(payload)
+                # Comment lexing / optional compilation can take time on large
+                # dumps; do not block unrelated Discord jobs on the event loop.
+                payload = await asyncio.to_thread(_delivery_payload, result)
                 extras = [(name, blob) for name, blob in extras if not protected_name(name)]
                 embed = _result_embed(result, source_name, b.cfg)
                 if extras:
@@ -343,19 +358,37 @@ def register(b: CatLogBot) -> None:
                         value=ui.clip("\n".join(f"• {s}" for s in skipped[:6]), 1024),
                         inline=False)
                 if payload:
-                    files = _result_files(payload, result.output_name or "catlog_result.lua")
-                    # Discord allows 10 files per message.
-                    for name, blob in extras[:max(0, 10 - len(files))]:
+                    try:
+                        files = _result_files(payload, result.output_name or "catlog_result.lua")
+                    except ValueError:
+                        await thinking.edit(embed=ui.embed(
+                            "Output too large to attach",
+                            "The output needs more than ten attachment parts; no complete file was sent.",
+                            colour=ui.WARN))
+                        return
+                    # Discord allows 10 files per message. Do not silently
+                    # discard entries that do not fit in the first batch.
+                    room = max(0, 10 - len(files))
+                    for name, blob in extras[:room]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
+                    remaining_extras = extras[room:]
                     if result.ok:
                         content = (f"**`{files[0].filename}`**\n\n`env logger` · "
                                    f"`{len(payload.splitlines()):,} lines` · "
                                    f"`{len(payload)/1024:.1f} KB` · `{result.seconds:.2f}s`")
                     else:
-                        content = f"**`{files[0].filename}`**\n\n{FAILURE_MESSAGE}"
+                        content = f"**`{files[0].filename}`**\n\n{failure_message(result.status)}"
+                    if len(files) > 1 and files[0].filename.endswith(".part01"):
+                        content += "\nOrdered .part files must be concatenated to reconstruct the original result."
+                    if skipped:
+                        content += f"\n{len(skipped)} archive entries were not read; check archive limits and filenames."
+                    if remaining_extras:
+                        content += "\nAdditional archive files follow in separate messages."
                     await ctx.reply(content=content, files=files, mention_author=False)
+                    await _send_archive_extras(ctx, remaining_extras)
                     await thinking.delete()
                 else:
+                    await _send_archive_extras(ctx, extras)
                     if result.recovered:
                         files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
                                  for name, blob in result.recovered[:10] if not protected_name(name)]

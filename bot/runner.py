@@ -282,6 +282,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
                              data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
+        if any(line.strip().startswith("UNVERIFIED PACKED TRACE:") for line in diagnostics):
+            return JobResult(False, "packed source: trace completeness could not be verified",
+                             data if len(data) <= max_output and payload_has_code(data) else None,
+                             "result.lua", [], time.monotonic() - started)
         if reason and reason.startswith("script error:"):
             return JobResult(False, reason, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [],
                              time.monotonic() - started)
@@ -353,6 +357,8 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             return "the task limit was reached; the trace is incomplete"
         if line.startswith("FUNCTION BODY NOT OBSERVED:"):
             return "a function body was not observed; the trace is incomplete"
+        if line.startswith("UNVERIFIED PACKED TRACE:"):
+            return "packed source: trace completeness could not be verified"
         if line.startswith("[*] run status: script error:"):
             return _classify_script_error(line.split("script error:", 1)[1])
         if line == "[*] run status: script compilation failed":
