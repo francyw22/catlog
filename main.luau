@@ -15020,10 +15020,8 @@ iscclosure = function(f)
             return true
         end
     end
-    -- Luau debug.info reports native functions as "[C]"; do not confuse it
-    -- with getinfo's "=[C]" source spelling or label user Lua closures native.
-    local ok, what = _pcall(dbg.info, f, "s")
-    local result = ok and (what == "[C]" or what == "=[C]")
+    local ok, what = pcall(debug.info, f, "s")
+    local result = ok and what == "=[C]"
     out(string.format("iscclosure(%s) -- %s", st.reg[f] or "func", _tostring(result)))
     return result
 end
@@ -15055,7 +15053,7 @@ islclosure = function(f)
     end
     local ok, what = _pcall(dbg.info, f, "s")
     out(string.format("islclosure(%s) -- unknown", st.reg[f] or "func"))
-    return not (ok and (what == "[C]" or what == "=[C]"))
+    return not (ok and what == "=[C]")
 end
 isexecutorclosure = function(f)
     if _type(f) ~= "function" then
@@ -18130,17 +18128,6 @@ function catlog.dumpfile(inpath, outpath)
                         then
                             break
                         end
-                        -- A failed main coroutine stops execution. Preserve the
-                        -- observed terminal failure in an existing partial trace
-                        -- so replay cannot silently continue past it. This is a
-                        -- synthetic error using Lune's observed message, not the
-                        -- recovered original error call or a completeness claim.
-                        if #st.out > 0 then
-                            local observed = ce:match("^runtime error: (.*)\nstack traceback:\n")
-                            if observed then
-                                out("error(" .. ser(observed, 1) .. ", 0)")
-                            end
-                        end
                     end
                     break
                 end
@@ -18256,19 +18243,6 @@ function catlog.dumpfile(inpath, outpath)
         st.verbatim = true
         st.out = {banner, static}
         _print("STATIC LOADER ONLY: an HTTP request was not executed; literal strings folded:", folded + xorFolded + positionalFolded)
-        return catlog.save(outpath or cfg.outfile)
-    end
-    -- A possible HTTP loader can fail before any dynamic chunk is loaded.
-    -- Preserve its original source verbatim rather than presenting a handful
-    -- of observations as the loader or its unknown remote payload. This is a
-    -- conservative lexical heuristic, not a claim that recovery succeeded.
-    if st._script_error and not st._dynamic_load_seen and not st._stellar_interaction
-        and code:find("loadstring", 1, true)
-        and (code:find("HttpGet", 1, true) or code:find("RequestAsync", 1, true)
-             or code:find("GetAsync", 1, true) or code:find("http_request", 1, true)) then
-        st.verbatim = true
-        st.out = { banner, code }
-        _print("STATIC LOADER ONLY: execution stopped before dynamic loading; original source retained")
         return catlog.save(outpath or cfg.outfile)
     end
     table.insert(st.out, 1, banner)

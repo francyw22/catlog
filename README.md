@@ -78,14 +78,6 @@ Protected calls still run during tracing, but CatLog no longer adds synthetic
 `pcall`/`xpcall` wrappers to the output. Some `do ... end` scopes are inserted
 to keep large traces within Luau's local-variable limit. Without the original
 error handling a trace may compile but fail or behave differently when replayed.
-If the main execution ends in an uncaught error after observed statements,
-CatLog records a synthetic terminal `error` containing the message observed by
-Lune, so replay does not silently continue past the failure. This is not the
-original source call and may not preserve the original error object's type or
-stack; the result remains a partial trace, not a completed dump.
-If a possible HTTP loader fails before any dynamic code is loaded, a lexical
-heuristic instead keeps its original source verbatim and labels it incomplete;
-it does not recover or claim to recover the remote payload.
 
 ## Phone (Android / Termux)
 

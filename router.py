@@ -19,7 +19,6 @@ from catlog import binpath, lune_setup
 LOG = logging.getLogger("catlog.router")
 INCOMPLETE_TRACE = "Execution stopped in the simulated environment; the trace is incomplete."
 STATIC_LOADER_ONLY = "Static loader recovered; an HTTP request was not executed and the result is incomplete."
-STATIC_LOADER_EARLY_FAILURE = "Static loader recovered; execution stopped before dynamic loading and the result is incomplete."
 ROOT = pathlib.Path(__file__).resolve().parent
 V1SEXY = ROOT / "v1sexy"
 
@@ -214,8 +213,6 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     # coroutine failed. Do not label it as a completed deobfuscation.
     if engine == "envlog" and "STATIC LOADER ONLY: an HTTP request was not executed;" in log:
         return False, STATIC_LOADER_ONLY, took, engine
-    if engine == "envlog" and "STATIC LOADER ONLY: execution stopped before dynamic loading;" in log:
-        return False, STATIC_LOADER_EARLY_FAILURE, took, engine
     if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
                                or "FUNCTION BODY NOT OBSERVED:" in log):
         return False, INCOMPLETE_TRACE, took, engine

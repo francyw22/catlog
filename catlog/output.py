@@ -11,9 +11,7 @@ def failure_message(status: str) -> str:
     """Fixed, safe wording for attached failures; never echo user-controlled text."""
     status = (status or "").lower()
     if status.startswith("static loader recovered;"):
-        if "an http request was not executed" in status:
-            return "Static loader attached; the HTTP request was not executed and the final code was not recovered."
-        return "Static loader (possible) attached unchanged; execution stopped before dynamic loading and the final code was not recovered."
+        return "Static loader attached; the HTTP request was not executed and the final code was not recovered."
     if status == "packed source: trace completeness could not be verified.":
         return "Packed source: the attached trace is partial or unverified; complete recovery is not established."
     if status == "packed source: trace completeness could not be verified":
