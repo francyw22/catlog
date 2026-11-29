@@ -3,5 +3,8 @@
   "version": "1.0.0",
   "dependencies": {
     "luau-web": "1.4.0"
+  },
+  "optionalDependencies": {
+    "@johnnymorganz/stylua-bin": "2.5.2"
   }
 }

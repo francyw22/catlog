@@ -1457,6 +1457,7 @@ local cfg = {
     -- The launcher can allow more time on slower devices, while still keeping
     -- an outer wall-clock limit. Standalone runs keep the historical default.
     timeout = math.clamp(tonumber((proc.env or {}).CATMIO_ENGINE_TIMEOUT) or 30, 1, 1800),
+    repeat_limit = math.clamp(tonumber((proc.env or {}).CATMIO_REPEAT_LIMIT) or 1024, 128, 1000000),
     mindeobf = 150,
     maxsize = 10 * 1024 * 1024,
     cap_str = true,
@@ -3680,27 +3681,77 @@ local function out(str, noind)
         table.insert(lines, pfx .. line)
     end
     for _, ln in _ipairs(lines) do
+        -- Only compact simple repeated statements, never discard calls.
+        -- The bounded loop replays exactly the observed count; arbitrary Lua
+        -- statements and calls with complex arguments are left untouched.
+        local body = ln:match("^%s*(.-)%s*$")
+        local is_wait = body:match("^task%.wait%([%d%.%+%-eE]*%)$") ~= nil
+        -- A repeating multi-statement loop may never emit two adjacent equal
+        -- lines. Cap selected observed call statements across the trace too.
+        -- Reaching the cap is a partial observation, never a claimed bypass.
+        local callname = #body <= 256 and body:match("^([%a_][%w_%.]*)%(") or nil
+        if callname == "print" or callname == "warn" or callname == "rconsoleprint"
+            or callname == "consoleprint" or callname == "debug.setupvalue" or is_wait then
+            st._trace_frequency = st._trace_frequency or {}
+            local freq = st._trace_frequency
+            if freq[body] then
+                freq[body] = freq[body] + 1
+            elseif (st._trace_frequency_keys or 0) < 4096 then
+                freq[body] = 1
+                st._trace_frequency_keys = (st._trace_frequency_keys or 0) + 1
+            end
+            if freq[body] and freq[body] > cfg.repeat_limit then
+                _print("REPEAT LIMIT REACHED: trace is incomplete")
+                error("DUMP_LIMIT_EXCEEDED: repeated observed calls")
+            end
+        end
+        local is_setup = body:match("^debug%.setupvalue%([%w_,%.%s%-]+%)$") ~= nil
+            and not body:find("__catmio_repeat", 1, true)
+        local eligible = is_wait or is_setup
+        local r = st._trace_repeat
+        if eligible and r and r.line == ln then
+            r.count = r.count + 1
+        elseif eligible then
+            r = {line = ln, count = 1, wait = is_wait}
+            st._trace_repeat = r
+        else
+            r = nil
+            st._trace_repeat = nil
+        end
+        -- A long, uninterrupted wait-only trace is probably a spinning loop.
+        -- Stop honestly and label it incomplete rather than forging a bypass.
+        if r and r.wait and r.count > cfg.repeat_limit then
+            _print("REPEAT LIMIT REACHED: trace is incomplete")
+            error("DUMP_LIMIT_EXCEEDED: repeated task.wait calls")
+        end
         local llen = #ln + 1
-        if st.cur_size + llen > cfg.maxsize then
+        if st.cur_size + llen > cfg.maxsize and not (r and r.count >= 4) then
             st.limit_hit = true
             local msg = "-- file size limit reached; trace is incomplete"
             table.insert(st.out, msg)
             st.cur_size = st.cur_size + #msg
             error("DUMP_LIMIT_EXCEEDED")
         end
-        -- Keep all observed lines, including repeated calls. A repetition may
-        -- represent a real side effect, not a redundant log message.
-        if ln == st.last_line then
-            st.rep_count = st.rep_count + 1
+        if ln == st.last_line then st.rep_count = st.rep_count + 1
+        else st.last_line = ln; st.rep_count = 0 end
+        if r and r.count == 4 then
+            local ind = ln:match("^(%s*)") or ""
+            local pos = #st.out - 2
+            local header = ind .. "for __catmio_repeat = 1, 4 do"
+            local nested = "    " .. ln
+            local finish = ind .. "end"
+            st.cur_size = st.cur_size - 3 * llen + #header + #nested + #finish + 3
+            st.out[pos], st.out[pos + 1], st.out[pos + 2] = header, nested, finish
+            r.header, r.ind = pos, ind
+        elseif r and r.count > 4 then
+            local header = r.ind .. "for __catmio_repeat = 1, " .. r.count .. " do"
+            st.cur_size = st.cur_size + #header - #st.out[r.header]
+            st.out[r.header] = header
         else
-            st.last_line = ln
-            st.rep_count = 0
+            table.insert(st.out, ln)
+            st.cur_size = st.cur_size + llen
         end
-        table.insert(st.out, ln)
-        st.cur_size = st.cur_size + llen
-        if cfg.verbose and st.rep_count <= 1 then
-            print(ln)
-        end
+        if cfg.verbose and st.rep_count <= 1 then print(ln) end
     end
     -- Filesystem writes yield in Lune. Checkpoint from the host scheduler,
     -- never inside a manually resumed script coroutine; otherwise an async
@@ -3721,6 +3772,7 @@ local function note(str)
 end
 local function gap()
     if st._flush_buffer_trace then st._flush_buffer_trace() end
+    st._trace_repeat = nil
     st.last_line = nil
     table.insert(st.out, "")
 end
@@ -15870,6 +15922,22 @@ debug = {
         return _unpack(results)
     end,
 }
+-- Lune does not expose most executor debug primitives. Never fabricate
+-- upvalues, constants, prototypes, locals or stack mutations. If a runtime
+-- really provides the exact primitive, forward its results; otherwise fail
+-- explicitly so a protected caller cannot mistake a mock for a real bypass.
+for _, api in _ipairs({"getupvalue", "getupvalues", "setupvalue", "getconstant", "getconstants", "setconstant", "getproto", "getprotos", "setproto", "getstack", "setstack", "getlocal", "getlocals", "setlocal", "setupvaluename"}) do
+    debug[api] = function(...)
+        local native = dbg and dbg[api]
+        if _type(native) == "function" then return native(...) end
+        _print("UNSUPPORTED DEBUG API: " .. api .. "; trace is incomplete")
+        error("debug." .. api .. " is unsupported by this runtime", 2)
+    end
+end
+getupvalues, setupvalue = debug.getupvalues, debug.setupvalue
+getconstants, setconstant = debug.getconstants, debug.setconstant
+getproto, getprotos, getstack = debug.getproto, debug.getprotos, debug.getstack
+efuncs.getconstants, efuncs.setconstant = getconstants, setconstant
 WebSocket = {
     connect = function(url)
         local ws = {}
@@ -16855,7 +16923,7 @@ do
     for _, name in _ipairs({"readi8", "readu8", "readi16", "readu16", "readi32", "readu32", "readf32", "readf64", "readstring"}) do
         _G.buffer[name] = function(b, ...) return native[name](get_buffer(b), ...) end
     end
-    -- Adjacent little-endian u32 writes often reconstruct a packed binary
+    -- Adjacent same-kind integer writes often reconstruct a packed binary
     -- image. Preserve every resulting byte in bounded writestring batches;
     -- never discard repeated operations or combine across an observed line.
     local function flush_buffer_trace()
@@ -16869,8 +16937,8 @@ do
             -- observed calls, preserving the pre-existing trace format.
             local lines = {}
             for i, value in _ipairs(pending.values) do
-                line = "buffer.writeu32(" .. pending.name .. ", "
-                    .. ser(pending.offset + (i - 1) * 4) .. ", " .. ser(value) .. ")"
+                line = "buffer." .. pending.kind .. "(" .. pending.name .. ", "
+                    .. ser(pending.offset + (i - 1) * pending.width) .. ", " .. ser(value) .. ")"
                 table.insert(lines, string.rep("    ", pending.ind) .. line)
             end
             -- Insert the entire short run before out can yield a checkpoint.
@@ -16881,16 +16949,18 @@ do
             out(string.rep("    ", pending.ind) .. line, true)
         end
     end
+    local widths = {writei8 = 1, writeu8 = 1, writei16 = 2, writeu16 = 2, writei32 = 4, writeu32 = 4}
     for _, name in _ipairs({"writei8", "writeu8", "writei16", "writeu16", "writei32", "writeu32", "writef32", "writef64", "writestring", "fill"}) do
         _G.buffer[name] = function(b, ...)
             local nb = get_buffer(b)
             local args = _pack(...)
             local offset = args[1]
-            local groupable = name == "writeu32" and args.n == 2
+            local width = widths[name]
+            local groupable = width ~= nil and args.n == 2
                 and _type(offset) == "number" and offset == math.floor(offset)
                 and _type(args[2]) == "number"
             local pending = st._pending_u32
-            if pending and (not groupable or pending.buffer ~= b
+            if pending and (not groupable or pending.buffer ~= b or pending.kind ~= name
                 or pending.next_offset ~= offset or pending.ind ~= st.ind) then
                 flush_buffer_trace()
                 pending = nil
@@ -16899,14 +16969,14 @@ do
             native[name](nb, _unpack(args, 1, args.n))
             if groupable then
                 if not pending then
-                    pending = {buffer = b, name = ser(b), offset = offset,
+                    pending = {buffer = b, name = ser(b), kind = name, width = width, offset = offset,
                         next_offset = offset, ind = st.ind, bytes = {}, values = {}}
                     st._pending_u32 = pending
                     st._flush_buffer_trace = flush_buffer_trace
                 end
-                table.insert(pending.bytes, native.readstring(nb, offset, 4))
+                table.insert(pending.bytes, native.readstring(nb, offset, width))
                 table.insert(pending.values, args[2])
-                pending.next_offset = offset + 4
+                pending.next_offset = offset + width
                 if #pending.bytes >= 256 then flush_buffer_trace() end
             else
                 local recorded = { ser(b) }
@@ -17033,12 +17103,8 @@ loadstring = function(code, cname)
         return nil, "binary bytecode is not supported"
     end
     local env = st._script_env or st.sandbox or _G
-    if _type(code) == "string" then
-        code = code:gsub("while%s+true%s+do%s*end", "while false do end")
-        code = code:gsub("while%s+wait%(%)%s+do%s*end", "while false do end")
-        code =
-            code:gsub("while%s+task%.wait%(%)%s+do%s*end", "while false do end")
-    end
+    -- Do not rewrite loops inside dynamically loaded source: that changes
+    -- its behaviour and can silently fake the result of a protection check.
     -- No synthetic register-cap rejection here: the real compiler (Lune's
     -- Luau) already enforces its own register limit and returns the error
     -- Roblox would. Fabricating one changed scripts' behavior (a chunk that
@@ -17088,20 +17154,12 @@ print = function(...)
     local parts = {}
 
     local function is_G_table(val)
-        return val == _G or (st and (val == st._renv_G or val == st._renv))
+        return val == _G or (st and (val == st._renv_G or val == st._renv or val == st._user_shared_global))
     end
 
     if #args == 1 and is_G_table(args[1]) then
-        local chars =
-            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        local str = ""
-        for i = 1, 8 do
-            local r = math.random(1, #chars)
-            str = str .. string.sub(chars, r, r)
-        end
-        local table_str = "table: 0x" .. str
-        _print(table_str)
-        out(string.format("print(%s)", q(table_str)))
+        _print(args[1])
+        out("print(_G)")
         return
     end
     -- Mirror real prints to the real console so user output is visible
@@ -17127,14 +17185,7 @@ print = function(...)
     end
     for _, v in _ipairs(args) do
         if is_G_table(v) then
-            local chars =
-                "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            local str = ""
-            for i = 1, 8 do
-                local r = math.random(1, #chars)
-                str = str .. string.sub(chars, r, r)
-            end
-            table.insert(parts, q("table: 0x" .. str))
+            table.insert(parts, "_G")
         elseif isproxy(v) then
             table.insert(parts, st.reg[v] or safestr(v))
         else
@@ -17148,7 +17199,7 @@ warn = function(...)
     local parts = {}
 
     local function is_G_table(val)
-        return val == _G or (st and (val == st._renv_G or val == st._renv))
+        return val == _G or (st and (val == st._renv_G or val == st._renv or val == st._user_shared_global))
     end
 
     if
@@ -17169,14 +17220,7 @@ warn = function(...)
     end
     for _, v in _ipairs(args) do
         if is_G_table(v) then
-            local chars =
-                "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            local str = ""
-            for i = 1, 8 do
-                local r = math.random(1, #chars)
-                str = str .. string.sub(chars, r, r)
-            end
-            table.insert(parts, q("table: 0x" .. str))
+            table.insert(parts, "_G")
         else
             table.insert(parts, ser(v))
         end
@@ -17775,6 +17819,7 @@ function catlog.dumpfile(inpath, outpath)
     -- payload was recovered. This is a status only; never rewrite the source
     -- or remove any observed trace lines based on the signature.
     local unverified_packed_trace = code:match("^%s*%-%-%s*This script was protected by Orvyn%s*%[") ~= nil
+        or code:match("^%s*%-%-%s*This file was protected using Luraph Obfuscator%s+v") ~= nil
     if code:match("ironbrew") or code:match("return%(function%(") then
         st.vm_type = "ironbrew"
     end
@@ -17982,6 +18027,13 @@ function catlog.dumpfile(inpath, outpath)
                     valid = _pcall(dbg.info, ...)
                 elseif protected and k == "traceback" then
                     valid = _pcall(_traceback, ...)
+                elseif protected and (k == "getupvalue" or k == "getupvalues" or k == "setupvalue"
+                    or k == "getconstant" or k == "getconstants" or k == "setconstant"
+                    or k == "getproto" or k == "getprotos" or k == "setproto"
+                    or k == "getstack" or k == "setstack" or k == "getlocal"
+                    or k == "getlocals" or k == "setlocal" or k == "setupvaluename")
+                    and _type(dbg[k]) ~= "function" then
+                    valid = false
                 end
                 if valid then
                     out(call)

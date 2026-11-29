@@ -15,7 +15,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
-from catlog.output import brand_lua, prepare_output, random_name, failure_message, payload_has_code
+from catlog.output import brand_lua, format_trace, prepare_output, random_name, failure_message, payload_has_code
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
 
@@ -197,8 +197,14 @@ async def worker():
         out_rel = f"bot_tmp/{stamp}_out.lua"
         in_path, out_path = ROOT / in_rel, ROOT / out_rel
 
-        await unreact(message, "🕓")
-        await react(message, "⏳")
+        # Discord reaction round-trips must not delay the actual engine.
+        async def mark_running():
+            try:
+                await unreact(message, "🕓")
+                await react(message, "⏳")
+            except Exception as exc:
+                LOG.debug("Could not update job reaction: %s", type(exc).__name__)
+        status_task = asyncio.create_task(mark_running())
         try:
             src = await fetch_source(job)
             in_path.write_text(src, encoding="utf-8", errors="surrogateescape")
@@ -210,8 +216,9 @@ async def worker():
             if (out_path.is_file() and out_path.stat().st_size > 0
                     and (used != "envlog" or payload_has_code(out_path.read_bytes()))):
                 raw = out_path.read_bytes()
-                data = (prepare_output(raw, reason if not ok else "")
-                        if used == "envlog" else brand_lua(raw))
+                data = await asyncio.to_thread(
+                    prepare_output, raw, reason if not ok else ""
+                ) if used == "envlog" else brand_lua(await asyncio.to_thread(format_trace, raw))
                 out_name = random_name("result.lua")
                 lines = len(data.splitlines())
                 label = ENGINE_LABEL.get(used, str(used or "engine"))
@@ -250,6 +257,8 @@ async def worker():
             await unreact(message, "⏳")
             await react(message, "❌")
         finally:
+            if not status_task.done():
+                status_task.cancel()
             for p in (in_path, out_path):
                 try: p.unlink()
                 except OSError: pass
@@ -269,12 +278,12 @@ async def on_ready():
 
 async def enqueue(message, jobs, engine):
     """Queue jobs against a given engine (None = auto-detect)."""
-    await react(message, "🕓")
     pos = queue.qsize()
     for j in jobs:
         j["message"] = message
         j["engine"] = engine
         await queue.put(j)
+    await react(message, "🕓")
     if pos or len(jobs) > 1:
         note = f"queued `{len(jobs)}` · `{pos}` ahead" if pos else f"queued `{len(jobs)}`"
         try:

@@ -250,7 +250,8 @@ async def run_job(source: bytes, *, timeout: int = 180,
                              data if len(data) <= max_output and payload_has_code(data) else None,
                              "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
-                                       "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:")) for line in diagnostics):
+                                       "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:",
+                                       "REPEAT LIMIT REACHED:", "UNSUPPORTED DEBUG API:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
                              data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith("UNVERIFIED PACKED TRACE:") for line in diagnostics):

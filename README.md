@@ -150,3 +150,38 @@ host containing secrets. Executor `request`, `syn.request`, `http.request`, `gam
 requests. Stellar's special submission remains explicitly opt-in. A script can
 send data to external services and reach local addresses; keep secrets off the
 host and only run scripts you trust.
+
+## Repeated traces and formatting
+
+The env logger records observed behaviour; it does not recover the original
+source automatically and its Roblox/executor environment remains simulated.
+Contiguous writes of the same integer buffer type are batched into equivalent
+byte strings. Short or noncontiguous writes remain separate. The replayed bytes
+and order are preserved, but observers that hook each individual buffer write
+will see different calls. Repeated simple `task.wait` and `debug.setupvalue`
+statements may be represented as a **bounded** loop with the observed count;
+no repetitions are silently removed. Other statements remain unchanged.
+
+To stop some spinning traces, selected identical calls (including interleaved
+`print`, `warn`, console printing, `task.wait`, and `debug.setupvalue`) are
+capped at 1,024 occurrences by default. This heuristic may stop a legitimate
+finite program and does not catch every loop. Set `CATMIO_REPEAT_LIMIT` to an
+integer from 128 to 1,000,000 to adjust it. A hit is reported as an incomplete
+trace, never a successful bypass. Non-yielding loops still need the process
+wall-clock timeout. Dynamically loaded Lua is no longer rewritten to skip loops.
+
+Long non-binary trace lines up to 512 KiB are formatted automatically on bot
+delivery when StyLua is available. `cd v1sexy && npm install --omit=dev`
+installs its optional package where supported, or set `CATMIO_STYLUA` to a
+compatible StyLua binary. It runs in Luau mode with `--verify` and a four-second
+limit; on absence, error, timeout, oversized input or binary data, the original
+trace is retained. Static/verbatim source is not reformatted. The engine still
+performs basic indentation; no formatter proves the output is a complete source.
+
+Upvalue, constant, prototype, local and stack debug operations now call the
+corresponding native runtime primitive if available; otherwise they fail
+explicitly and the result is marked incomplete rather than fabricating data or
+claiming a mutation succeeded. Lune 0.8.9 does not provide most of these APIs.
+Other executor/Roblox compatibility functions are still simulations and have
+not all been converted to real executor primitives. Nothing here certifies a
+real bypass or equivalence with a Roblox executor.
