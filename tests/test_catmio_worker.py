@@ -178,6 +178,31 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('file', sent[0])
         self.assertIn('compilation failed', sent[0]['embed'].description)
 
+    async def test_banner_only_output_is_not_attached(self):
+        msg = SimpleNamespace(author=SimpleNamespace(mention='<@1>'))
+        job = {'message': msg, 'name': 'empty.lua', 'att': None,
+               'url': None, 'engine': 'envlog', 'code': 'return function() end'}
+        q = asyncio.Queue()
+        await q.put(job)
+        async def ready(): pass
+        def no_code(inp, out, engine):
+            out.write_bytes(legacy.brand_lua(b''))
+            return False, 'no executable script code was observed; no dump produced', 0.2, engine
+        sent = []
+        async def capture(*args, **kwargs):
+            sent.append(kwargs)
+        with patch.object(legacy, 'queue', q), patch.object(legacy.bot, 'wait_until_ready', ready), \
+             patch.object(legacy, 'react', AsyncMock()), patch.object(legacy, 'unreact', AsyncMock()), \
+             patch.object(legacy, 'safe_reply', capture), patch.object(legacy, '_dump_blocking', no_code):
+            task = asyncio.create_task(legacy.worker())
+            await asyncio.wait_for(q.join(), 10)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn('file', sent[0])
+        self.assertIn('no executable script code', sent[0]['embed'].description)
+
     async def test_l_accepts_large_txt_attachment(self):
         data = b'x' * (1701040)
         att = SimpleNamespace(filename='script-v4.lua.txt', id=4, read=AsyncMock(return_value=data))

@@ -15,7 +15,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
-from catlog.output import brand_lua, prepare_output, random_name, failure_message
+from catlog.output import brand_lua, prepare_output, random_name, failure_message, payload_has_code
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
 
@@ -207,7 +207,8 @@ async def worker():
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
             # All dump engines and input types use the same result format.
-            if out_path.is_file() and out_path.stat().st_size > 0:
+            if (out_path.is_file() and out_path.stat().st_size > 0
+                    and (used != "envlog" or payload_has_code(out_path.read_bytes()))):
                 raw = out_path.read_bytes()
                 data = (prepare_output(raw, reason if not ok else "")
                         if used == "envlog" else brand_lua(raw))

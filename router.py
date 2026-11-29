@@ -15,6 +15,7 @@ import sys
 import time
 
 from catlog import binpath, lune_setup
+from catlog.output import payload_has_code
 
 LOG = logging.getLogger("catlog.router")
 INCOMPLETE_TRACE = "Execution stopped in the simulated environment; the trace is incomplete."
@@ -227,6 +228,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         if head.startswith("--err"):
             reason = out_path.read_text(errors="ignore")[5:].strip()
             return False, reason[:300] or "engine error", took, engine
+        if not payload_has_code(out_path.read_bytes()):
+            return False, "No executable script code was observed; no dump produced.", took, engine
         trace = out_path.read_text(errors="ignore")
         if re.search(r"(?m)^\s*-- (?:timed out after|terminated |file size limit)", trace):
             return False, INCOMPLETE_TRACE, took, engine

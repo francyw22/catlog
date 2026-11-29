@@ -60,7 +60,14 @@ for i=0,4095 do buffer.writeu32(b, i*4, i) end
 assert(buffer.readu32(b,4095*4)==4095)
 print("WRITES_OK")''')
         self.assertIn('WRITES_OK',log)
-        self.assertEqual(out.count('buffer.writeu32('),4096)
+        self.assertEqual(out.count('buffer.writestring('), 16)
+        self.assertEqual(out.count('buffer.writeu32('), 0)
+        with tempfile.TemporaryDirectory() as td:
+            replay=Path(td)/'replay.luau'
+            replay.write_text(out + '\nfor i=0,4095 do assert(buffer.readu32(buf,i*4)==i) end\n')
+            result=subprocess.run([str(LUNE), 'run', str(replay)], cwd=ROOT,
+                                  capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_repeated_buffer_calls_are_all_recorded(self):
         log, out = self.run_sample('''local b=buffer.create(4)

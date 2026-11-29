@@ -22,6 +22,8 @@ from pathlib import Path
 
 import logging
 
+from catlog.output import payload_has_code
+
 LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
@@ -109,37 +111,6 @@ def _engine_cmd(input_name: str, output_path: Path, timeout: int) -> list[str]:
         raise EngineMissing("the Aspect engine is missing from this checkout")
     return [str(_lune_bin()), "run", str(ENGINE),
             input_name, str(output_path)]
-
-
-# Comment-only diagnostic output is not executable code either. Long bracket
-# comments (`--[[ ... ]]`) are banner text; the real trace carries statements.
-# A `--` to end-of-line match must not start inside a long-bracket comment or
-# a string: a one-line obfuscated dump that *begins* with `--[[ banner ]]`
-# would otherwise be all "comment" for the regex. Strip long brackets first,
-# then decide on what remains.
-_LONG_BRACKET = re.compile(rb'--\[(?:=*)\[.*?\](?:=*)\]', re.DOTALL)
-_COMMENT_ONLY = (re.compile(rb'(?:\s*--[^\n]*(?:\n|$))+\s*'),)
-
-
-def _strip_comments(payload: bytes) -> bytes:
-    """Remove long-bracket comments and `--` line comments (roughly).
-
-    Only used for the has-code decision, never for delivery: a remaining
-    statement after the strip means the dump carries executable code.
-    """
-    without_brackets = _LONG_BRACKET.sub(b' ', payload)
-    return re.sub(rb'--[^\n]*', b' ', without_brackets)
-
-
-def payload_has_code(payload: bytes) -> bool:
-    """True when the dump holds executable code, not only comments or banners.
-
-    A failed load leaves the banner (a long-bracket comment) and the odd
-    `terminated` note — all comments, none of it code.
-    """
-    if not payload.strip():
-        return False
-    return _strip_comments(payload).strip() != b''
 
 
 def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
