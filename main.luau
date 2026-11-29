@@ -3575,13 +3575,45 @@ local all_enums = {
     "XRAnchorState",
     "XRSessionType",
 }
+-- Luau appends "stack traceback:" to the message of an error that crosses a
+-- coroutine boundary. Those frames name the engine chunk (host path plus the
+-- tracer's own call chain); drop only those frames and keep everything else.
+-- The message itself is data: a print() whose argument happens to contain a
+-- traceback, or a coroutine error re-raised to the script, must survive.
+local function strip_engine_frames(txt)
+    local src = _engine_source
+    if not src or not txt:find(src, 1, true) then
+        return txt
+    end
+    local needle = src .. "]:"
+    local lines, in_trace, kept, has_trace = {}, false, 0, false
+    for line in txt:gmatch("[^\n]*") do
+        if in_trace then
+            local body = line:gsub("^%s+", "", 1)
+            if body:sub(1, #needle) == needle then
+                line = nil
+            elseif body ~= "" then
+                kept += 1
+            end
+        elseif line:find("stack traceback:", 1, true) then
+            in_trace = true
+            has_trace = true
+        end
+        if line then
+            table.insert(lines, line)
+        end
+    end
+    if has_trace and kept == 0 then
+        -- No frame belonged to the script: drop the header line too.
+        table.remove(lines)
+    end
+    return table.concat(lines, "\n")
+end
 local function cleanpath(txt)
     if _type(txt) ~= "string" then
         return txt
     end
-    if txt:find("stack traceback:") or txt:find("during definition of") then
-        return ""
-    end
+    txt = strip_engine_frames(txt)
     local env = proc.env or {}
     local cwd = proc.cwd or ""
     local userprofile_nodrive = env.USERPROFILE
@@ -3717,7 +3749,10 @@ local function out(str, noind)
     end
 end
 local function note(str)
-    out("-- " .. _tostring(str or ""))
+    -- A message may carry a traceback (several lines); every line must stay
+    -- a comment or the extra lines would be emitted as code.
+    local text = _tostring(str or ""):gsub("[\r\n]+", "\n")
+    out("-- " .. text:gsub("\n", "\n-- "))
 end
 local function gap()
     if st._flush_buffer_trace then st._flush_buffer_trace() end
@@ -5111,6 +5146,10 @@ mkmethodpx = function(mname, parent)
         return r
     end
 end
+-- Closures minted by newcclosure/clonefunction. Declared here, above every
+-- reader (getinfo, tostring, iscclosure): a table declared further down is
+-- not in scope for them and the name resolves to a nil global instead.
+local _cc_closures = {}
 local env_functions = {}
 local function reg_c_func(f)
     if _type(f) == "function" then
@@ -13443,7 +13482,9 @@ error = function(msg, lvl)
     -- error call, then the real raise happens below.
     if _type(msg) == "string" then
         if not msg:find("arithmetic") then
-            out('error("' .. msg .. '")')
+            -- ser(): a message may contain quotes or newlines; pasting it
+            -- raw would split the emitted statement over several lines.
+            out("error(" .. ser(msg) .. ")")
         end
     elseif msg ~= nil then
         out('error(' .. tostring(msg) .. ')')
@@ -13794,7 +13835,6 @@ local function iskeysys(code)
     return false
 end
 local _invalidated_cache = {}
-local _cc_closures = {}
 task = _setmt({
     wait = function(dur)
         if dur ~= nil and _type(dur) ~= "number" then
@@ -16274,6 +16314,29 @@ function rnet.desync(b)
     out("rnet.desync(" .. ser(b) .. ")")
 end
 _cor = coroutine
+-- Lune decorates the error value of a failed coroutine with a "runtime
+-- error: " prefix and a "stack traceback:" section that names the engine's
+-- own frames (and with them the host path). Roblox hands the script the bare
+-- error value, so present exactly that: the message with its own location.
+local function coro_error(e)
+    if _type(e) ~= "string" then
+        return e
+    end
+    local cut
+    for i in e:gmatch("\nstack traceback:()") do
+        cut = i - #"stack traceback:" - 1
+    end
+    if not cut then
+        return e
+    end
+    e = e:sub(1, cut - 1)
+    if e:sub(1, 15) == "runtime error: " then
+        e = e:sub(16)
+    end
+    return e
+end
+-- Lune reports every unresumable thread as "inactive"; Roblox names the state.
+local INACTIVE = "cannot resume inactive coroutine"
 local hcor = {
     create = function(f)
         return _cor.create(function(...)
@@ -16283,22 +16346,44 @@ local hcor = {
     wrap = function(f)
         local co = _cor.create(f)
         return function(...)
+            if _cor.status(co) == "dead" then
+                return _err("cannot resume dead coroutine", 0)
+            end
             local res = _pack(_cor.resume(co, ...))
             while res[1] and (res[2] == "catlog_http" or res[2] == "catlog_checkpoint") do
                 local response = _cor.yield(res[2], res[3])
                 res = _pack(_cor.resume(co, response))
             end
-            if not res[1] then error(res[2], 2) end
+            if not res[1] then
+                if _type(res[2]) == "string" and res[2]:match("TIMEOUT") then
+                    error(res[2])
+                end
+                -- Raised with level 0: the message already carries the location
+                -- of the failing line inside the coroutine, as coroutine.wrap
+                -- does in Roblox. Levels 1/2 would prefix an engine location.
+                local e = coro_error(res[2])
+                if e == INACTIVE then
+                    e = "cannot resume non-suspended coroutine"
+                end
+                return _err(e, 0)
+            end
             return _unpack(res, 2, res.n)
         end
     end,
     resume = function(co, ...)
+        if _type(co) == "thread" and _cor.status(co) == "dead" then
+            return false, "cannot resume dead coroutine"
+        end
         local res = _pack(_cor.resume(co, ...))
         while res[1] and (res[2] == "catlog_http" or res[2] == "catlog_checkpoint") do
             local response = _cor.yield(res[2], res[3])
             res = _pack(_cor.resume(co, response))
         end
         if not res[1] then
+            res[2] = coro_error(res[2])
+            if res[2] == INACTIVE then
+                res[2] = "cannot resume non-suspended coroutine"
+            end
             local e = res[2]
             if _type(e) == "string" and e:match("TIMEOUT") then
                 error(e)
@@ -17226,6 +17311,7 @@ local catlog = {}
 catlog.__index = catlog
 function catlog.reset()
     if st._debug_info_proxy then env_functions[st._debug_info_proxy] = nil end
+    _cc_closures = {}
     writefile_store = {}
     hidden_props = {}
     scriptable_props = {}
