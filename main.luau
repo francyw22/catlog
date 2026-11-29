@@ -925,12 +925,10 @@ local get_event_mock_args
 local get_default_property_value
 local task_queue = {}
 local cancelled_threads = {}
-local c_functions = {}
 local writefile_store = {}
 local _require = require
 local _newproxy = newproxy
 local _type = type
-local _typeof = typeof
 local _tostring = tostring
 local _tonumber = tonumber
 local _pairs = pairs
@@ -1030,7 +1028,6 @@ local function perform_script_http(opts)
         Success=code >= 200 and code < 300}
 end
 local dbg = debug or {}
-local _getinfo = dbg.getinfo
 local _traceback = dbg.traceback
 local _sethook = dbg.sethook
 local _engine_source = nil
@@ -1058,6 +1055,23 @@ local function _is_internal_fn(f)
     end
     return false
 end
+-- Roblox reports an error raised on the C side without a script position.
+-- The engine's own frames are that side here: a message that crosses back
+-- into the sandbox must not start with the engine chunk's location (which
+-- also leaks the host path of the installation).
+local function strip_engine_location(msg)
+    if _type(msg) ~= "string" then
+        return msg
+    end
+    local src = _engine_source
+    if src then
+        local head = src .. "]:"
+        if msg:sub(1, #head) == head then
+            return (msg:sub(#head + 1):match("^%d+: ?(.*)$") or msg)
+        end
+    end
+    return (msg:gsub('^\[string "core/[^"]*"%]:%d+: ?', ""))
+end
 local function readbin(path)
     local ok, data = _pcall(function()
         return fs.readFile(path)
@@ -1075,7 +1089,6 @@ local function readbin(path)
     return data
 end
 local pargs = proc.args
-local inputkey = pargs[3] or "bypcatlog"
 local placeid = 8916037983
 local px_mark = {}
 local uid_mark = {}
@@ -4354,6 +4367,10 @@ local function mkvar(obj, hint, thint, mname)
 
     return nm
 end
+-- Public expression ("string.char", "print") of each registered native the
+-- sandbox exposes. Declared here because ser() is defined above the registry.
+local native_paths = {}
+-- native_paths.lookup is assigned below, once the closure registries exist.
 local function ser(val, depth, seen, inline)
     if st._flush_buffer_trace then st._flush_buffer_trace() end
     depth = depth or 0
@@ -4408,6 +4425,12 @@ local function ser(val, depth, seen, inline)
     elseif t == "boolean" then
         return _tostring(val)
     elseif t == "function" then
+        -- A registered native keeps its public expression. A placeholder body
+        -- would flag the trace incomplete and replay different debug results.
+        local path = native_paths.lookup(val)
+        if path then
+            return path
+        end
         if depth > 0 then
             -- Table members are data, not callbacks to invoke while printing.
             -- Running them changes script state and can create fake tasks.
@@ -5150,12 +5173,45 @@ end
 -- reader (getinfo, tostring, iscclosure): a table declared further down is
 -- not in scope for them and the name resolves to a nil global instead.
 local _cc_closures = {}
+-- newlclosure() products: Lua closures on Roblox even though the engine
+-- registers their wrappers alongside the simulated C functions.
+local _lclosure_clones = {}
 local env_functions = {}
 local function reg_c_func(f)
     if _type(f) == "function" then
         env_functions[f] = true
     end
     return f
+end
+-- env_functions is also the registry of engine wrappers that stand for
+-- native Roblox functions. debug.info, getinfo, iscclosure and islclosure all
+-- consult it so that every library entry the engine reimplements in Luau
+-- (string.char, table.concat, debug.info, ...) is reported as a C closure.
+local function is_simulated_c(f)
+    return _type(f) == "function"
+        and (_cc_closures[f] ~= nil or (env_functions[f] ~= nil and _lclosure_clones[f] == nil))
+        or false
+end
+-- Returns (is_c, lookup): whether debug info should describe `f` as a C
+-- closure, and the function whose prototype supplies its source/line/name. A
+-- newlclosure() clone is a Lua closure that keeps the prototype of its origin.
+local function info_target(f)
+    local origin = _lclosure_clones[f]
+    if origin ~= nil then
+        if is_simulated_c(origin) then return true, f end
+        return false, origin
+    end
+    return is_simulated_c(f), f
+end
+-- Public expression of a registered native function, or nil for user
+-- closures and for the clone products (they have no path on Roblox either).
+native_paths.lookup = function(f)
+    if _type(f) ~= "function" then return nil end
+    if _cc_closures[f] ~= nil or _lclosure_clones[f] ~= nil then return nil end
+    local name = env_functions[f]
+    if _type(name) == "string" then return name end
+    if name == nil then return nil end
+    return native_paths[f]
 end
 local function get_children_of(parent_proxy, allow_dummy)
     local children, seen = {}, {}
@@ -5283,7 +5339,7 @@ local function run_task_item(item)
     st.in_cb = false
     local ok = res[1]
     if not ok then
-        _print("TASK COROUTINE ERROR:", res[2])
+        _print("TASK COROUTINE ERROR:", strip_engine_location(cleanpath(_tostring(res[2]))))
     end
     if ok then
         if _cor.status(thread) == "suspended" then
@@ -8691,22 +8747,37 @@ methods.Invoke = function(self, ...)
     end
     return nil
 end
-methods.SetCore = function(self, key, val)
-    if key ~= "PointsNotificationsActive" and key ~= "BadgesNotificationsActive" then
-        _err("SetCore: key not registered", 2)
+do
+    -- Core keys the Roblox CoreScripts register, with the value GetCore
+    -- returns before the script sets one.
+    local core_defaults = {
+        BadgeNotificationsActive = true,
+        PointsNotificationsActive = true,
+        ResetButtonCallback = true,
+        ChatDisabled = false,
+        DeveloperConsoleVisible = false,
+        AvatarContextMenuEnabled = true,
+        PromptRemoveNickname = true,
+    }
+    -- SetCore only records the request: the keys are registered by
+    -- CoreScripts the sandbox does not run, so rejecting unknown ones would
+    -- stop scripts that merely disable the reset button or the chat.
+    methods.SetCore = function(self, key, val)
+        if _type(key) ~= "string" then
+            _err("SetCore: key must be a string", 0)
+        end
+        st.propstore[self]._core_values = st.propstore[self]._core_values or {}
+        st.propstore[self]._core_values[key] = val
+        out(string.format('%s:SetCore(%s, %s)', st.reg[self] or "StarterGui", ser(key), ser(val)))
     end
-    if _type(val) ~= "boolean" then _err("SetCore expects a boolean", 2) end
-    st.propstore[self]._core_values = st.propstore[self]._core_values or {}
-    st.propstore[self]._core_values[key] = val
-    out(string.format('%s:SetCore(%s, %s)', st.reg[self] or "StarterGui", ser(key), ser(val)))
-end
-methods.GetCore = function(self, key)
-    if key ~= "PointsNotificationsActive" and key ~= "BadgesNotificationsActive" then
-        _err("GetCore: key not registered", 2)
+    methods.GetCore = function(self, key)
+        if _type(key) ~= "string" then
+            _err("GetCore: key must be a string", 0)
+        end
+        local values = st.propstore[self]._core_values or {}
+        if values[key] ~= nil then return values[key] end
+        return core_defaults[key]
     end
-    local values = st.propstore[self]._core_values or {}
-    if values[key] == nil then return true end
-    return values[key]
 end
 methods.GetEmotesMenuOpen = function(self)
     return st.propstore[self]._emotes_menu_open == true
@@ -9240,9 +9311,19 @@ mkpx = function(hint, isroot, parent)
                 if methods[k] then
                     return wrap_method(k)
                 end
-                if is_roblox_class(className) then
-                    return nil
-                end
+                -- Roblox rejects unknown members of a known class on read the
+                -- same way as on write; the DataModel raises without a script
+                -- location, so scripts see e.g. 'Foo is not a valid member of
+                -- Part "Part"' inside pcall instead of a silent nil.
+                _err(
+                    tostring(k)
+                        .. " is not a valid member of "
+                        .. className
+                        .. ' "'
+                        .. ((st.propstore[px] and st.propstore[px].Name) or className)
+                        .. '"',
+                    0
+                )
                 local newch = mkpx(k, false, px)
                 st.propstore[newch] = { Name = k }
                 st.parentmap[newch] = px
@@ -9667,13 +9748,15 @@ mkpx = function(hint, isroot, parent)
         if is_roblox_class(className) then
             local member = find_member(className, k)
             if not member then
+                -- DataModel member errors carry no script location on Roblox.
                 _err(
                     tostring(k)
                         .. " is not a valid member of "
                         .. className
                         .. ' "'
                         .. (st.propstore[px].Name or className)
-                        .. '"'
+                        .. '"',
+                    0
                 )
             elseif member.Type == "Callback" then
                 st.propstore[px] = st.propstore[px] or {}
@@ -12929,6 +13012,7 @@ local efuncs = {
         end
         local new_f = function(...) return f(...) end
         env_functions[new_f] = true
+        _lclosure_clones[new_f] = true
         return new_f
     end,
     clonefunction = function(f)
@@ -13064,133 +13148,6 @@ local efuncs = {
 -- The sandbox wrapper represents the native getfenv for the compatibility
 -- debug API; it is still a Luau wrapper, not an actual C closure.
 reg_c_func(efuncs.getfenv)
-local function getinfo(f, options)
-    options = options or "nSslf"
-    local resolved_f = f
-    if _type(f) == "number" then
-        local ok, func = _pcall(debug.info, f + 1, "f")
-        if ok and func then
-            resolved_f = func
-        end
-    end
-    if _type(resolved_f) ~= "function" then
-        error("bad argument #1 to 'getinfo' (function expected)")
-    end
-    local info = {}
-    info.func = resolved_f
-    if env_functions[resolved_f] or _cc_closures[resolved_f] then
-        info.what = "C"
-        info.source = "=[C]"
-        info.short_src = "[C]"
-        info.currentline = -1
-        info.nups = 0
-        info.name = ""
-        return info
-    end
-    local c_natives_check = {
-        print,
-        warn,
-        tostring,
-        tonumber,
-        pairs,
-        ipairs,
-        next,
-        rawget,
-        rawset,
-        rawequal,
-        unpack,
-        select,
-        assert,
-        pcall,
-        xpcall,
-        setmetatable,
-        getmetatable,
-        type,
-        error,
-        collectgarbage,
-    }
-    for _, fn in _ipairs(c_natives_check) do
-        if rawequal(fn, resolved_f) then
-            info.what = "C"
-            info.source = "=[C]"
-            info.short_src = "[C]"
-            info.currentline = -1
-            info.nups = 0
-            info.name = ""
-            return info
-        end
-    end
-    local ok, source, line, name, nparams, isvararg = _pcall(function()
-        return debug.info(resolved_f, "slna")
-    end)
-    if ok then
-        info.source = source or "=[C]"
-        info.short_src = source or "[C]"
-        info.currentline = line or -1
-        info.name = name or ""
-        info.what = "Lua"
-        info.nups = 0
-        info.nparams = nparams or 0
-        info.isvararg = isvararg or false
-    else
-        info.source = "=(eval)"
-        info.short_src = "(eval)"
-        info.currentline = -1
-        info.name = ""
-        info.what = "Lua"
-        info.nups = 0
-        info.nparams = 0
-        info.isvararg = true
-    end
-    return info
-end
-local function getinfo(f, options)
-    options = options or "nSslf"
-    local resolved_f = f
-    if _type(f) == "number" then
-        local ok, func = _pcall(debug.info, f + 1, "f")
-        if ok and func then
-            resolved_f = func
-        end
-    end
-    if _type(resolved_f) ~= "function" then
-        error("bad argument #1 to 'getinfo' (function expected)")
-    end
-    local info = {}
-    info.func = resolved_f
-    if env_functions[resolved_f] then
-        info.what = "C"
-        info.source = "=[C]"
-        info.short_src = "[C]"
-        info.currentline = -1
-        info.nups = 0
-        info.name = ""
-        return info
-    end
-    local ok, source, line, name, nparams, isvararg = _pcall(function()
-        return debug.info(resolved_f, "slna")
-    end)
-    if ok then
-        info.source = source or "=[C]"
-        info.short_src = source or "[C]"
-        info.currentline = line or -1
-        info.name = name or ""
-        info.what = "Lua"
-        info.nups = 0
-        info.nparams = nparams or 0
-        info.isvararg = isvararg or false
-    else
-        info.source = "=(eval)"
-        info.short_src = "(eval)"
-        info.currentline = -1
-        info.name = ""
-        info.what = "Lua"
-        info.nups = 0
-        info.nparams = 0
-        info.isvararg = true
-    end
-    return info
-end
 local function custom_next(t, k)
     if t == _G then
         local iter_t = {}
@@ -13787,6 +13744,7 @@ pcall = function(f, ...)
         if _type(e) == "string" and (e:match("TIMEOUT") or e:match("DUMP_LIMIT")) then
             error(e)
         end
+        results[2] = strip_engine_location(e)
     end
     return table.unpack(results, 1, results.n)
 end
@@ -13796,6 +13754,7 @@ xpcall = function(f, msgh, ...)
         if _type(e) == "string" and (e:match("TIMEOUT") or e:match("DUMP_LIMIT")) then
             return e
         end
+        e = strip_engine_location(e)
         if msgh then
             return msgh(e)
         end
@@ -13809,6 +13768,7 @@ xpcall = function(f, msgh, ...)
         if _type(e) == "string" and (e:match("TIMEOUT") or e:match("DUMP_LIMIT")) then
             error(e)
         end
+        results[2] = strip_engine_location(e)
     end
     return table.unpack(results, 1, results.n)
 end
@@ -13893,7 +13853,7 @@ task = _setmt({
         st.in_cb = false
         local ok = res[1]
         if not ok then
-            _print("TASK COROUTINE ERROR:", res[2])
+            _print("TASK COROUTINE ERROR:", strip_engine_location(cleanpath(_tostring(res[2]))))
         end
         if ok then
             if _cor.status(thread) == "suspended" then
@@ -15020,6 +14980,7 @@ newlclosure = function(f)
     out(string.format("local %s = newlclosure(%s)", v, fn_name))
     local new_f = function(...) return f(...) end
     env_functions[new_f] = true
+    _lclosure_clones[new_f] = true
     return new_f
 end
 iscclosure = function(f)
@@ -15037,13 +14998,21 @@ iscclosure = function(f)
         return false
     end
     if _cc_closures[f] then
-        out(string.format("iscclosure(%s) -- true", st.reg[f] or "func"))
+        out(string.format("iscclosure(%s) -- true", st.reg[f] or native_paths.lookup(f) or "func"))
+        return true
+    end
+    if _lclosure_clones[f] then
+        out(string.format("iscclosure(%s) -- false (newlclosure)", st.reg[f] or native_paths.lookup(f) or "func"))
+        return false
+    end
+    if env_functions[f] then
+        out(string.format("iscclosure(%s) -- true (native)", st.reg[f] or native_paths.lookup(f) or "func"))
         return true
     end
     if task then
         for _, v in _pairs(task) do
             if rawequal(v, f) then
-                out(string.format("iscclosure(%s) -- true (task)", st.reg[f] or "func"))
+                out(string.format("iscclosure(%s) -- true (task)", st.reg[f] or native_paths.lookup(f) or "func"))
                 return true
             end
         end
@@ -15051,7 +15020,7 @@ iscclosure = function(f)
     if coroutine then
         for _, v in _pairs(coroutine) do
             if rawequal(v, f) then
-                out(string.format("iscclosure(%s) -- true (coroutine)", st.reg[f] or "func"))
+                out(string.format("iscclosure(%s) -- true (coroutine)", st.reg[f] or native_paths.lookup(f) or "func"))
                 return true
             end
         end
@@ -15063,13 +15032,13 @@ iscclosure = function(f)
     }
     for _, v in _ipairs(c_natives) do
         if v == f then
-            out(string.format("iscclosure(%s) -- true (native)", st.reg[f] or "func"))
+            out(string.format("iscclosure(%s) -- true (native)", st.reg[f] or native_paths.lookup(f) or "func"))
             return true
         end
     end
     local ok, what = pcall(debug.info, f, "s")
     local result = ok and what == "=[C]"
-    out(string.format("iscclosure(%s) -- %s", st.reg[f] or "func", _tostring(result)))
+    out(string.format("iscclosure(%s) -- %s", st.reg[f] or native_paths.lookup(f) or "func", _tostring(result)))
     return result
 end
 islclosure = function(f)
@@ -15087,7 +15056,15 @@ islclosure = function(f)
         return false
     end
     if _cc_closures[f] then
-        out(string.format("islclosure(%s) -- false (is cclosure)", st.reg[f] or "func"))
+        out(string.format("islclosure(%s) -- false (is cclosure)", st.reg[f] or native_paths.lookup(f) or "func"))
+        return false
+    end
+    if _lclosure_clones[f] then
+        out(string.format("islclosure(%s) -- true (newlclosure)", st.reg[f] or native_paths.lookup(f) or "func"))
+        return true
+    end
+    if env_functions[f] then
+        out(string.format("islclosure(%s) -- false (native)", st.reg[f] or native_paths.lookup(f) or "func"))
         return false
     end
     local c_natives = {
@@ -15096,10 +15073,10 @@ islclosure = function(f)
         pcall, xpcall, setmetatable, getmetatable, type, error, collectgarbage,
     }
     for _, v in _ipairs(c_natives) do
-        if v == f then out(string.format("islclosure(%s) -- false (native)", st.reg[f] or "func")) return false end
+        if v == f then out(string.format("islclosure(%s) -- false (native)", st.reg[f] or native_paths.lookup(f) or "func")) return false end
     end
     local ok, what = _pcall(dbg.info, f, "s")
-    out(string.format("islclosure(%s) -- unknown", st.reg[f] or "func"))
+    out(string.format("islclosure(%s) -- unknown", st.reg[f] or native_paths.lookup(f) or "func"))
     return not (ok and what == "=[C]")
 end
 isexecutorclosure = function(f)
@@ -15108,10 +15085,10 @@ isexecutorclosure = function(f)
         return false
     end
     if iscclosure(f) then
-        out(string.format("isexecutorclosure(%s) -- false (cclosure)", st.reg[f] or "func"))
+        out(string.format("isexecutorclosure(%s) -- false (cclosure)", st.reg[f] or native_paths.lookup(f) or "func"))
         return false
     end
-    local fn_name = st.reg[f] or "func"
+    local fn_name = st.reg[f] or native_paths.lookup(f) or "func"
     out(string.format("isexecutorclosure(%s) -- true", fn_name))
     return true
 end
@@ -15347,7 +15324,6 @@ sethiddenproperty = function(obj, prop, val)
     out(string.format("sethiddenproperty(%s, %s, %s)", pn, q(p), ser(val)))
     return true
 end
-local non_scriptable_defaults = { size_xml = false, size = false }
 isscriptable = function(obj, prop)
     local p = safestr(prop)
     local pxid = isproxy(obj) and rawget(obj, "__pxid") or _tostring(obj)
@@ -15601,7 +15577,8 @@ debug = {
         local base = {}
         base.func = resolved_f
         if _type(resolved_f) == "function" then
-            local is_c = env_functions[resolved_f] or _cc_closures[resolved_f]
+            local is_c, lookup_f = info_target(resolved_f)
+            resolved_f = lookup_f
             if not is_c then
                 local c_natives = {print, warn, tostring, tonumber, pairs, ipairs,
                     next, rawget, rawset, rawequal, unpack, select, assert,
@@ -15697,6 +15674,26 @@ debug = {
             reg[2] = st.sandbox
         end
         return reg
+    end,
+    sethook = function(hook, mask, count)
+        -- executor extension: the hook is recorded (debug.gethook returns it) but never
+        -- invoked, so a script installing a line/count hook to detect stepping keeps
+        -- running normally. debug.sethook() with no arguments removes the hook.
+        if hook ~= nil and _type(hook) ~= "function" then
+            _err("bad argument #1 to 'sethook' (function expected, got " .. _type(hook) .. ")", 0)
+        end
+        if hook ~= nil and mask ~= nil and (_type(mask) ~= "string" or (mask .. ""):find("[crl]", 1, true) == nil and count == nil) then
+            _err("bad argument #2 to 'sethook' (invalid mask)", 0)
+        end
+        st.hook = hook
+        st.hook_mask = mask
+        return hook
+    end,
+    gethook = function()
+        if st.hook == nil then
+            return nil, ""
+        end
+        return st.hook, _type(st.hook_mask) == "string" and st.hook_mask or ""
     end,
     getlocal = function(level, idx)
         st.fakelocals = st.fakelocals or { "_local1", "_local2", "_local3" }
@@ -15833,11 +15830,11 @@ debug = {
             fn = target_fn
         end
         local is_c = false
+        local lookup_fn = fn
         if _type(fn) == "function" then
-            if env_functions[fn] or _cc_closures[fn] then
-                is_c = true
-            else
-                local ok, src = _pcall(dbg.info, fn, "s")
+            is_c, lookup_fn = info_target(fn)
+            if not is_c then
+                local ok, src = _pcall(dbg.info, lookup_fn, "s")
                 if ok and src == "[C]" then
                     is_c = true
                 end
@@ -15854,7 +15851,7 @@ debug = {
                     if is_c then
                         table.insert(results, -1)
                     else
-                        local ok, line = _pcall(dbg.info, fn, "l")
+                        local ok, line = _pcall(dbg.info, lookup_fn, "l")
                         table.insert(
                             results,
                             target_line or ((ok and _type(line) == "number") and line or 0)
@@ -15870,7 +15867,7 @@ debug = {
                     table.insert(results, 0)
                     table.insert(results, true)
                 elseif _type(fn) == "function" then
-                    local ok, np, isva = _pcall(dbg.info, fn, "a")
+                    local ok, np, isva = _pcall(dbg.info, lookup_fn, "a")
                     if ok then
                         table.insert(results, np or 0)
                         table.insert(results, isva == true)
@@ -15887,7 +15884,7 @@ debug = {
                     if is_c then
                         table.insert(results, "[C]")
                     else
-                        local ok, src = _pcall(dbg.info, fn, "s")
+                        local ok, src = _pcall(dbg.info, lookup_fn, "s")
                         table.insert(results, (ok and src) or "[C]")
                     end
                 else
@@ -15899,7 +15896,7 @@ debug = {
                     if _type(public_name) == "string" then
                         table.insert(results, public_name:match("([^.]+)$"))
                     else
-                        local ok, name = _pcall(dbg.info, fn, "n")
+                        local ok, name = _pcall(dbg.info, lookup_fn, "n")
                         table.insert(results, (ok and name) or nil)
                     end
                 else
@@ -16327,13 +16324,13 @@ local function coro_error(e)
         cut = i - #"stack traceback:" - 1
     end
     if not cut then
-        return e
+        return strip_engine_location(e)
     end
     e = e:sub(1, cut - 1)
     if e:sub(1, 15) == "runtime error: " then
         e = e:sub(16)
     end
-    return e
+    return strip_engine_location(e)
 end
 -- Lune reports every unresumable thread as "inactive"; Roblox names the state.
 local INACTIVE = "cannot resume inactive coroutine"
@@ -17311,6 +17308,10 @@ local catlog = {}
 catlog.__index = catlog
 function catlog.reset()
     if st._debug_info_proxy then env_functions[st._debug_info_proxy] = nil end
+    for _, proxy in _ipairs(st._debug_proxies or {}) do
+        env_functions[proxy] = nil
+        native_paths[proxy] = nil
+    end
     _cc_closures = {}
     writefile_store = {}
     hidden_props = {}
@@ -18029,6 +18030,7 @@ function catlog.dumpfile(inpath, outpath)
     senv.base64_encode = base64_encode
     senv.cache = cache
     local d_proxy = {}
+    st._debug_proxies = {}
     for k, v in _pairs(debug) do
         if _type(v) == "function" then
             d_proxy[k] = function(...)
@@ -18037,7 +18039,7 @@ function catlog.dumpfile(inpath, outpath)
                 st._in_ser = true
                 for i = 1, _select("#", ...) do
                     local a = _select(i, ...)
-                    local known_name = _type(a) == "function" and env_functions[a]
+                    local known_name = _type(a) == "function" and native_paths.lookup(a)
                     if _type(known_name) == "string" then
                         sargs[i] = known_name
                     else
@@ -18081,8 +18083,15 @@ function catlog.dumpfile(inpath, outpath)
             d_proxy[k] = v
         end
     end
+    -- Every debug proxy stands for a native entry; name it so debug info,
+    -- closure checks and the trace all describe it the same way.
+    for k, proxy in _pairs(d_proxy) do
+        if _type(proxy) == "function" then
+            table.insert(st._debug_proxies, proxy)
+            env_functions[proxy] = "debug." .. _tostring(k)
+        end
+    end
     st._debug_info_proxy = d_proxy.info
-    env_functions[d_proxy.info] = "debug.info"
     senv.debug = d_proxy
     senv.setnamecallmethod = setnamecallmethod
     senv.getreg = getreg
@@ -18232,6 +18241,32 @@ function catlog.dumpfile(inpath, outpath)
     -- Lune's loader copies the supplied globals into the compiled chunk's
     -- actual environment. Record that table without exposing host globals.
     st._script_env = _getfenv(chunk)
+    -- Every function the script can reach through its globals (the sandbox
+    -- table and the engine-level entries Lune copies from _G) stands for a
+    -- native entry on Roblox. Registering them keeps debug info, closure
+    -- checks and tostring() from revealing the Luau wrappers of this engine,
+    -- and the public expression lets a trace name the function
+    -- ("string.byte", "islclosure") instead of an unobserved body.
+    local function register_native(path, fn)
+        if _cc_closures[fn] ~= nil or _lclosure_clones[fn] ~= nil then return end
+        if native_paths[fn] == nil then
+            native_paths[fn] = path
+            if _type(env_functions[fn]) ~= "string" then
+                env_functions[fn] = true
+            end
+        end
+    end
+    for lib, v in next, st._script_env do
+        if _type(v) == "function" then
+            register_native(_tostring(lib), v)
+        elseif _type(v) == "table" and lib ~= "Env" and lib ~= "_G" then
+            for nm, fn in next, v do
+                if _type(fn) == "function" then
+                    register_native(_tostring(lib) .. "." .. _tostring(nm), fn)
+                end
+            end
+        end
+    end
     st._safe_envs = { [st._script_env] = true, [st.sandbox] = true }
     st._checkpoint_path = outpath or cfg.outfile
     st._checkpoint_time = nil
@@ -18272,7 +18307,15 @@ function catlog.dumpfile(inpath, outpath)
                 if not cok then
                     st._script_error = true
                     local ce = res[2]
-                    _print("COROUTINE ERROR:", ce)
+                    _print("COROUTINE ERROR:", strip_engine_location(cleanpath(_tostring(ce))))
+                    -- Engine diagnostics only: CATLOG_DEBUG_TB=1 adds the
+                    -- sandbox stack so a blocked family can be traced to the
+                    -- call that failed.
+                    if (proc.env or {}).CATLOG_DEBUG_TB then
+                        _pcall(function()
+                            _print("TRACEBACK:\n" .. _tostring(_traceback(co, _tostring(ce))))
+                        end)
+                    end
                     if _type(ce) == "string" then
                         if ce:match("invalid utf%-8") or ce:match("binary") then
                             break
