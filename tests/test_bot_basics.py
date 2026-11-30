@@ -14,7 +14,7 @@ class BotBasicsTests(unittest.TestCase):
             bot = CatLogBot(Config.from_env())
         register(bot)
         self.assertEqual({command.name for command in bot.commands},
-                         {"l", "detect", "help", "links", "support", "ticket", "get"})
+                         {"l", "detect", "help", "links", "support", "ticket", "get", "daylimit"})
 
     def test_detector_keeps_other_families(self):
         hit, _ = best("-- AztupBrew (Fork of IronBrew2)\nprint('hello')")

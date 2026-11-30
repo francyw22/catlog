@@ -58,6 +58,35 @@ To run the command-line router directly:
 python3 router.py input.lua output.lua
 ```
 
+## Daily job limit
+
+The Discord owner `209741563213905920` can use `.daylimit on` and
+`.daylimit off` in a channel where the bot listens. Only that ID can change
+it. It is **off by default**. When on, every user (including the owner and
+`BOT_NO_RATELIMIT` users) may start three jobs per Madrid calendar day;
+reset is at midnight `Europe/Madrid`, including daylight saving changes.
+Existing cooldowns and other limits still apply.
+
+A job is one script queued for processing (`.l`, `.prom`, or `.d` in the
+main bot; `.l` or `.detect` in the alternate bot) or one `.get` download in
+the alternate bot. Each accepted attempt counts even if the download or
+processing subsequently fails. Help, support, settings, invalid commands and
+requests with no source do not count. In the main bot a message with multiple
+scripts costs one job per script; it is accepted only if all fit in the
+remaining quota. A `.d` menu consumes quota when the engine is selected, not
+when the menu opens. Jobs while the limit is off do not count; switching off
+and back on does not erase the current day's previous usage.
+
+The setting and counts persist across restarts in `bot_tmp/daylimit.sqlite3`.
+Docker Compose already mounts `bot_tmp` to the host; if running a container
+without Compose, mount `/app/bot_tmp` as a persistent volume. Optionally set
+`CATLOG_DAYLIMIT_DB` in the **process environment** to use another SQLite
+path and persist its directory instead. All bot processes sharing the limit
+must point to the same local database on a filesystem that supports SQLite
+locking. If storage is unavailable, jobs are refused rather than bypassing
+the limit. The database contains Discord user IDs and dated job counts; it is
+not checked into Git. Removing it resets the setting and all counts.
+
 ## Discord code blocks and execution traces
 
 Send `.l` followed by a Discord code block, or reply with `.l` to a message

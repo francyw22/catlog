@@ -27,6 +27,7 @@ import hashlib
 import io
 import logging
 import re
+import sqlite3
 import time
 
 import sys
@@ -38,6 +39,7 @@ from discord.ext import commands
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catlog.output import prepare_output, random_name, failure_message  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
+from catlog import daylimit  # noqa: E402
 
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
@@ -144,6 +146,19 @@ bot: CatLogBot = None  # type: ignore[assignment]
 
 def _get_bot() -> CatLogBot:
     return bot
+
+
+async def _reserve_job(ctx: commands.Context) -> bool:
+    try:
+        allowed = daylimit.reserve(ctx.author.id)
+    except (sqlite3.Error, OSError):
+        LOG.exception("daily limit storage failed")
+        await ctx.reply(daylimit.ERROR_MESSAGE)
+        return False
+    if not allowed:
+        await ctx.reply(daylimit.LIMIT_MESSAGE)
+        return False
+    return True
 
 
 def _attachment_of(ctx: commands.Context) -> discord.Attachment | None:
@@ -290,6 +305,15 @@ def register(b: CatLogBot) -> None:
     global bot
     bot = b
 
+    @b.command(name="daylimit")
+    async def daylimit_cmd(ctx: commands.Context, *, argument: str = "") -> None:
+        try:
+            result = daylimit.set_enabled(ctx.author.id, argument)
+        except (sqlite3.Error, OSError):
+            LOG.exception("daily limit storage failed")
+            result = daylimit.ERROR_MESSAGE
+        await ctx.reply(result)
+
     @b.command(name="l")
     async def dump(ctx: commands.Context) -> None:
         """Dump an obfuscated script in a fake environment that tries to be as Roblox as possible."""
@@ -317,6 +341,8 @@ def register(b: CatLogBot) -> None:
                 "Engine unavailable", f"CatLog cannot run right now: {problem}. "
                 "This is a problem on the bot's side, not with your file.",
                 colour=ui.BAD))
+            return
+        if not await _reserve_job(ctx):
             return
         data, file_name, problem = await _source_of(ctx)
         if data is None:
@@ -412,6 +438,13 @@ def register(b: CatLogBot) -> None:
     @b.command(name="detect")
     async def detect(ctx: commands.Context) -> None:
         """Name the obfuscator used, without running anything."""
+        reference = getattr(ctx.message, "reference", None)
+        replied = getattr(reference, "resolved", None)
+        has_source = (_attachment_of(ctx) is not None or find_url(_strip_code(ctx.message.content))
+                      or has_code(ctx.message.content)
+                      or has_code(getattr(replied, "content", "") or ""))
+        if has_source and not await _reserve_job(ctx):
+            return
         data, file_name, problem = await _source_of(ctx)
         if data is None:
             await ctx.reply(embed=ui.embed(
@@ -477,6 +510,8 @@ def register(b: CatLogBot) -> None:
         refusal = b.check_user(ctx.author.id)
         if refusal:
             await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
+            return
+        if not await _reserve_job(ctx):
             return
         b.busy.add(ctx.author.id)
         try:

@@ -4,6 +4,7 @@ import logging
 import io
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -18,6 +19,7 @@ from bot.code import extract_code, FENCE, INLINE
 from catlog.output import brand_lua, format_trace, prepare_output, random_name, failure_message, payload_has_code
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
+from catlog import daylimit
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -278,6 +280,15 @@ async def on_ready():
 
 async def enqueue(message, jobs, engine):
     """Queue jobs against a given engine (None = auto-detect)."""
+    try:
+        allowed = daylimit.reserve(message.author.id, len(jobs))
+    except (sqlite3.Error, OSError):
+        LOG.exception("daily limit storage failed")
+        await safe_reply(message, daylimit.ERROR_MESSAGE)
+        return
+    if not allowed:
+        await safe_reply(message, daylimit.LIMIT_MESSAGE)
+        return
     pos = queue.qsize()
     for j in jobs:
         j["message"] = message
@@ -349,6 +360,17 @@ async def on_message(message):
         return
 
     content = message.content.strip()
+
+    cmd = content.split(None, 1)[0].lower() if content else ""
+    if cmd == ".daylimit":
+        argument = content.split(None, 1)[1] if len(content.split(None, 1)) > 1 else ""
+        try:
+            result = daylimit.set_enabled(message.author.id, argument)
+        except (sqlite3.Error, OSError):
+            LOG.exception("daily limit storage failed")
+            result = daylimit.ERROR_MESSAGE
+        await safe_reply(message, result)
+        return
 
     # -- help and support --
     if content == ".help":
