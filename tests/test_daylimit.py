@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -49,20 +49,42 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             daylimit.reserve(1, 0)
 
-    def test_madrid_midnight_winter_summer_and_dst_transitions(self):
+    def test_rolling_window_releases_slots_individually(self):
         daylimit.set_enabled(OWNER, 'on')
-        for before, after in [
-            ('2026-01-02T22:59:59+00:00', '2026-01-02T23:00:00+00:00'),
-            ('2026-07-02T21:59:59+00:00', '2026-07-02T22:00:00+00:00'),
-            ('2026-03-29T21:59:59+00:00', '2026-03-29T22:00:00+00:00'),
-            ('2026-10-25T22:59:59+00:00', '2026-10-25T23:00:00+00:00'),
-        ]:
-            with self.subTest(before=before):
-                b, a = datetime.fromisoformat(before), datetime.fromisoformat(after)
-                self.assertTrue(daylimit.reserve(7, 3, now=b))
-                self.assertFalse(daylimit.reserve(7, now=b))
-                self.assertTrue(daylimit.reserve(7, 3, now=a))
-                self.assertFalse(daylimit.reserve(7, now=a))
+        start = datetime(2026, 3, 29, 23, 30, tzinfo=timezone.utc)
+        self.assertTrue(daylimit.reserve(7, now=start))
+        self.assertTrue(daylimit.reserve(7, now=start + timedelta(hours=1)))
+        self.assertTrue(daylimit.reserve(7, now=start + timedelta(hours=2)))
+        self.assertFalse(daylimit.reserve(7, now=start + timedelta(hours=23, minutes=59)))
+        # At exactly 24 hours, only the first reservation has expired.
+        self.assertFalse(daylimit.reserve(7, 2, now=start + timedelta(hours=24)))
+        self.assertTrue(daylimit.reserve(7, now=start + timedelta(hours=24)))
+        self.assertFalse(daylimit.reserve(7, now=start + timedelta(hours=24, minutes=59)))
+        self.assertTrue(daylimit.reserve(7, now=start + timedelta(hours=25)))
+
+    def test_migrate_old_date_counts_once_without_resetting_owner_setting(self):
+        daylimit.set_enabled(OWNER, 'on')
+        start = datetime(2026, 11, 24, 12, tzinfo=timezone.utc)
+        with sqlite3.connect(str(daylimit.database_path())) as db:
+            db.executemany('INSERT INTO usage(day, user_id, count) VALUES (?, ?, ?)', [
+                ('2026-11-23', '42', 2), ('2026-11-24', '42', 1),
+                ('2026-11-22', '43', 3), ('2026-11-24', '44', 1),
+            ])
+        self.assertFalse(daylimit.reserve(42, now=start))
+        self.assertTrue(daylimit.reserve(43, 3, now=start))
+        self.assertTrue(daylimit.reserve(44, 2, now=start))
+        self.assertFalse(daylimit.reserve(44, now=start))
+        # Legacy entries are not imported again when the new entries expire.
+        self.assertTrue(daylimit.reserve(42, 3, now=start + timedelta(hours=24)))
+
+    def test_migration_is_atomic_under_concurrency(self):
+        daylimit.set_enabled(OWNER, 'on')
+        today = datetime.now(timezone.utc).date().isoformat()
+        with sqlite3.connect(str(daylimit.database_path())) as db:
+            db.execute('INSERT INTO usage(day, user_id, count) VALUES (?, ?, ?)', (today, '77', 2))
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(pool.map(lambda _: daylimit.reserve(77), range(20)))
+        self.assertEqual(sum(results), 1)
 
     def test_concurrent_reservations_never_exceed_three(self):
         daylimit.set_enabled(OWNER, 'on')

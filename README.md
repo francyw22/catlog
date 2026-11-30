@@ -63,9 +63,10 @@ python3 router.py input.lua output.lua
 The Discord owner `209741563213905920` can use `.daylimit on` and
 `.daylimit off` in a channel where the bot listens. Only that ID can change
 it. It is **off by default**. When on, every user (including the owner and
-`BOT_NO_RATELIMIT` users) may start three jobs per Madrid calendar day;
-reset is at midnight `Europe/Madrid`, including daylight saving changes.
-Existing cooldowns and other limits still apply.
+`BOT_NO_RATELIMIT` users) may start three jobs in any rolling 24-hour
+period. Each job frees one slot exactly 24 hours after it was accepted; there
+is no fixed midnight reset or local timezone requirement. Existing cooldowns
+and other limits still apply. The server clock must be set correctly.
 
 A job is one script queued for processing (`.l`, `.prom`, or `.d` in the
 main bot; `.l` or `.detect` in the alternate bot) or one `.get` download in
@@ -75,7 +76,7 @@ requests with no source do not count. In the main bot a message with multiple
 scripts costs one job per script; it is accepted only if all fit in the
 remaining quota. A `.d` menu consumes quota when the engine is selected, not
 when the menu opens. Jobs while the limit is off do not count; switching off
-and back on does not erase the current day's previous usage.
+and back on does not erase usage still within its 24-hour window.
 
 The setting and counts persist across restarts in `bot_tmp/daylimit.sqlite3`.
 Docker Compose already mounts `bot_tmp` to the host; if running a container
@@ -84,8 +85,15 @@ without Compose, mount `/app/bot_tmp` as a persistent volume. Optionally set
 path and persist its directory instead. All bot processes sharing the limit
 must point to the same local database on a filesystem that supports SQLite
 locking. If storage is unavailable, jobs are refused rather than bypassing
-the limit. The database contains Discord user IDs and dated job counts; it is
-not checked into Git. Removing it resets the setting and all counts.
+the limit. The database contains Discord user IDs and job timestamps; it is not
+checked into Git. Removing it resets the setting and all counts.
+
+When upgrading from the old Madrid-calendar limit, stop all old bot processes
+before starting the new version. The enabled setting is preserved. Old data
+only records dates, not job times, so recent old counts are conservatively
+carried over for 24 hours starting with the first job request after upgrade.
+This may temporarily block users longer than necessary, but avoids giving extra
+jobs during migration. Older counts remain in the database for compatibility.
 
 ## Discord code blocks and execution traces
 
