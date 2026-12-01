@@ -31,7 +31,7 @@ def random_name(filename: str = "result.lua") -> str:
 
 
 def brand_lua(data: bytes) -> bytes:
-    """Add one generated banner without rewriting the user's Lua code."""
+    """Keep one Catmio banner and remove Lua comments, not string data."""
     old_headers = {
         b"-- this was deobfuscated by catmio | https://discord.gg/2aDSEyhcq",
         b"-- Logged with Catmio | https://discord.gg/2aDSEyhcq",
@@ -43,7 +43,14 @@ def brand_lua(data: bytes) -> bytes:
     lines = data.splitlines(keepends=True)
     while lines and lines[0].rstrip(b"\r\n") in old_headers:
         lines.pop(0)
-    return BANNER.encode() + b"\n" + b"".join(lines)
+    body = b"".join(lines)
+    try:
+        from catlog.redact import strip_comments
+        body = strip_comments(body.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+    except (ValueError, RecursionError):
+        # Malformed source must not be corrupted by a guessed lexical rewrite.
+        pass
+    return BANNER.encode() + b"\n" + body
 
 
 def format_trace(data: bytes) -> bytes:

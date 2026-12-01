@@ -1,4 +1,4 @@
-"""Interactive views: the result panel, the help menu and the support ticket.
+"""Interactive views: the result panel, the help menu and support links.
 
 Every view is explicit about ``timeout``: a view that outlives its message is a
 view whose buttons lie. Buttons that a user may not press answer with a short
@@ -136,42 +136,6 @@ def support_embed(links: dict[str, str], *, status: str = "") -> discord.Embed:
                    "the script you uploaded and a short description of what you expected.",
                    False))
     return ui.embed("CatLog support", "Here is how to reach a human.", fields=fields)
-
-
-class SupportModal(discord.ui.Modal, title="CatLog support request"):
-    summary = discord.ui.TextInput(
-        label="What happened?",
-        style=discord.TextStyle.paragraph,
-        max_length=900,
-        placeholder="what went wrong, in your own words")
-    details = discord.ui.TextInput(
-        label="Anything else? (optional)",
-        style=discord.TextStyle.paragraph,
-        required=False,
-        max_length=900,
-        placeholder="what you expected to see")
-
-    def __init__(self, links: dict[str, str], status: str) -> None:
-        super().__init__()
-        self.links = links
-        self.status = status
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        ticket = (
-            f"**Support request from {interaction.user}** (`{interaction.user.id}`)\n"
-            f"**Last run status:** {self.status or 'no run in this session'}\n\n"
-            f"**What happened**\n{self.summary.value}\n\n"
-            f"**Extra**\n{self.details.value or '—'}\n"
-        )
-        await interaction.response.send_message(
-            embed=ui.embed(
-                "Ticket ready",
-                "Your report is formatted below. Copy it into the support server — this keeps "
-                "your file private instead of posting it in a public channel.",
-                fields=[("Your ticket", ui.clip(ticket, 1000), False),
-                        ("Support server", self.links.get("Support server", "not configured"), False)],
-                colour=ui.OK),
-            ephemeral=True)
 
 
 def _bytes_io(data: bytes):

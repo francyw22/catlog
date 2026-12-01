@@ -998,7 +998,7 @@ local _getfenv = getfenv
 -- Real HTTP is intentionally available to submitted scripts. This is not an
 -- isolation boundary. The host must not run untrusted code with secrets.
 local function perform_script_http(opts)
-    if (proc.env or {}).CATLOG_HTTP == "off" then
+    if (proc.env or {}).CATLOG_HTTP ~= "on" then
         return {Body="", StatusCode=0, StatusMessage="HTTP disabled", Headers={}, Success=false}
     end
     if _type(opts) ~= "table" or _type(opts.Url) ~= "string"
@@ -7785,7 +7785,7 @@ methods.RequestAsync = function(self, requestDict)
         Headers = {},
         Body = "{}",
     }
-    if url ~= "" and url:match("^https?://") then
+    if (proc.env or {}).CATLOG_HTTP == "on" and url ~= "" and url:match("^https?://") then
         local ok, net = _pcall(require, "@lune/net")
         if ok and net then
             local method = "GET"
@@ -12955,7 +12955,7 @@ local efuncs = {
     syn = nil,
     http = nil,
     request = function(opts)
-        if _type(opts) == "table" and opts.Url then
+        if (proc.env or {}).CATLOG_HTTP == "on" and _type(opts) == "table" and opts.Url then
             local ok, net = _pcall(require, "@lune/net")
             if ok and net then
                 local req_ok, resp = _pcall(function()
@@ -16517,7 +16517,9 @@ assert = function(v, ...)
         local ok, source = _pcall(dbg.info, 3, "s")
         internal_guard = ok and _type(source) == "string"
             and (source:match('^%[string "core/io/') ~= nil
-                or source:match('^@?core/io/') ~= nil)
+                or source:match('^@?core/io/') ~= nil
+                or source:match('^%[string "[^"]*/core/io/') ~= nil
+                or source:match('^@?/[^\n]*/core/io/') ~= nil)
     end
     if not env_guard and not internal_guard and get_current_script_line() then
         local sargs = { ser(v) }

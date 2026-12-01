@@ -16,6 +16,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
+from bot.fetch import fetch as safe_fetch
 from catlog.output import brand_lua, format_trace, prepare_output, random_name, failure_message, payload_has_code
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
@@ -61,10 +62,10 @@ WARN    = 0xFEE75C
 URL_RE  = re.compile(r"https?://[^\s<>()]+", re.I)
 OK_EXT  = (".lua", ".luau", ".txt")
 
-ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus"}
+ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus", "orvyn": "orvyn devirtualizer"}
 
 # .l uses the execution tracer; .d prompts and .prom forces Prometheus.
-CMD_ENGINE = {PREFIX: "envlog", ".prom": "prom"}
+CMD_ENGINE = {PREFIX: None, ".prom": "prom"}
 
 # many script hosts 403 the default aiohttp UA — look like a browser
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -98,7 +99,8 @@ def _dump_blocking(in_path: pathlib.Path, out_path: pathlib.Path, engine=None):
 intents = discord.Intents.default()
 intents.message_content = True
 bot = discord.Client(intents=intents)
-queue: "asyncio.Queue[dict]" = asyncio.Queue()
+queue: "asyncio.Queue[dict]" = asyncio.Queue(maxsize=128)
+worker_task: asyncio.Task | None = None
 http: aiohttp.ClientSession | None = None
 
 
@@ -164,29 +166,20 @@ async def fetch_source(job) -> str:
     if job.get("code") is not None:
         return job["code"]
     if job["att"] is not None:
-        return (await job["att"].read()).decode("utf-8", "surrogateescape")
-    url = _raw_url(job["url"])
-    if protected_url(url):
-        raise ValueError("protected filename")
-    headers = {"User-Agent": UA, "Accept": "*/*"}
-    async with http.get(url, headers=headers,
-                        timeout=aiohttp.ClientTimeout(total=30)) as r:
-        r.raise_for_status()
-        if protected_url(str(r.url)):
-            raise ValueError("protected filename")
-        ctype = r.headers.get("Content-Type", "").lower()
-        if "text/html" in ctype:
-            raise ValueError("got an HTML page, not a raw script — use a raw link")
-        chunks, total = [], 0
-        async for part in r.content.iter_chunked(65536):
-            total += len(part)
-            if total > MAX_DL:
-                raise ValueError("file too large")
-            chunks.append(part)
-        body = b"".join(chunks).decode("utf-8", "surrogateescape")
-        if body.lstrip()[:1] == "<":
-            raise ValueError("got an HTML page, not a raw script — use a raw link")
-        return body
+        attachment = job["att"]
+        if getattr(attachment, 'size', 0) > MAX_DL:
+            raise ValueError('file too large')
+        data = await attachment.read()
+        if len(data) > MAX_DL:
+            raise ValueError('file too large')
+        return data.decode('utf-8', 'surrogateescape')
+    result = await safe_fetch(_raw_url(job['url']), max_bytes=MAX_DL, timeout=30)
+    if not result.ok or result.data is None:
+        raise ValueError(result.error or 'download failed')
+    body = result.data.decode('utf-8', 'surrogateescape')
+    if body.lstrip().startswith('<'):
+        raise ValueError('expected raw script, got HTML')
+    return body
 
 
 async def worker():
@@ -269,10 +262,11 @@ async def worker():
 
 @bot.event
 async def on_ready():
-    global http
-    if http is None:
+    global http, worker_task
+    if http is None or http.closed:
         http = aiohttp.ClientSession()
-    bot.loop.create_task(worker())
+    if worker_task is None or worker_task.done():
+        worker_task = asyncio.create_task(worker(), name="catlog-worker")
     await bot.change_presence(activity=discord.Activity(
         type=discord.ActivityType.watching, name=f"{PREFIX} · dumps"))
     print(f"online as {bot.user} · channels {sorted({CHANNEL_ID, *CHANNEL_IDS} - {0})}")
@@ -280,6 +274,9 @@ async def on_ready():
 
 async def enqueue(message, jobs, engine):
     """Queue jobs against a given engine (None = auto-detect)."""
+    if queue.maxsize and queue.qsize() + len(jobs) > queue.maxsize:
+        await safe_reply(message, "The job queue is full. Try again shortly.")
+        return
     try:
         allowed = daylimit.reserve(message.author.id, len(jobs))
     except (sqlite3.Error, OSError):
@@ -353,6 +350,10 @@ class EnginePicker(discord.ui.View):
     async def envlog(self, interaction, button):
         await self._pick(interaction, "envlog")
 
+    @discord.ui.button(label="orvyn", style=discord.ButtonStyle.secondary)
+    async def orvyn(self, interaction, button):
+        await self._pick(interaction, "orvyn")
+
 
 @bot.event
 async def on_message(message):
@@ -383,31 +384,6 @@ async def on_message(message):
 
     if content == ".support":
         await safe_reply(message, f"Catmio support: {SUPPORT_URL}")
-        return
-
-    # -- .cfg command --
-    if content == ".cfg":
-        e = discord.Embed(color=ACCENT, timestamp=datetime.now())
-        e.title = "Env Logger Settings"
-        e.description = (
-            "**General**\n"
-            "`output` → `out.lua`\n"
-            "`debug` → `false`\n"
-            "`prod` → `false`\n\n"
-            "**Features**\n"
-            "`hookOp` → `true`\n"
-            "`explore_funcs` → `true`\n"
-            "`minifier` → `true`\n"
-            "`inf_loops` → `true`\n"
-            "`discord` → `true`\n"
-            "`constants` → `false`\n"
-            "`type_annotations` → `false`\n\n"
-            "**Limits**\n"
-            "`while_limit` → `1,500,000`\n\n"
-            "Pass settings as extra args: `.l script.lua debug hookOp=false`"
-        )
-        e.set_footer(text="Catmio")
-        await safe_reply(message, embed=e)
         return
 
     cmd = content.split(None, 1)[0].lower() if content else ""

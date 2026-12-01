@@ -68,6 +68,7 @@ print("ALL_HTTP_OK")''' % ((u,) * 12)
             source, output=Path(td)/'in.luau',Path(td)/'out.luau'
             source.write_text(self.source())
             env={k:v for k,v in os.environ.items() if k not in {'CATLOG_HTTP','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy'}}
+            env['CATLOG_HTTP'] = 'on'
             result=subprocess.run([str(lune),'run','main.luau',str(source),str(output)], cwd=ROOT,
                 env=env,capture_output=True,text=True,timeout=40)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)

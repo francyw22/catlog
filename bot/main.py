@@ -37,9 +37,10 @@ import discord
 from discord.ext import commands
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from catlog.output import prepare_output, random_name, failure_message  # noqa: E402
+from catlog.output import prepare_output, random_name, failure_message, brand_lua  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
-from catlog import daylimit  # noqa: E402
+from catlog import daylimit
+from catlog.engines import detect as select_engine  # noqa: E402
 
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
@@ -179,9 +180,10 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
     so it goes last. The URL is searched for in the text *outside* the code
     block, so a script that itself contains a URL is never mistaken for a link.
     """
+    limit = getattr(getattr(getattr(ctx, 'bot', None), 'cfg', None), 'max_input_bytes', MAX_ATTACHMENT_BYTES)
     attachment = _attachment_of(ctx)
     if attachment is not None:
-        data = await _download(attachment)
+        data = await _download(attachment, limit)
         if data is None:
             return None, attachment.filename, "I cannot read that file"
         return data, attachment.filename, ""
@@ -191,13 +193,14 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
         replied = getattr(reference, "resolved", None)
         pasted = extract_code(getattr(replied, "content", "") or "", ".")
     if pasted:
-        return pasted.encode("utf-8"), "pasted.lua", ""
+        data = pasted.encode("utf-8")
+        return (data, "pasted.lua", "") if len(data) <= limit else (None, "pasted.lua", "file too large")
     url = find_url(_strip_code(ctx.message.content))
     if not url:
         return None, "", "nothing to work on"
     if protected_url(url):
         return None, "", "That filename is protected"
-    result = await fetch(url, max_bytes=MAX_ATTACHMENT_BYTES)
+    result = await fetch(url, max_bytes=limit)
     if result.ok and protected_url(result.url):
         return None, "", "That filename is protected"
     if not result.ok or result.data is None:
@@ -211,15 +214,16 @@ def _strip_code(content: str) -> str:
     return INLINE.sub("", FENCE.sub("", content))
 
 
-async def _download(attachment: discord.Attachment) -> bytes | None:
+async def _download(attachment: discord.Attachment, limit=MAX_ATTACHMENT_BYTES) -> bytes | None:
     if protected_name(attachment.filename):
         return None
     suffix = "." + attachment.filename.rsplit(".", 1)[-1].lower() if "." in attachment.filename else ""
     if suffix not in ALLOWED:
         return None
-    if attachment.size > MAX_ATTACHMENT_BYTES:
+    if attachment.size > limit:
         return None
-    return await attachment.read()
+    data = await attachment.read()
+    return data if len(data) <= limit else None
 
 
 def _result_files(payload: bytes, filename: str = "catlog_result.lua") -> list[discord.File]:
@@ -254,6 +258,8 @@ def _delivery_payload(result: JobResult) -> bytes | None:
     payload = result.output
     if not payload:
         return payload
+    if result.status.startswith("finished: orvyn"):
+        return brand_lua(payload)
     return prepare_output(payload, result.status if not result.ok else "")
 
 
@@ -315,6 +321,7 @@ def register(b: CatLogBot) -> None:
         await ctx.reply(result)
 
     @b.command(name="l")
+    @commands.max_concurrency(1, per=commands.BucketType.user, wait=False)
     async def dump(ctx: commands.Context) -> None:
         """Dump an obfuscated script in a fake environment that tries to be as Roblox as possible."""
         reference = getattr(ctx.message, "reference", None)
@@ -332,15 +339,6 @@ def register(b: CatLogBot) -> None:
         refusal = b.check_user(ctx.author.id)
         if refusal:
             await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
-            return
-        problem = engine_problem()
-        if problem:
-            # the reason is about THIS host, never about the user's file
-            LOG.error("engine unusable: %s", problem)
-            await ctx.reply(embed=ui.embed(
-                "Engine unavailable", f"CatLog cannot run right now: {problem}. "
-                "This is a problem on the bot's side, not with your file.",
-                colour=ui.BAD))
             return
         if not await _reserve_job(ctx):
             return
@@ -368,6 +366,12 @@ def register(b: CatLogBot) -> None:
             source_name = main_entry.name
             extras = archive.extras(main_entry)
 
+        selected_engine = select_engine(source.decode('utf-8', 'replace'))
+        if selected_engine == 'envlog':
+            problem = engine_problem()
+            if problem:
+                await ctx.reply(embed=ui.embed('Engine unavailable', problem, colour=ui.BAD))
+                return
         b.busy.add(ctx.author.id)
         try:
             async with b.sem:
@@ -376,7 +380,8 @@ def register(b: CatLogBot) -> None:
                     f"{ui.human_bytes(len(source))} · usually a few seconds."))
                 result = await run_job(source, timeout=b.cfg.job_timeout,
                                       max_output=b.cfg.max_output_bytes,
-                                      name=source_name if "." in source_name else "input.lua")
+                                      name=source_name if "." in source_name else "input.lua",
+                                      engine=selected_engine)
                 # Comment lexing / optional compilation can take time on large
                 # dumps; do not block unrelated Discord jobs on the event loop.
                 payload = await asyncio.to_thread(_delivery_payload, result)
@@ -478,7 +483,7 @@ def register(b: CatLogBot) -> None:
     @b.command(name="help")
     async def help_cmd(ctx: commands.Context) -> None:
         await ctx.reply(embed=ui.embed(
-            "Catmio · Help", "`.l`\n`.get`\n`.detect`\n`.links`\n`.ticket`\n`.help`",
+            "Catmio · Help", "`.l`\n`.get`\n`.detect`\n`.links`\n`.help`",
             fields=[(".support", "Get the Catmio server invite.", False)]))
 
     @b.command(name="links")
@@ -488,10 +493,6 @@ def register(b: CatLogBot) -> None:
     @b.command(name="support")
     async def support(ctx: commands.Context) -> None:
         await ctx.reply(b.links.get("Support server", "https://discord.gg/2aDSEyhcq"))
-
-    @b.command(name="ticket")
-    async def ticket(ctx: commands.Context) -> None:
-        await ctx.send_modal(views.SupportModal(b.links, status=""))
 
     @b.command(name="get")
     async def get_cmd(ctx: commands.Context) -> None:

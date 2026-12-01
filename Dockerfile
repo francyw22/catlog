@@ -27,12 +27,17 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Node deps for the Prometheus deobfuscator
 COPY v1sexy/package.json v1sexy/package-lock.json ./v1sexy/
-RUN cd v1sexy && npm install --omit=dev
+RUN cd v1sexy && npm ci --omit=dev
 
 # Copy the rest of the project
 COPY . .
 
 # Default env vars (override via docker run -e or docker-compose)
-ENV HOOKOP_BIN=lute
+ENV HOOKOP_BIN=/app/lute CATLOG_HTTP=off LUNE_BIN=/usr/local/bin/lune
+
+RUN useradd --uid 10001 --create-home catlog \
+ && mkdir -p /app/bot_tmp \
+ && chown catlog:catlog /app/bot_tmp
+USER catlog
 
 CMD ["python3", "bot.py", "bot"]

@@ -125,7 +125,7 @@ class FormatterTests(unittest.TestCase):
         source=b'local bad = ('+b'x'*200
         self.assertEqual(format_trace(source),source)
         static=b'-- user comment\n'+b'print("x")'+b' '*200
-        self.assertEqual(prepare_output(static,'static loader recovered; unavailable'),BANNER.encode()+b'\n'+static)
+        self.assertEqual(prepare_output(static,'static loader recovered; unavailable'),BANNER.encode()+b'\n\n'+static.split(b'\n',1)[1])
 
 class BotLatencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_engine_starts_without_waiting_for_reaction_network(self):

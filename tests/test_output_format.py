@@ -22,3 +22,16 @@ class OutputFormatTests(unittest.TestCase):
         files = _result_files(b'print(1)', 'anything.lua')
         self.assertRegex(files[0].filename, r"^catmio'\d{7}\.lua$")
         self.assertEqual(files[0].fp.read(), b'print(1)')
+
+
+class BannerOnlyTests(unittest.TestCase):
+    def test_only_banner_comments_remain(self):
+        from catlog.redact import strip_comments
+        source = b'-- explanation\nlocal x="-- literal" -- inline\n--[=[ block ]=]\nprint(x)\n'
+        result = brand_lua(source)
+        self.assertEqual(result.splitlines()[0], BANNER.encode())
+        self.assertNotIn(b'explanation', result)
+        self.assertNotIn(b'inline', result)
+        self.assertNotIn(b'block', result)
+        self.assertIn(b'"-- literal"', result)
+        self.assertEqual(strip_comments(result.decode()), '\n' + result.decode().split('\n', 1)[1])

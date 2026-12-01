@@ -18,11 +18,8 @@ class PackedStatusTests(unittest.TestCase):
    src.write_text('-- This script was protected by Orvyn [ test ]\nprint("alpha")\nprint("alpha")\nprint("omega")\n')
    ok,reason,_,_=router.run(src,output,engine='envlog',timeout=20)
    self.assertFalse(ok)
-   self.assertIn('completeness could not be verified',reason)
-   trace=output.read_text()
-   self.assertEqual(trace.count('print("alpha")'),2)
-   self.assertIn('print("omega")',trace)
-   self.assertNotIn('UNVERIFIED PACKED TRACE',trace)
+   self.assertIn('unsupported',reason)
+   self.assertFalse(output.exists())
  def test_signature_in_string_does_not_trigger(self):
   with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'CATLOG_HTTP':'off'}):
    src, output=Path(tmp)/'case.luau',Path(tmp)/'out.lua'
@@ -35,7 +32,5 @@ class PackedRunnerStatusTests(unittest.IsolatedAsyncioTestCase):
   with patch.dict(os.environ, {'CATLOG_HTTP':'off'}):
    result=await runner.run_job(b'-- This script was protected by Orvyn [ test ]\nprint("alpha")\nprint("omega")',timeout=20)
   self.assertFalse(result.ok)
-  self.assertIn('completeness could not be verified',result.status)
-  self.assertIn(b'print("alpha")',result.output)
-  self.assertIn(b'print("omega")',result.output)
-  self.assertNotIn(b'UNVERIFIED PACKED TRACE',result.output)
+  self.assertIn('unsupported',result.status)
+  self.assertIsNone(result.output)

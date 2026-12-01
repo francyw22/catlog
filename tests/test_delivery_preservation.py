@@ -91,7 +91,7 @@ class DeliveryPreservationTests(unittest.TestCase):
 
 
 class DeliveryLiveTest(unittest.IsolatedAsyncioTestCase):
-    async def test_offline_loader_keeps_original_comment_and_literal(self):
+    async def test_offline_loader_removes_comments_preserves_literals(self):
         source = (b'-- original loader comment\nlocal msg = [[  x  \n\n\ny  ]]\n'
                   b'local note = `loader--{1}`\n'
                   b'loadstring(game:HttpGet("https://example.invalid/code"))()\n')
@@ -99,7 +99,7 @@ class DeliveryLiveTest(unittest.IsolatedAsyncioTestCase):
             result = await run_job(source, timeout=20)
         self.assertFalse(result.ok)
         self.assertTrue(result.status.startswith('static loader recovered;'))
-        self.assertEqual(_delivery_payload(result), BANNER.encode() + b'\n' + source)
+        self.assertEqual(_delivery_payload(result), BANNER.encode() + b'\n' + strip_comments(source.decode()).encode())
 
     async def test_discord_command_reports_unverified_on_actual_attachment_path(self):
         from types import SimpleNamespace
@@ -110,16 +110,16 @@ class DeliveryLiveTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {'DISCORD_TOKEN': 'test', 'CATLOG_HTTP': 'off'}):
             bot = CatLogBot(Config.from_env())
             register(bot)
-            waiting = SimpleNamespace(delete=AsyncMock())
+            waiting = SimpleNamespace(delete=AsyncMock(), edit=AsyncMock())
             ctx = SimpleNamespace(
                 message=SimpleNamespace(content='.l ```lua\n-- This script was protected by Orvyn [ test ]\nprint("alpha")\n```', attachments=[], reference=None),
                 author=SimpleNamespace(id=987654321),
                 reply=AsyncMock(side_effect=[waiting, None]),
             )
             await bot.get_command('l').callback(ctx)
-            reply = ctx.reply.await_args_list[-1].kwargs
-            self.assertIn('unverified', reply['content'])
-            self.assertIn(b'print("alpha")', reply['files'][0].fp.read())
+            embed = waiting.edit.await_args.kwargs['embed']
+            self.assertIn('unsupported', str(embed.to_dict()))
+            self.assertEqual(ctx.reply.await_count, 1)
             await bot.close()
 
     async def test_cleaned_known_script_matches_native_execution(self):
@@ -208,7 +208,7 @@ print(#s, s, t)
         with patch.dict(os.environ, {'DISCORD_TOKEN': 'test'}):
             bot = CatLogBot(Config.from_env())
         register(bot)
-        waiting = SimpleNamespace(delete=AsyncMock())
+        waiting = SimpleNamespace(delete=AsyncMock(), edit=AsyncMock())
         ctx = SimpleNamespace(message=SimpleNamespace(content='.l', attachments=[attachment], reference=None),
                               author=SimpleNamespace(id=76543), reply=AsyncMock(side_effect=[waiting, None]))
         fake = AsyncMock(return_value=JobResult(True, 'finished', b'print(1)', 'result.lua', [], 0))
@@ -236,7 +236,7 @@ print(#s, s, t)
         with patch.dict(os.environ, {'DISCORD_TOKEN': 'test'}):
             bot = CatLogBot(Config.from_env())
         register(bot)
-        waiting = SimpleNamespace(delete=AsyncMock())
+        waiting = SimpleNamespace(delete=AsyncMock(), edit=AsyncMock())
         ctx = SimpleNamespace(message=SimpleNamespace(content='.l', attachments=[attachment], reference=None),
                               author=SimpleNamespace(id=76544), reply=AsyncMock(return_value=None))
         ctx.reply.side_effect = [waiting, None, None, None]

@@ -52,7 +52,7 @@ class CodeblockTests(unittest.IsolatedAsyncioTestCase):
             await legacy.on_message(message('.l ```lua\nprint("hello")\n```'))
         send.assert_awaited_once()
         msg, jobs, engine = send.await_args.args
-        self.assertEqual(engine, 'envlog')
+        self.assertIsNone(engine)
         self.assertEqual(await legacy.fetch_source(jobs[0]), 'print("hello")')
 
     async def test_alternate_bot_accepts_replied_codeblock(self):

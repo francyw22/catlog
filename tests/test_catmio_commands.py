@@ -37,12 +37,11 @@ class CommandsTests(unittest.IsolatedAsyncioTestCase):
             await legacy.on_message(message('.support'))
         self.assertIn('https://discord.gg/2aDSEyhcq', reply.await_args.args[1])
 
-    async def test_cfg_remains_available_without_listing(self):
+    async def test_cfg_is_removed(self):
         reply = AsyncMock()
         with patch.object(legacy, 'CHANNEL_ID', 123), patch.object(legacy, 'safe_reply', reply):
             await legacy.on_message(message('.cfg'))
-        self.assertEqual(reply.await_count, 1)
-        self.assertEqual(reply.await_args.kwargs['embed'].footer.text, 'Catmio')
+        reply.assert_not_awaited()
 
     async def test_envlog_command_is_disabled(self):
         enqueue, reply = AsyncMock(), AsyncMock()

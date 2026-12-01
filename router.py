@@ -6,6 +6,7 @@ Two engines live in this repo:
 """
 import os
 import logging
+import json
 import pathlib
 import re
 import shutil
@@ -16,6 +17,8 @@ import time
 
 from catlog import binpath, lune_setup
 from catlog.output import payload_has_code
+from catlog.engines import detect as detect_engine
+from catlog.process_policy import child_environment, validate_engine_args
 
 LOG = logging.getLogger("catlog.router")
 INCOMPLETE_TRACE = "Execution stopped in the simulated environment; the trace is incomplete."
@@ -65,40 +68,35 @@ PROM_WATERMARK = re.compile(r"_WATERMARK\s*=", re.I)
 
 
 def detect(src: str) -> str:
-    """Return 'prom' or 'envlog' for the given script source."""
-    head = src[:20000]
-
-    # The wrapper is the one structure every Prometheus payload has. Without it
-    # we can't distinguish output from ordinary Lua that merely mentions
-    # Prometheus (its own source, for one), so fall back to the general engine.
-    m = PROM_WRAPPER.search(head)
-    if not m:
-        return "envlog"
-
-    # Real output opens with the wrapper; a match buried deep in a big file is
-    # far more likely to be an unrelated function than the payload.
-    if m.start() > 2000:
-        return "envlog"
-
-    score = 1
-    if PROM_STRTABLE.search(head):
-        score += 1
-    if PROM_REVERSE.search(head):
-        score += 2
-    if PROM_WATERMARK.search(head):
-        score += 2
-
-    return "prom" if score >= 2 else "envlog"
+    return detect_engine(src)
 
 
 def _kill_tree(pid: int):
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
     else:
-        try:
-            os.killpg(os.getpgid(pid), signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        # The shared async runner creates its own session for the engine.
+        # On Linux include descendants in other sessions before killing the bridge.
+        descendants = []
+        pending = [pid]
+        while pending:
+            parent = pending.pop()
+            try:
+                children = [int(value) for value in pathlib.Path(
+                    f'/proc/{parent}/task/{parent}/children').read_text().split()]
+            except (OSError, ValueError):
+                children = []
+            descendants.extend(children)
+            pending.extend(children)
+        for child in reversed(descendants + [pid]):
+            try:
+                group = os.getpgid(child)
+                if group != os.getpgrp():
+                    os.killpg(group, signal.SIGKILL)
+                else:
+                    os.kill(child, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def _spawn(cmd, cwd, timeout, env=None):
@@ -134,7 +132,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         timeout=100, extra_args=(), lute_bin=None, stellar_post=None):
     """Run the appropriate engine. Returns (ok, reason, took, engine)."""
     src = in_path.read_text(encoding="utf-8", errors="ignore")
-    engine = engine or detect(src)
+    detected = detect(src)
+    engine = 'orvyn' if detected == 'orvyn' else (engine or detected)
 
     started = time.perf_counter()
     try:
@@ -143,14 +142,10 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     except FileNotFoundError:
         old_output = None
 
-    if engine == "prom":
-        # main.js resolves ./mods and ./reversing relative to its own dir.
-        code, log = _spawn(
-            ["node", "main.js", str(in_path.resolve()), str(out_path.resolve()),
-             *extra_args],
-            cwd=V1SEXY, timeout=timeout,
-        )
-    else:
+    if engine not in {'envlog', 'prom', 'orvyn'}:
+        return False, 'unknown engine', 0.0, engine
+    lune_path = pathlib.Path(LUNE)
+    if engine == 'envlog':
         lune_path = pathlib.Path(LUNE)
         # A mobile-only path is often accidentally exported in a PC shell or
         # Docker container. If it is absent, use the bundled runtime only when
@@ -172,21 +167,36 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         loader_problem = lune_setup._loader_problem(lune_path)
         if loader_problem:
             return False, loader_problem, time.perf_counter() - started, engine
-        env = os.environ.copy()
-        env.setdefault("CATMIO_ENGINE_TIMEOUT", str(max(1, int(timeout) - 3)))
-        if stellar_post is not None:
-            if stellar_post:
-                env["CATMIO_STELLAR_POST"] = "1"
-            else:
-                env.pop("CATMIO_STELLAR_POST", None)
-        if lute_bin:
-            env["HOOKOP_BIN"] = str(lute_bin)
-        in_rel = os.path.relpath(in_path, ROOT).replace("\\", "/")
-        out_rel = os.path.relpath(out_path, ROOT).replace("\\", "/")
-        code, log = _spawn(
-            [str(lune_path), "run", "main.luau", in_rel, out_rel, *extra_args],
-            cwd=ROOT, timeout=timeout, env=env,
-        )
+    try:
+        settings = validate_engine_args(extra_args)
+    except ValueError:
+        return False, 'unsupported engine setting', 0.0, engine
+    cmd = [sys.executable, str(ROOT/'catlog/job_worker.py'), str(in_path.resolve()),
+           str(out_path.resolve()), '--engine', engine, '--timeout', str(timeout),
+           '--lune', str(lune_path.resolve())]
+    if lute_bin:
+        cmd += ['--lute', str(pathlib.Path(lute_bin).resolve())]
+    for setting in settings:
+        cmd += ['--extra', setting]
+    code, log = _spawn(cmd, cwd=ROOT, timeout=timeout + 8,
+                      env=child_environment(timeout, stellar_post=stellar_post, lute_bin=lute_bin))
+    if code is not None:
+        marker = next((line[len('CATLOG_JOB_RESULT '):] for line in log.splitlines()
+                       if line.startswith('CATLOG_JOB_RESULT ')), None)
+        if marker:
+            try:
+                report = json.loads(marker)
+                status = report['status']
+                if not report['ok'] and engine == 'envlog' and report.get('has_output'):
+                    if status.startswith('static loader recovered;'):
+                        status = STATIC_LOADER_ONLY
+                    elif status.startswith('packed source:'):
+                        status = 'Packed source: trace completeness could not be verified.'
+                    else:
+                        status = INCOMPLETE_TRACE
+                return bool(report['ok']), None if report['ok'] else status, float(report['seconds']), engine
+            except (ValueError, TypeError, KeyError):
+                return False, 'invalid engine result', time.perf_counter() - started, engine
 
     if code is None:
         # The tracer can save a useful partial file before the external
@@ -241,7 +251,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: python router.py <input.lua> [out.lua] [--prom|--envlog] [engine args...]")
+        print("usage: python router.py <input.lua> [out.lua] [--prom|--envlog|--orvyn] [engine args...]")
         return 1
 
     engine = None
@@ -251,6 +261,8 @@ def main():
             engine = "prom"
         elif a == "--envlog":
             engine = "envlog"
+        elif a == "--orvyn":
+            engine = "orvyn"
         else:
             rest.append(a)
 

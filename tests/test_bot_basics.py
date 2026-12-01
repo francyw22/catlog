@@ -14,7 +14,7 @@ class BotBasicsTests(unittest.TestCase):
             bot = CatLogBot(Config.from_env())
         register(bot)
         self.assertEqual({command.name for command in bot.commands},
-                         {"l", "detect", "help", "links", "support", "ticket", "get", "daylimit"})
+                         {"l", "detect", "help", "links", "support", "get", "daylimit"})
 
     def test_detector_keeps_other_families(self):
         hit, _ = best("-- AztupBrew (Fork of IronBrew2)\nprint('hello')")
@@ -30,7 +30,7 @@ class HelpFormatTests(unittest.IsolatedAsyncioTestCase):
         ctx = SimpleNamespace(reply=AsyncMock())
         await bot.get_command("help").callback(ctx)
         embed = ctx.reply.await_args.kwargs["embed"]
-        self.assertEqual(embed.description, "`.l`\n`.get`\n`.detect`\n`.links`\n`.ticket`\n`.help`")
+        self.assertEqual(embed.description, "`.l`\n`.get`\n`.detect`\n`.links`\n`.help`")
         self.assertEqual([(f.name, f.value) for f in embed.fields],
                          [(".support", "Get the Catmio server invite.")])
         await bot.close()

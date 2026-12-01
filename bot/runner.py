@@ -23,6 +23,8 @@ from pathlib import Path
 import logging
 
 from catlog.output import payload_has_code
+from catlog.engines import detect
+from catlog.process_policy import child_environment, validate_engine_args
 
 LOG = logging.getLogger("catlog.runner")
 
@@ -103,14 +105,15 @@ JOB_OUTPUT = "result.lua"
 _DIAGNOSTICS = ("core/misc/CRASH.txt", "core/misc/debug_load_err.txt")
 
 
-def _engine_cmd(input_name: str, output_path: Path, timeout: int) -> list[str]:
+def _engine_cmd(input_name: str, output_path: Path, timeout: int, runtime_bin=None, extra_args=()) -> list[str]:
     """argv for one Aspect job. The input name is one we chose, never the upload's."""
-    if not _lune_bin().is_file():
+    runtime = Path(runtime_bin) if runtime_bin else _lune_bin()
+    if not runtime.is_file():
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
     if not ENGINE.is_file() or not APIDUMP.is_file():
         raise EngineMissing("the Aspect engine is missing from this checkout")
-    return [str(_lune_bin()), "run", str(ENGINE),
-            input_name, str(output_path)]
+    return [str(runtime), "run", str(ENGINE),
+            input_name, str(output_path), *validate_engine_args(extra_args)]
 
 
 def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
@@ -134,7 +137,9 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
 
 
 async def run_job(source: bytes, *, timeout: int = 180,
-                  max_output: int = 8 * 1024 * 1024, name: str = "input.lua") -> JobResult:
+                  max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
+                  engine: str | None = None, runtime_bin=None, lute_bin=None,
+                  stellar_post=None, extra_args=()) -> JobResult:
     """Run the Aspect engine on ``source`` inside a throwaway directory.
 
     The directory is removed **before** this function returns. That matters:
@@ -150,6 +155,12 @@ async def run_job(source: bytes, *, timeout: int = 180,
     """
     import time
 
+    detected = detect(source.decode('utf-8', 'replace'))
+    engine = 'orvyn' if detected == 'orvyn' else (engine or detected)
+    if engine not in {'envlog', 'prom', 'orvyn'}:
+        return JobResult(False, 'unknown engine', None, '', [], 0.0)
+    if engine != 'envlog':
+        return await _run_backend(source, engine=engine, timeout=timeout, max_output=max_output)
     started = time.monotonic()
     workdir = Path(tempfile.mkdtemp(prefix="catlog_job_"))
     try:
@@ -157,7 +168,8 @@ async def run_job(source: bytes, *, timeout: int = 180,
         input_path = workdir / safe_name
         input_path.write_bytes(source)
         output_path = workdir / JOB_OUTPUT
-        cmd = _engine_cmd(safe_name, output_path, timeout)
+        cmd = (_engine_cmd(safe_name, output_path, timeout) if runtime_bin is None and not extra_args
+               else _engine_cmd(safe_name, output_path, timeout, runtime_bin, extra_args))
         # The engine resolves "core/io/apidump.json" relative to the process
         # cwd, so the job directory gets the Aspect tree: a read-only symlink
         # to the checkout's API dump, and a scratch dir for its diagnostics.
@@ -190,26 +202,14 @@ async def run_job(source: bytes, *, timeout: int = 180,
         # generated code traps with SIGTRAP mid-run — silently, since a
         # native brk produces no stderr. The interpreter is plenty for the
         # engine's static analysis, so we always decide, never inherit.
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-               "LUNE_LUAU_JIT": "0",
-               "CATMIO_ENGINE_TIMEOUT": os.environ.get("CATMIO_ENGINE_TIMEOUT", str(max(1, timeout - 3)))}
-        # Explicitly opt in: a submitted script can publish its results to
-        # Stellar. No other credentials or settings are passed to the child.
-        if os.environ.get("CATMIO_STELLAR_POST") == "1":
-            env["CATMIO_STELLAR_POST"] = "1"
-        # Operator can disable the otherwise real HTTP bridge per deployment.
-        if os.environ.get("CATLOG_HTTP") == "off":
-            env["CATLOG_HTTP"] = "off"
-        # Native Termux Lune needs the Termux libc++ library directory.
-        if os.environ.get("LD_LIBRARY_PATH"):
-            env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+        env = child_environment(timeout, stellar_post=stellar_post, lute_bin=lute_bin)
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(workdir), env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             limit=1 << 20, start_new_session=True,
             preexec_fn=_apply_limits(timeout + 2))
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 30)
+            out, err = await asyncio.wait_for(_communicate_bounded(proc), timeout=timeout + 3)
         except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -218,14 +218,17 @@ async def run_job(source: bytes, *, timeout: int = 180,
             await proc.wait()
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            data = output_path.read_bytes() if output_path.is_file() and output_path.stat().st_size <= max_output else None
+            data = _bounded_output(output_path, max_output)
             return JobResult(False, "the engine ran out of time", data, "result.lua", [],
                              time.monotonic() - started)
         stdout_text = out.decode("utf-8", "replace")
         stderr_text = err.decode("utf-8", "replace")
         status = redact(_status_line(stdout_text + "\n" + stderr_text))
         reason = _failure_reason(stdout_text, stderr_text)
-        data = output_path.read_bytes() if output_path.is_file() else b""
+        data = _bounded_output(output_path, max_output)
+        if data is None:
+            return JobResult(False, "output exceeds the configured limit or is not a regular file",
+                             None, "", [], time.monotonic() - started)
         if proc.returncode:
             return JobResult(False,
                              reason or status or "the engine could not complete the run",
@@ -271,7 +274,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
             return JobResult(False,
                              reason or "no executable script code was observed; no dump produced",
                              None, "", recovered, time.monotonic() - started)
-        return JobResult(True, status or "finished", payload, "catlog_result.lua",
+        return JobResult(True, "finished", payload, "catlog_result.lua",
                           recovered, time.monotonic() - started)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -395,3 +398,103 @@ def engine_problem() -> str | None:
 def engine_available() -> bool:
     """Engine and Lune isolation prerequisites are available."""
     return engine_problem() is None
+
+
+def _bounded_output(path: Path, maximum: int):
+    """Never follow an output symlink or allocate an unbounded result."""
+    import stat
+    try:
+        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return b''
+    except OSError:
+        return None
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > maximum:
+            return None
+        data = stream.read(maximum + 1)
+        return data if len(data) <= maximum else None
+
+
+async def _communicate_bounded(proc, maximum=512 * 1024):
+    """Drain both pipes concurrently, but retain only a bounded diagnostic tail."""
+    if getattr(proc, 'stdout', None) is None or getattr(proc, 'stderr', None) is None:
+        return await proc.communicate()
+    async def drain(stream):
+        data = bytearray()
+        while chunk := await stream.read(65536):
+            data.extend(chunk)
+            if len(data) > maximum:
+                del data[:-maximum]
+        return bytes(data)
+    out_task = asyncio.create_task(drain(proc.stdout))
+    err_task = asyncio.create_task(drain(proc.stderr))
+    try:
+        await proc.wait()
+        return await out_task, await err_task
+    finally:
+        for task in (out_task, err_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(out_task, err_task, return_exceptions=True)
+
+
+async def _run_backend(source, *, engine, timeout, max_output):
+    """Static backends share the same temporary-dir/env/limit/cancellation policy."""
+    import json
+    import time
+    started = time.monotonic()
+    workdir = Path(tempfile.mkdtemp(prefix='catlog_job_'))
+    try:
+        inp, output = workdir/'input.lua', workdir/JOB_OUTPUT
+        inp.write_bytes(source)
+        if engine == 'orvyn':
+            cmd = [sys.executable, str(ROOT/'catlog/orvyn/worker.py'), str(inp), str(output)]
+        else:
+            node = shutil.which('node')
+            if not node:
+                return JobResult(False, 'Node.js is unavailable', None, '', [], 0.0)
+            cmd = [node, '--disable-wasm-trap-handler', '--max-old-space-size=512',
+                   str(ROOT/'v1sexy/main.js'), str(inp), str(output)]
+        kwargs = {'start_new_session': True, 'preexec_fn': _apply_limits(timeout + 2)} if os.name != 'nt' else {}
+        proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(workdir), env=child_environment(timeout),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **kwargs)
+        try:
+            out, err = await asyncio.wait_for(_communicate_bounded(proc), timeout=timeout + 3)
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            try:
+                if os.name == 'nt': proc.kill()
+                else: os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await proc.wait()
+            if isinstance(exc, asyncio.CancelledError): raise
+            return JobResult(False, 'the engine ran out of time', None, '', [], time.monotonic()-started)
+        log = (out + b'\n' + err).decode('utf-8', 'replace')
+        payload = _bounded_output(output, max_output)
+        if proc.returncode or not payload or not payload_has_code(payload):
+            status = 'the selected engine could not recover source'
+            if engine == 'orvyn':
+                if 'CATLOG_ORVYN_UNSUPPORTED:' in log:
+                    status = 'Orvyn build unsupported: no audited profile matches; no input code was executed'
+                elif 'CATLOG_ORVYN_INVALID:' in log:
+                    status = 'Orvyn authentication or decoding failed; recovery is not verified'
+                else:
+                    status = 'Orvyn decoder unavailable or failed; recovery is not verified'
+            return JobResult(False, status, None, '', [], time.monotonic()-started)
+        status = 'finished'
+        if engine == 'orvyn':
+            marker = next((line[len('CATLOG_ORVYN_RESULT '):] for line in log.splitlines()
+                           if line.startswith('CATLOG_ORVYN_RESULT ')), None)
+            try:
+                metadata = json.loads(marker)
+                if metadata['payload_executed'] is not False:
+                    raise ValueError('invalid decoder report')
+                status = f"finished: orvyn profile {metadata['profile']}; {metadata['functions']} functions / {metadata['instructions']} instructions; reconstructed source"
+            except (TypeError, ValueError, KeyError):
+                return JobResult(False, 'Orvyn recovery report is invalid', None, '', [], time.monotonic()-started)
+        return JobResult(True, status, payload, 'catlog_result.lua', [], time.monotonic()-started)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)

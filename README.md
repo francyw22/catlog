@@ -171,8 +171,7 @@ requests must use the exact URL above, `POST`, a JSON body with a string
 `content` field, and be at most 4 MiB. Script-supplied headers are discarded.
 The common UNC footer repeats its failed checks; only those repeated footer
 lines are removed before publishing so Stellar does not count them twice.
-Other HTTP mock paths retain their previous behavior. Existing `game:HttpGet`
-and other parts of the engine are not a complete network or security sandbox.
+Script HTTP is disabled by default. The mocked runtime is not an OS sandbox.
 The service controls link availability and its own handling of submitted data.
 
 ### File names and security limitation
@@ -183,10 +182,11 @@ Other code is not redacted by keyword. This is not system isolation: renamed,
 encoded, or indirectly accessed files are not protected, and a script with
 network access can transmit data directly. Never use untrusted scripts on a
 host containing secrets. Executor `request`, `syn.request`, `http.request`, `game:HttpGet` and
-`game:HttpPost` use real HTTP. Set `CATLOG_HTTP=off` to disable these script
-requests. Stellar's special submission remains explicitly opt-in. A script can
-send data to external services and reach local addresses; keep secrets off the
-host and only run scripts you trust.
+`game:HttpPost` do not access the network unless the operator explicitly sets
+`CATLOG_HTTP=on`. **This opt-in is unrestricted**: it can reach local/private
+addresses and external services, and is not covered by the URL fetcher's SSRF
+checks. Leave it off for untrusted scripts. Stellar's special submission has
+its own independent opt-in. Keep secrets off the execution host.
 
 ## Repeated traces and formatting
 
@@ -222,3 +222,94 @@ claiming a mutation succeeded. Lune 0.8.9 does not provide most of these APIs.
 Other executor/Roblox compatibility functions are still simulations and have
 not all been converted to real executor primitives. Nothing here certifies a
 real bypass or equivalence with a Roblox executor.
+
+
+## Local fixes and Orvyn backend
+
+`.ticket` and `.cfg` have been removed (including the dead ticket modal).
+`.l` now selects the engine from the input. The legacy `.d` chooser also has
+an **orvyn** button. CLI usage:
+
+```bash
+python3 router.py input.lua output.lua --orvyn
+```
+
+Orvyn selection takes priority even if `envlog` or `prom` was requested: a
+recognized Orvyn build is never silently executed by the tracer as a fallback.
+Unknown builds receive an explicit unsupported diagnosis, with no source file.
+
+### Scope, not a universal deobfuscator
+
+`catlog/orvyn` is a versioned profile registry plus data decoder, a 73-handler
+semantic lifter and a CFG structurer. The installed profile is
+`orvyn-arx73-59474`, tested with the supplied fixture: **43 functions, 1700
+instructions, entry 37**. It accepts the same executable scaffold after
+whitespace/comment/semicolon changes and equivalent string quoting. Only the
+16 encrypted page literals are variable; other literals are hash-checked.
+Different variable names, seeds, page counts, container layouts or handlers
+require a separately audited profile and a real test sample. No other build
+has been verified. The fixture is test data: do not run its original entry.
+
+Uploads are tokenized, never evaluated. A trusted installed Lua decoder
+receives only matching string values, authenticates/decrypts the container and
+decodes instructions without invoking VM handlers or the original entry.
+The reconstructed source preserves numbered registers, closures/upvalues,
+varargs, calls and control flow, not original author names or comments.
+Irreducible/unrecognized CFG regions retain the semantic block lift rather
+than inventing structured control flow. Authentication/lifting failure produces
+an error, not a claimed recovery. Actual Roblox and downloaded payload behavior
+has not been verified.
+
+To add support, audit a new decoder template, add a JSON profile with its exact
+token signature and fixed-literal hashes, implement/verify its handler schema,
+and add a real fixture, corrupted-input tests and independent semantic/CFG
+checks. Do not loosen the matcher merely to accept a new watermark.
+
+### Shared execution policy
+
+Both Discord entrypoints and `router.py` now use `bot.runner`: private job cwd,
+environment allowlist, wall/CPU/file/address-space/process limits on supported
+Linux hosts, bounded logs/results and process-group termination on timeout or
+cancellation. Prometheus runs with explicit Wasm bounds checks to avoid a large
+virtual-memory reservation incompatible with RLIMIT_AS. On Android the existing
+AS/NPROC exceptions remain. This is defense in depth, **not OS isolation**.
+The engine still has the filesystem permissions of its OS account.
+
+Legacy URL jobs now use the validated, DNS-pinned fetcher; the alternate bot
+honors MAX_INPUT_BYTES and has a per-user command concurrency guard before
+fetching. The legacy queue is bounded to 128 jobs and reuses one worker across
+Discord reconnects. Script HTTP defaults to off in the engine and child env.
+Docker now uses UID 10001, drops capabilities and sets process/memory/CPU limits.
+Before using the bind mount, make `bot_tmp` writable to that UID:
+
+```bash
+mkdir -p bot_tmp
+sudo chown 10001:10001 bot_tmp
+docker compose up --build -d
+```
+
+The Discord process needs outbound networking; these settings do **not** provide
+a network namespace per job or block host/private routes at the OS level.
+For hostile inputs deploy workers in a separate disposable sandbox with no
+secrets, read-only code and externally enforced egress restrictions. The Docker
+build and a live Discord session were not exercised in this local patch.
+
+### Tests
+
+```bash
+python -m pip install -r requirements.txt pytest pytest-subtests
+npm ci --omit=dev --prefix v1sexy
+python -m pytest -q
+```
+
+Optional official Luau compile, 1290 CFG trace comparisons and 20 mocked semantic
+checks (neither original nor reconstructed entry is invoked):
+
+```bash
+LUAU_COMPILE_BIN=/path/to/luau-compile LUAU_TEST_BIN=/path/to/luau \
+  python -m pytest -q tests/test_orvyn_backend.py
+```
+
+### Output comments
+
+Delivered Lua source and Orvyn CLI output keep only the Catmio banner. Other Lua comments are removed lexically; comment-looking content inside string literals is preserved as program data. Malformed source is retained rather than rewritten speculatively. Status and verification details remain outside the source file.
