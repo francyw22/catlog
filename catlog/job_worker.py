@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("input")
     parser.add_argument("output")
-    parser.add_argument("--engine", choices=("envlog", "prom", "orvyn"), required=True)
+    parser.add_argument("--engine", choices=("envlog", "prom", "orvyn", "volt"), required=True)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--lune")
     parser.add_argument("--lute")

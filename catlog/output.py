@@ -13,6 +13,8 @@ FAILURE_MESSAGE = "Partial output attached; recovery is not verified."
 def failure_message(status: str) -> str:
     """Fixed, safe wording for attached failures; never echo user-controlled text."""
     status = (status or "").lower()
+    if status.startswith("voltfuscator partial:"):
+        return "Voltfuscator: string layers unpacked; VM remains. Partial output attached, not complete source recovery."
     if status.startswith("static loader recovered;"):
         return "Static loader attached; the HTTP request was not executed and the final code was not recovered."
     if status == "packed source: trace completeness could not be verified.":

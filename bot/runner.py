@@ -156,8 +156,8 @@ async def run_job(source: bytes, *, timeout: int = 180,
     import time
 
     detected = detect(source.decode('utf-8', 'replace'))
-    engine = 'orvyn' if detected == 'orvyn' else (engine or detected)
-    if engine not in {'envlog', 'prom', 'orvyn'}:
+    engine = detected if detected in {'orvyn', 'volt'} else (engine or detected)
+    if engine not in {'envlog', 'prom', 'orvyn', 'volt'}:
         return JobResult(False, 'unknown engine', None, '', [], 0.0)
     if engine != 'envlog':
         return await _run_backend(source, engine=engine, timeout=timeout, max_output=max_output)
@@ -450,7 +450,9 @@ async def _run_backend(source, *, engine, timeout, max_output):
     try:
         inp, output = workdir/'input.lua', workdir/JOB_OUTPUT
         inp.write_bytes(source)
-        if engine == 'orvyn':
+        if engine == 'volt':
+            cmd = [sys.executable, str(ROOT/'catlog/volt/worker.py'), str(inp), str(output)]
+        elif engine == 'orvyn':
             cmd = [sys.executable, str(ROOT/'catlog/orvyn/worker.py'), str(inp), str(output)]
         else:
             node = shutil.which('node')
@@ -474,6 +476,45 @@ async def _run_backend(source, *, engine, timeout, max_output):
             return JobResult(False, 'the engine ran out of time', None, '', [], time.monotonic()-started)
         log = (out + b'\n' + err).decode('utf-8', 'replace')
         payload = _bounded_output(output, max_output)
+        if engine == 'volt':
+            if proc.returncode or not payload or not payload_has_code(payload):
+                if 'CATLOG_VOLT_UNSUPPORTED:' in log:
+                    status = 'Voltfuscator build unsupported: no audited profile matches; input was not executed'
+                elif 'CATLOG_VOLT_INVALID:' in log:
+                    status = 'Voltfuscator string-container authentication or unpacking failed'
+                elif 'CATLOG_VOLT_DEPENDENCY:' in log:
+                    status = 'Voltfuscator dependencies unavailable: install requirements with the bot interpreter'
+                else:
+                    status = 'Voltfuscator unpacker failed; no recovery is claimed'
+                return JobResult(False, status, None, '', [], time.monotonic()-started)
+            marker = next((line[len('CATLOG_VOLT_RESULT '):] for line in log.splitlines()
+                           if line.startswith('CATLOG_VOLT_RESULT ')), None)
+            try:
+                metadata = json.loads(marker)
+                if metadata['payload_executed'] is not False:
+                    raise ValueError('invalid unpacker report')
+                if (metadata['vm_remaining'] is False
+                        and metadata['complete_devirtualization'] is True):
+                    # Only the one hash-locked, audited specimen can be complete.
+                    # This does not upgrade the partial scaffold into a generic VM backend.
+                    import hashlib
+                    from catlog.volt.recovered import INPUT_SHA256, OUTPUT_SHA256, RECOVERY_ID
+                    if (metadata.get('profile') != RECOVERY_ID
+                            or metadata.get('input_sha256') != INPUT_SHA256
+                            or metadata.get('output_sha256') != OUTPUT_SHA256
+                            or hashlib.sha256(source).hexdigest() != INPUT_SHA256
+                            or hashlib.sha256(payload).hexdigest() != OUTPUT_SHA256):
+                        raise ValueError('unverified exact recovery')
+                    return JobResult(True, 'finished: volt audited exact specimen; VM removed',
+                                     payload, 'catlog_result.lua', [], time.monotonic()-started)
+                if (metadata['vm_remaining'] is not True
+                        or metadata['complete_devirtualization'] is not False):
+                    raise ValueError('invalid unpacker report')
+            except (TypeError, ValueError, KeyError):
+                return JobResult(False, 'Voltfuscator unpacker report is invalid', None, '', [], time.monotonic()-started)
+            status = ('Voltfuscator partial: string layers unpacked; VM remains; '
+                      'not complete source recovery')
+            return JobResult(False, status, payload, 'catlog_result.lua', [], time.monotonic()-started)
         if proc.returncode or not payload or not payload_has_code(payload):
             status = 'the selected engine could not recover source'
             if engine == 'orvyn':

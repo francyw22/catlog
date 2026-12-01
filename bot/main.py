@@ -258,7 +258,7 @@ def _delivery_payload(result: JobResult) -> bytes | None:
     payload = result.output
     if not payload:
         return payload
-    if result.status.startswith("finished: orvyn"):
+    if result.status.startswith(("finished: orvyn", "finished: volt", "Voltfuscator partial:")):
         return brand_lua(payload)
     return prepare_output(payload, result.status if not result.ok else "")
 
@@ -413,7 +413,9 @@ def register(b: CatLogBot) -> None:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
                     remaining_extras = extras[room:]
                     if result.ok:
-                        content = (f"**`{files[0].filename}`**\n\n`env logger` · "
+                        label = {'envlog': 'env logger', 'orvyn': 'orvyn devirtualizer',
+                                 'prom': 'prometheus', 'volt': 'voltfuscator unpacker'}.get(selected_engine, selected_engine)
+                        content = (f"**`{files[0].filename}`**\n\n`{label}` · "
                                    f"`{len(payload.splitlines()):,} lines` · "
                                    f"`{len(payload)/1024:.1f} KB` · `{result.seconds:.2f}s`")
                     else:

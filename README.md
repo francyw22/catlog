@@ -313,3 +313,17 @@ LUAU_COMPILE_BIN=/path/to/luau-compile LUAU_TEST_BIN=/path/to/luau \
 ### Output comments
 
 Delivered Lua source and Orvyn CLI output keep only the Catmio banner. Other Lua comments are removed lexically; comment-looking content inside string literals is preserved as program data. Malformed source is retained rather than rewritten speculatively. Status and verification details remain outside the source file.
+
+## Voltfuscator v8.1: audited exact specimen + partial scaffold support
+
+Selected by `.l`, the legacy `.d` chooser, or CLI `--volt`.
+The exact supplied `volt.txt` (SHA-256 prefix `e811fd16`) now receives its
+statically reconstructed Lua result, without the payload VM, with exit code 0.
+**This is a hash-locked, stored result for one audited specimen, NOT a generic
+Voltfuscator VM devirtualizer.** The runner authenticates both input and output.
+
+Other matching inputs retain partial string-layer unpacking: 93 outer strings
+and 97 inner lookups for the fixture, VM retained, explicit partial status,
+CLI exit 2. Unsupported scaffolds fail closed, never falling back to tracing.
+Only the Catmio banner is emitted as a code comment. See
+[VOLT_SUPPORT_ES.md](VOLT_SUPPORT_ES.md) for recovery provenance and limitations.

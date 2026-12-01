@@ -133,7 +133,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     """Run the appropriate engine. Returns (ok, reason, took, engine)."""
     src = in_path.read_text(encoding="utf-8", errors="ignore")
     detected = detect(src)
-    engine = 'orvyn' if detected == 'orvyn' else (engine or detected)
+    engine = detected if detected in {'orvyn', 'volt'} else (engine or detected)
 
     started = time.perf_counter()
     try:
@@ -142,7 +142,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     except FileNotFoundError:
         old_output = None
 
-    if engine not in {'envlog', 'prom', 'orvyn'}:
+    if engine not in {'envlog', 'prom', 'orvyn', 'volt'}:
         return False, 'unknown engine', 0.0, engine
     lune_path = pathlib.Path(LUNE)
     if engine == 'envlog':
@@ -251,7 +251,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: python router.py <input.lua> [out.lua] [--prom|--envlog|--orvyn] [engine args...]")
+        print("usage: python router.py <input.lua> [out.lua] [--prom|--envlog|--orvyn|--volt] [engine args...]")
         return 1
 
     engine = None
@@ -263,6 +263,8 @@ def main():
             engine = "envlog"
         elif a == "--orvyn":
             engine = "orvyn"
+        elif a == "--volt":
+            engine = "volt"
         else:
             rest.append(a)
 
@@ -278,6 +280,9 @@ def main():
     if ok:
         print(f"[{used}] done in {took:.2f}s -> {out_path}")
         return 0
+    if used == 'volt' and (reason or '').startswith('Voltfuscator partial:') and out_path.is_file():
+        print(f"[volt] partial after {took:.2f}s -> {out_path}: {reason}")
+        return 2
     print(f"[{used}] failed after {took:.2f}s: {reason}")
     return 1
 

@@ -5,6 +5,9 @@ import re
 
 def detect(source: str) -> str:
     head = source[:20000]
+    if (re.search(r"(?i)^\s*\(\s*\[\[File protected by Voltfuscator\s+v8\.1", head)
+            or re.search(r"function\s*\(\s*v\s*\)\s*__voltfuscator_[A-Za-z0-9_]+\s*=", head[:2000])):
+        return 'volt'
     if re.search(r"(?im)^\s*--[^\n]*\borvyn\b", head) or (
         "65521" in head
         and "4294967296" in head

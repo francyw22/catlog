@@ -281,6 +281,17 @@
           "regex": "^\\s*--[^\\n]*\\bOrvyn\\b"
         }
       ]
+    },
+    "voltfuscator": {
+      "display": "Voltfuscator",
+      "output": "Audited v8.1 string-layer unpacking only; payload VM remains. Unknown builds are refused.",
+      "patterns": [
+        {
+          "id": "volt_watermark",
+          "weight": 1.0,
+          "regex": "File protected by Voltfuscator v8\\.1|__voltfuscator_[A-Za-z0-9_]+"
+        }
+      ]
     }
   }
 }

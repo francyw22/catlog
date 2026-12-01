@@ -62,7 +62,7 @@ WARN    = 0xFEE75C
 URL_RE  = re.compile(r"https?://[^\s<>()]+", re.I)
 OK_EXT  = (".lua", ".luau", ".txt")
 
-ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus", "orvyn": "orvyn devirtualizer"}
+ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus", "orvyn": "orvyn devirtualizer", "volt": "voltfuscator unpacker"}
 
 # .l uses the execution tracer; .d prompts and .prom forces Prometheus.
 CMD_ENGINE = {PREFIX: None, ".prom": "prom"}
@@ -353,6 +353,10 @@ class EnginePicker(discord.ui.View):
     @discord.ui.button(label="orvyn", style=discord.ButtonStyle.secondary)
     async def orvyn(self, interaction, button):
         await self._pick(interaction, "orvyn")
+
+    @discord.ui.button(label="voltfuscator", style=discord.ButtonStyle.secondary)
+    async def volt(self, interaction, button):
+        await self._pick(interaction, "volt")
 
 
 @bot.event
