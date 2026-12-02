@@ -133,7 +133,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     """Run the appropriate engine. Returns (ok, reason, took, engine)."""
     src = in_path.read_text(encoding="utf-8", errors="ignore")
     detected = detect(src)
-    engine = detected if detected in {'orvyn', 'volt'} else (engine or detected)
+    engine = detected if engine != 'generic' and detected in {'orvyn', 'volt', 'generic'} else (engine or detected)
 
     started = time.perf_counter()
     try:
@@ -142,7 +142,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     except FileNotFoundError:
         old_output = None
 
-    if engine not in {'envlog', 'prom', 'orvyn', 'volt'}:
+    if engine not in {'envlog', 'prom', 'orvyn', 'volt', 'generic'}:
         return False, 'unknown engine', 0.0, engine
     lune_path = pathlib.Path(LUNE)
     if engine == 'envlog':
@@ -188,7 +188,9 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
                 report = json.loads(marker)
                 status = report['status']
                 if not report['ok'] and engine == 'envlog' and report.get('has_output'):
-                    if status.startswith('static loader recovered;'):
+                    if status.startswith('Generic static partial:'):
+                        pass
+                    elif status.startswith('static loader recovered;'):
                         status = STATIC_LOADER_ONLY
                     elif status.startswith('packed source:'):
                         status = 'Packed source: trace completeness could not be verified.'
@@ -226,7 +228,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         return False, STATIC_LOADER_ONLY, took, engine
     if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
                                or "FUNCTION BODY NOT OBSERVED:" in log or "REPEAT LIMIT REACHED:" in log
-                               or "UNSUPPORTED DEBUG API:" in log):
+                               or "UNSUPPORTED DEBUG API:" in log or "UNSUPPORTED MOCK API:" in log
+                               or "SIGNAL CALLBACK ERROR:" in log or "SIMULATED BACKEND API:" in log):
         return False, INCOMPLETE_TRACE, took, engine
     if engine == "envlog" and "UNVERIFIED PACKED TRACE:" in log:
         return False, "Packed source: trace completeness could not be verified.", took, engine
@@ -251,7 +254,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: python router.py <input.lua> [out.lua] [--prom|--envlog|--orvyn|--volt] [engine args...]")
+        print("usage: python router.py <input.lua> [out.lua] [--prom|--envlog|--orvyn|--volt|--generic] [engine args...]")
         return 1
 
     engine = None
@@ -263,6 +266,8 @@ def main():
             engine = "envlog"
         elif a == "--orvyn":
             engine = "orvyn"
+        elif a == "--generic":
+            engine = "generic"
         elif a == "--volt":
             engine = "volt"
         else:
@@ -280,6 +285,11 @@ def main():
     if ok:
         print(f"[{used}] done in {took:.2f}s -> {out_path}")
         return 0
+    if (reason or '').startswith('Generic static partial:'):
+        print(f'[{used}] partial after {took:.2f}s: {reason}')
+        archive = out_path.with_suffix('.artifacts.zip')
+        if archive.is_file(): print(f'Static artifacts -> {archive}')
+        return 2
     if used == 'volt' and (reason or '').startswith('Voltfuscator partial:') and out_path.is_file():
         print(f"[volt] partial after {took:.2f}s -> {out_path}: {reason}")
         return 2

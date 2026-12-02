@@ -136,7 +136,7 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
     return out
 
 
-async def run_job(source: bytes, *, timeout: int = 180,
+async def _run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
                   engine: str | None = None, runtime_bin=None, lute_bin=None,
                   stellar_post=None, extra_args=()) -> JobResult:
@@ -156,8 +156,8 @@ async def run_job(source: bytes, *, timeout: int = 180,
     import time
 
     detected = detect(source.decode('utf-8', 'replace'))
-    engine = detected if detected in {'orvyn', 'volt'} else (engine or detected)
-    if engine not in {'envlog', 'prom', 'orvyn', 'volt'}:
+    engine = detected if engine != 'generic' and detected in {'orvyn', 'volt', 'generic'} else (engine or detected)
+    if engine not in {'envlog', 'prom', 'orvyn', 'volt', 'generic'}:
         return JobResult(False, 'unknown engine', None, '', [], 0.0)
     if engine != 'envlog':
         return await _run_backend(source, engine=engine, timeout=timeout, max_output=max_output)
@@ -254,7 +254,9 @@ async def run_job(source: bytes, *, timeout: int = 180,
                              "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:",
-                                       "REPEAT LIMIT REACHED:", "UNSUPPORTED DEBUG API:")) for line in diagnostics):
+                                       "REPEAT LIMIT REACHED:", "UNSUPPORTED DEBUG API:",
+                                       "UNSUPPORTED MOCK API:", "SIGNAL CALLBACK ERROR:",
+                                       "SIMULATED BACKEND API:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
                              data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith("UNVERIFIED PACKED TRACE:") for line in diagnostics):
@@ -317,6 +319,7 @@ def _classify_script_error(detail: str) -> str:
 def _failure_reason(stdout: str, stderr: str = "") -> str:
     """Publish only known runtime diagnostics, never arbitrary script or host text."""
     text = stdout + "\n" + stderr
+    simulation_reason = ""
     for line in text.splitlines():
         line = line.strip()
         # Aspect's own runtime diagnostics: a coroutine that raised inside the
@@ -328,6 +331,13 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             return _classify_script_error(detail)
         if line.startswith("TASK COROUTINE ERROR:"):
             return "a spawned task failed; the trace is incomplete"
+        if line.startswith("SIMULATED BACKEND API:"):
+            simulation_reason = "a backend service used job-local simulation; live behavior is not verified"
+            continue
+        if line.startswith("UNSUPPORTED MOCK API:"):
+            return "an unimplemented Roblox API was approximated; the trace is incomplete"
+        if line.startswith("SIGNAL CALLBACK ERROR:"):
+            return "an event callback failed; the trace is incomplete"
         if line.startswith("TASK LIMIT REACHED:"):
             return "the task limit was reached; the trace is incomplete"
         if line.startswith("FUNCTION BODY NOT OBSERVED:"):
@@ -358,7 +368,7 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             return "the script's anti-tamper check stopped execution"
         if line.startswith("[*] timed out after"):
             return "the engine stopped tracing after its time budget"
-    return ""
+    return simulation_reason
 
 
 def _status_line(text: str) -> str:
@@ -450,7 +460,9 @@ async def _run_backend(source, *, engine, timeout, max_output):
     try:
         inp, output = workdir/'input.lua', workdir/JOB_OUTPUT
         inp.write_bytes(source)
-        if engine == 'volt':
+        if engine == 'generic':
+            cmd = [sys.executable, str(ROOT/'catlog/generic/worker.py'), str(inp), str(output)]
+        elif engine == 'volt':
             cmd = [sys.executable, str(ROOT/'catlog/volt/worker.py'), str(inp), str(output)]
         elif engine == 'orvyn':
             cmd = [sys.executable, str(ROOT/'catlog/orvyn/worker.py'), str(inp), str(output)]
@@ -475,7 +487,43 @@ async def _run_backend(source, *, engine, timeout, max_output):
             if isinstance(exc, asyncio.CancelledError): raise
             return JobResult(False, 'the engine ran out of time', None, '', [], time.monotonic()-started)
         log = (out + b'\n' + err).decode('utf-8', 'replace')
-        payload = _bounded_output(output, max_output)
+        payload = _bounded_output(output, max_output) or None
+        if engine == 'generic':
+            if proc.returncode:
+                return JobResult(False, 'Generic static extraction failed or exceeded a limit; input not executed',
+                                 None, '', [], time.monotonic()-started)
+            directory = workdir/'static_artifacts'
+            report_path = directory/'static_report.json'
+            try:
+                report_blob = _bounded_output(report_path, min(max_output, 512*1024))
+                metadata = json.loads(report_blob)
+                if (metadata.get('schema') != 1 or metadata.get('payload_executed') is not False
+                        or metadata.get('complete_devirtualization') is not False):
+                    raise ValueError('invalid static report')
+                import hashlib
+                if metadata.get('input_sha256') != hashlib.sha256(source).hexdigest():
+                    raise ValueError('input hash mismatch')
+                expected = metadata.get('output_sha256')
+                if payload and hashlib.sha256(payload).hexdigest() != expected:
+                    raise ValueError('output hash mismatch')
+                recovered = [('static_report.json', report_blob)]
+                remaining = max_output - len(report_blob) - len(payload or b'')
+                # Prioritize decoded candidates over the (possibly large) inventory.
+                paths = sorted(directory.glob('candidate_*')) + [directory/'static_strings.json']
+                for path in paths[:49]:
+                    if path.is_symlink() or not path.is_file() or not re.fullmatch(
+                            r'(candidate_[0-9]{3}\.(lua|bin|json)|static_strings\.json)', path.name):
+                        continue
+                    if path.stat().st_size > remaining: continue
+                    blob = _bounded_output(path, remaining)
+                    if blob:
+                        recovered.append((path.name, blob)); remaining -= len(blob)
+            except (TypeError, ValueError, KeyError, OSError):
+                return JobResult(False, 'Generic static report invalid; no recovery claimed',
+                                 None, '', [], time.monotonic()-started)
+            return JobResult(False,
+                'Generic static partial: literal and encoded candidates extracted; VM recovery not verified',
+                payload, 'catlog_static_partial.lua' if payload else '', recovered, time.monotonic()-started)
         if engine == 'volt':
             if proc.returncode or not payload or not payload_has_code(payload):
                 if 'CATLOG_VOLT_UNSUPPORTED:' in log:
@@ -539,3 +587,49 @@ async def _run_backend(source, *, engine, timeout, max_output):
         return JobResult(True, status, payload, 'catlog_result.lua', [], time.monotonic()-started)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+async def run_job(source: bytes, *, timeout: int = 180,
+                  max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
+                  engine: str | None = None, runtime_bin=None, lute_bin=None,
+                  stellar_post=None, extra_args=()) -> JobResult:
+    """Preserve specialized engines, with a static-only rescue for failed traces.
+
+    The rescue cannot turn failure into success, never runs the upload, and
+    retains diagnostics. Explicit generic mode skips every execution backend.
+    """
+    import time
+    started = time.monotonic()
+    selected = detect(source.decode('utf-8', 'replace'))
+    if engine == 'generic': selected = 'generic'
+    elif selected not in {'orvyn', 'volt', 'generic'}: selected = engine or selected
+    result = await _run_job(source, timeout=timeout, max_output=max_output, name=name,
+                            engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
+                            stellar_post=stellar_post, extra_args=extra_args)
+    # Unsupported audited scaffolds must not be silently rerouted to execution.
+    # Static rescue is restricted to an envlog failure with no surviving trace.
+    budget = timeout - (time.monotonic() - started)
+    # Cheap prefilter avoids a second subprocess for plain runtime/syntax errors.
+    candidates_likely = bool(re.search(
+        rb"\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\{)|(?:loadstring|load)\s*\(\s*['\"\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
+        source))
+    if (selected == 'envlog' and not result.ok and not result.output and budget >= 2
+            and candidates_likely and result.status != 'script compilation failed'):
+        rescue = await _run_backend(source, engine='generic', timeout=min(10, int(budget)),
+                                    max_output=max_output)
+        try:
+            report_blob = next(blob for name, blob in rescue.recovered if name == 'static_report.json')
+            import json
+            report = json.loads(report_blob)
+            useful = bool(report.get('artifacts') or report.get('normalized_literals'))
+        except (StopIteration, TypeError, ValueError):
+            useful = False
+        if useful and (rescue.output or rescue.recovered):
+            remaining = max_output - len(rescue.output or b'')
+            recovered = []
+            for item in rescue.recovered + result.recovered:
+                if len(item[1]) <= remaining:
+                    recovered.append(item); remaining -= len(item[1])
+            return JobResult(False, rescue.status, rescue.output, rescue.output_name,
+                             recovered, time.monotonic()-started)
+    return result

@@ -13,6 +13,8 @@ FAILURE_MESSAGE = "Partial output attached; recovery is not verified."
 def failure_message(status: str) -> str:
     """Fixed, safe wording for attached failures; never echo user-controlled text."""
     status = (status or "").lower()
+    if status.startswith("generic static partial:"):
+        return "Static candidates extracted without execution; full recovery and VM removal are not verified."
     if status.startswith("voltfuscator partial:"):
         return "Voltfuscator: string layers unpacked; VM remains. Partial output attached, not complete source recovery."
     if status.startswith("static loader recovered;"):
@@ -84,7 +86,7 @@ def format_trace(data: bytes) -> bytes:
 
 def prepare_output(data: bytes, status: str = "") -> bytes:
     """Preserve static source; otherwise remove tracer comments when safe."""
-    if (status or "").lower().startswith("static loader recovered;"):
+    if (status or "").lower().startswith(("static loader recovered;", "generic static partial:")):
         return brand_lua(data)
     try:
         from catlog.redact import clean_output

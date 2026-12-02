@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("input")
     parser.add_argument("output")
-    parser.add_argument("--engine", choices=("envlog", "prom", "orvyn", "volt"), required=True)
+    parser.add_argument("--engine", choices=("envlog", "prom", "orvyn", "volt", "generic"), required=True)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--lune")
     parser.add_argument("--lute")
@@ -33,6 +33,13 @@ def main():
         )
         if result.output:
             Path(args.output).write_bytes(result.output)
+        if result.recovered:
+            import zipfile
+            archive = Path(args.output).with_suffix('.artifacts.zip')
+            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+                for name, data in result.recovered:
+                    if Path(name).name == name:
+                        bundle.writestr(name, data)
         report = dict(
             ok=result.ok,
             status=result.status,

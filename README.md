@@ -327,3 +327,31 @@ and 97 inner lookups for the fixture, VM retained, explicit partial status,
 CLI exit 2. Unsupported scaffolds fail closed, never falling back to tracing.
 Only the Catmio banner is emitted as a code comment. See
 [VOLT_SUPPORT_ES.md](VOLT_SUPPORT_ES.md) for recovery provenance and limitations.
+
+
+## Extracción estática genérica
+
+La extracción estática es una etapa interna de `.l`; no añade comandos al bot.
+Para diagnóstico local: `python router.py entrada.lua salida.lua --generic`.
+Extrae candidatos sin ejecutar la muestra; nunca afirma desvirtualización universal.
+Consulta [GENERIC_SUPPORT_ES.md](GENERIC_SUPPORT_ES.md) para cobertura, límites y estados parciales.
+
+
+## Mejoras del envlogger
+
+La interfaz del bot no añade comandos: se ha retirado el alias añadido anteriormente.
+Jerarquías, clonación, destrucción recursiva y señales tienen nuevas pruebas de regresión.
+Consulta [ENVLOGGER_MEJORAS_ES.md](ENVLOGGER_MEJORAS_ES.md) para el alcance real y las limitaciones de emulación.
+
+
+## Environment v2
+
+Tanda v2: CollectionService funcional, búsquedas coherentes, DataStores por trabajo, JSON acotado e inventario de APIs pendientes.
+Consulta [ENVIRONMENT_V2_ES.md](ENVIRONMENT_V2_ES.md) para límites y pruebas. No es emulación completa de Roblox.
+
+
+## Environment v3
+
+MemoryStoreHashMap/SortedMap con estado local, TTL virtual, rangos y páginas; ContextActionService conserva enlaces sin ejecutar callbacks al registrarlos; validación adicional de atributos y señales de propiedades.
+
+**357 tests pasados, 11 omitidos y 39 subtests pasados.** La simulación de backend y los callbacks no observados mantienen estado parcial: no se afirma emulación completa de Roblox ni desvirtualización universal. Consulta [ENVIRONMENT_V3_ES.md](ENVIRONMENT_V3_ES.md) para contratos, límites y pendientes.

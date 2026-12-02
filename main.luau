@@ -5175,14 +5175,20 @@ local function get_children_of(parent_proxy, allow_dummy)
     local ordered = st.propstore[parent_proxy] and st.propstore[parent_proxy].__ordered_children
     if ordered then
         for _, child in _ipairs(ordered) do
-            if rawequal(st.parentmap[child], parent_proxy) then
+            if rawequal(st.parentmap[child], parent_proxy) and not rawget(child, "__signal")
+                and not rawget(child, "__connection")
+                and not (st.propstore[child] and st.propstore[child].__destroyed) then
                 table.insert(children, child); seen[child] = true
             end
         end
     end
     local others = {}
     for child, parent in _pairs(st.parentmap) do
-        if rawequal(parent, parent_proxy) and not seen[child] then table.insert(others, child) end
+        if rawequal(parent, parent_proxy) and not seen[child]
+            and not rawget(child, "__signal") and not rawget(child, "__connection")
+            and not (st.propstore[child] and st.propstore[child].__destroyed) then
+            table.insert(others, child)
+        end
     end
     table.sort(others, function(a, b)
         return (st._parent_sequence and st._parent_sequence[a] or math.huge)
@@ -5195,26 +5201,22 @@ local function get_children_of(parent_proxy, allow_dummy)
     return children
 end
 local function find_first_child_helper(parent_proxy, name, recursive)
-    local children = get_children_of(parent_proxy)
-    for _, child in _ipairs(children) do
-        if st.propstore[child] and st.propstore[child].__destroyed then
-            st.parentmap[child] = nil
-        else
-            local child_name = st.propstore[child] and st.propstore[child].Name
-                or st.reg[child]
-            if child_name == name then
-                return child
+    local pending, seen = {parent_proxy}, {}
+    while #pending > 0 do
+        local parent = table.remove(pending)
+        if not seen[parent] then
+            seen[parent] = true
+            local children = get_children_of(parent)
+            for _, child in _ipairs(children) do
+                local props = st.propstore[child]
+                if (props and props.Name or st.reg[child]) == name then return child end
+            end
+            if recursive then
+                for i = #children, 1, -1 do table.insert(pending, children[i]) end
             end
         end
     end
-    if recursive then
-        for _, child in _ipairs(children) do
-            if not (st.propstore[child] and st.propstore[child].__destroyed) then
-                local found = find_first_child_helper(child, name, true)
-                if found then return found end
-            end
-        end
-    end
+    return nil
 end
 local function queue_task(type, dur, f, ...)
     local thread
@@ -5682,30 +5684,6 @@ methods.GetRealPhysicsFPS = function(self)
     out(string.format("local physicsFPS = %s:GetRealPhysicsFPS()", pn))
     return 60
 end
-methods.GenerateGUID = function(self, wrap)
-    local pn = st.reg[self] or "HttpService"
-    out(string.format("local guid = %s:GenerateGUID(%s)", pn, ser(wrap)))
-    -- RFC 4122 shape 8-4-4-4-12 (36 chars with dashes) from real entropy
-    local function hexstr(n)
-        local bytes = {}
-        for k = 1, n do
-            bytes[k] = string.format("%x", bit32.band(math.random(0, 255), 15))
-        end
-        return table.concat(bytes)
-    end
-    local guid = string.format("%s-%s-%s-%s-%s",
-        hexstr(8), hexstr(4), hexstr(4), hexstr(4), hexstr(12))
-    if wrap then
-        return "{" .. guid .. "}"
-    end
-    return guid
-end
-methods.JSONEncode = function(self, tbl)
-    return serde.encode("json", tbl)
-end
-methods.JSONDecode = function(self, str)
-    return serde.decode("json", str)
-end
 methods.GetMemStats = function(self)
     local pn = st.reg[self] or "Stats"
     local r = mkpx("memStats", false)
@@ -5807,21 +5785,6 @@ methods.GetItem = function(self, key)
     st.propstore[self]._store = st.propstore[self]._store or {}
     return st.propstore[self]._store[k] or ""
 end
-methods.GetTagged = function(self, tag)
-    local pn = st.reg[self] or "CollectionService"
-    local t = safestr(tag)
-    local r = mkpx("tagged", false)
-    local v = mkvar(r, "tagged")
-    out(string.format("local %s = %s:GetTagged(%s)", v, pn, q(t)))
-    local tagged = {}
-    for inst, props in _pairs(st.propstore) do
-        if props.tags and props.tags[t] then
-            table.insert(tagged, inst)
-        end
-    end
-    return tagged
-end
-
 methods.ReadVoxels = function(self, region, resolution)
     local pn = st.reg[self] or "Terrain"
     out(
@@ -5834,19 +5797,6 @@ methods.ReadVoxels = function(self, region, resolution)
         )
     )
     return { { { Enum.Material.Air } } }
-end
-methods.GetInstanceAddedSignal = function(self, tag)
-    local t = safestr(tag)
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self]._signals = st.propstore[self]._signals or {}
-    if not st.propstore[self]._signals[t] then
-        local sig =
-            mkpx("CollectionService.GetInstanceAddedSignal." .. t, false, self)
-        rawset(sig, "__signal", true)
-        st.reg[sig] = "CollectionService:GetInstanceAddedSignal(" .. q(t) .. ")"
-        st.propstore[self]._signals[t] = sig
-    end
-    return st.propstore[self]._signals[t]
 end
 methods.UrlEncode = function(self, value)
     if _type(value) ~= "string" then _err("UrlEncode expects a string", 2) end
@@ -6075,6 +6025,14 @@ methods.GetService = function(self, sname)
     end
     return obj
 end
+methods.FindService = function(self, name)
+    if _type(name) ~= "string" then _err("service name must be a string", 2) end
+    local valid = false
+    for _, service in _ipairs(all_services) do if service == name then valid = true; break end end
+    if not valid then _err("invalid Service name", 2) end
+    if name == "Workspace" then return workspace end
+    return st.services and st.services[name] or nil
+end
 methods.WaitForChild = function(self, cname, timeout)
     local cs = safestr(cname)
     if timeout ~= nil then
@@ -6196,22 +6154,22 @@ methods.FindFirstChildOfClass = function(self, cls)
     return nil
 end
 methods.FindFirstChildWhichIsA = function(self, cls, recursive)
-    local cs = safestr(cls)
-    local function search(parent)
-        for _, child in _ipairs(get_children_of(parent)) do
-            local cur = st.propstore[child] and st.propstore[child].ClassName
-            while cur and cur ~= "<<<ROOT>>>" do
-                if cur == cs then return child end
-                cur = class_superclass[cur]
+    if _type(cls) ~= "string" then _err("class name must be a string", 2) end
+    local pending, seen = {self}, {}
+    while #pending > 0 do
+        local parent = table.remove(pending)
+        if not seen[parent] then
+            seen[parent] = true
+            local children = get_children_of(parent)
+            for _, child in _ipairs(children) do
+                if methods.IsA(child, cls) then return child end
             end
             if recursive then
-                local found = search(child)
-                if found then return found end
+                for i = #children, 1, -1 do table.insert(pending, children[i]) end
             end
         end
-        return nil
     end
-    return search(self)
+    return nil
 end
 methods.FindFirstAncestorOfClass = function(self, cls)
     local cs = safestr(cls)
@@ -6237,19 +6195,36 @@ methods.FindFirstAncestorOfClass = function(self, cls)
     end
     return nil
 end
-methods.FindFirstAncestorWhichIsA = function(self, cls)
-    local cs = safestr(cls)
-    local cur = st.parentmap[self]
-    while cur do
-        local cn = st.propstore[cur] and st.propstore[cur].ClassName
-        if cn == cs or (class_superclass[cn] == cs) then
-            return cur
-        end
-        cur = st.parentmap[cur]
+methods.FindFirstAncestor = function(self, name)
+    if _type(name) ~= "string" then _err("ancestor name must be a string", 2) end
+    local current = st.parentmap[self]
+    while current do
+        if st.propstore[current] and st.propstore[current].Name == name then return current end
+        current = st.parentmap[current]
     end
     return nil
 end
-
+methods.FindFirstAncestorWhichIsA = function(self, cls)
+    if _type(cls) ~= "string" then _err("class name must be a string", 2) end
+    local current = st.parentmap[self]
+    while current do
+        if methods.IsA(current, cls) then return current end
+        current = st.parentmap[current]
+    end
+    return nil
+end
+methods.FindFirstDescendant = function(self, name)
+    if _type(name) ~= "string" then _err("descendant name must be a string", 2) end
+    return find_first_child_helper(self, name, true)
+end
+methods.GetActor = function(self)
+    local current = self
+    while current do
+        if st.propstore[current] and st.propstore[current].ClassName == "Actor" then return current end
+        current = st.parentmap[current]
+    end
+    return nil
+end
 
 -- Path2D geometry helpers: control points live in
 -- st.propstore[path].__path2d_points as UDim2 proxy instances.
@@ -6328,17 +6303,6 @@ methods.GetChildren = function(self)
         st.getchldrn_pending =
             { parent = pn, call = pn .. ":GetChildren()", objects = ch }
         return ch
-    end
-    if (st.reg[self] == "game" or pn == "game") and #ch <= 4 then
-        local extras = { workspace }
-        local names =
-            { "Lighting", "ReplicatedStorage", "ServerStorage", "StarterPack" }
-        for _, n in _ipairs(names) do
-            local dummy = mkpx(n, false, self)
-            st.propstore[dummy] = { ClassName = n, Name = n }
-            table.insert(extras, dummy)
-        end
-        ch = extras
     end
     st.propstore[self].__cc = ch
     st.getchldrn_pending =
@@ -6917,206 +6881,235 @@ methods.UpdateControlPoint = function(self, idx, point)
 end
 
 methods.GetDescendants = function(self)
-    local pn = st.reg[self] or (st.propstore[self] and st.propstore[self].Name) or (st.propstore[self] and st.propstore[self].ClassName) or "obj"
-    local props = st.propstore[self] or {}
-    if props.Name == "Animate" and props.ClassName == "LocalScript" then
-        local descs = {}
-        local anim_names = {
-            "idle",
-            "walk",
-            "run",
-            "jump",
-            "fall",
-            "climb",
-            "swim",
-            "toolnone",
-            "toolslash",
-            "toollunge",
-        }
-        for _, aname in _ipairs(anim_names) do
-            local folder = mkpx(aname, false, self)
-            st.propstore[folder] = { ClassName = "StringValue", Name = aname }
-            st.parentmap[folder] = self
-            table.insert(descs, folder)
-            local anim = mkpx(aname .. "Anim", false, folder)
-            st.propstore[anim] = {
-                ClassName = "Animation",
-                Name = aname .. "Anim",
-                AnimationId = "rbxassetid://507770453",
-            }
-            st.parentmap[anim] = folder
-            table.insert(descs, anim)
-        end
-        st.getdesc_pending = { parent = pn, objects = descs }
-        return descs
-    end
-    local descs = {}
-    -- real traversal: BFS over the actual child graph from this
-    -- instance. User-built trees (Instance.new + .Parent = ...) resolve
-    -- through st.parentmap exactly like the live engine's hierarchy.
-    -- No dummies here: a fabricated DummyChild would parent itself into
-    -- parentmap and the traversal would snowball forever.
-    local queue = get_children_of(self, false)
-    local qi = 1
-    while qi <= #queue do
-        local node = queue[qi]
-        qi = qi + 1
-        table.insert(descs, node)
-        local sub = get_children_of(node, false)
-        for _, s in _ipairs(sub) do
-            if s ~= node and s ~= self then
-                table.insert(queue, s)
-            end
+    local pn = st.reg[self] or (st.propstore[self] and st.propstore[self].Name) or "obj"
+    local result, seen = {}, {[self] = true}
+    local queue = get_children_of(self)
+    local index = 1
+    while index <= #queue do
+        local node = queue[index]; index += 1
+        if not seen[node] then
+            seen[node] = true
+            table.insert(result, node)
+            for _, child in _ipairs(get_children_of(node)) do table.insert(queue, child) end
         end
     end
-    st.getdesc_pending = { parent = pn, objects = descs }
-    return descs
+    st.getdesc_pending = {parent = pn, objects = result}
+    return result
 end
 methods.IsLoaded = function(self)
     return true
 end
+methods._tag_target = function(self, inst, tag)
+    local collection = st.propstore[self] and st.propstore[self].ClassName == "CollectionService"
+    local target = self
+    if collection then target = inst else tag = inst end
+    if not isproxy(target) or not st.propstore[target] or not st.propstore[target].ClassName then
+        _err("expected an Instance", 3)
+    end
+    if _type(tag) ~= "string" then _err("tag must be a string", 3) end
+    return target, tag, collection
+end
 methods.GetTags = function(self, inst)
-    if
-        st.propstore[self]
-        and st.propstore[self].ClassName == "CollectionService"
-    then
-        st.propstore[inst] = st.propstore[inst] or {}
-        local tags = st.propstore[inst].tags or {}
-        local res = {}
-        for t in _pairs(tags) do
-            table.insert(res, t)
-        end
-        return res
-    end
-    st.propstore[self] = st.propstore[self] or {}
-    local tags = st.propstore[self].tags or {}
-    local res = {}
-    for t in _pairs(tags) do
-        table.insert(res, t)
-    end
-    return res
+    local target = self
+    if st.propstore[self] and st.propstore[self].ClassName == "CollectionService" then target = inst end
+    if not isproxy(target) or not st.propstore[target] then _err("expected an Instance", 2) end
+    local result = {}
+    for tag in _pairs(st.propstore[target].tags or {}) do table.insert(result, tag) end
+    table.sort(result)
+    return result
 end
 methods.HasTag = function(self, inst, tag)
-    if
-        st.propstore[self]
-        and st.propstore[self].ClassName == "CollectionService"
-    then
-        st.propstore[inst] = st.propstore[inst] or {}
-        local tags = st.propstore[inst].tags
-        return tags ~= nil and tags[tag] == true
-    end
-    tag = inst
-    st.propstore[self] = st.propstore[self] or {}
-    local tags = st.propstore[self].tags
-    return tags ~= nil and tags[tag] == true
+    local target, name = methods._tag_target(self, inst, tag)
+    return (st.propstore[target].tags or {})[name] == true
 end
 methods.AddTag = function(self, inst, tag)
-    if
-        st.propstore[self]
-        and st.propstore[self].ClassName == "CollectionService"
-    then
-        local inst_pn = st.reg[inst] or "inst"
-        out(
-            string.format(
-                'game:GetService("CollectionService"):AddTag(%s, %s)',
-                inst_pn,
-                q(safestr(tag))
-            )
-        )
-        st.propstore[inst] = st.propstore[inst] or {}
-        st.propstore[inst].tags = st.propstore[inst].tags or {}
-        st.propstore[inst].tags[tag] = true
-        return
-    end
-    tag = inst
+    local target, name, collection = methods._tag_target(self, inst, tag)
+    local props = st.propstore[target]
+    if props.__destroyed then _err("cannot tag a destroyed instance", 2) end
     local pn = st.reg[self] or "inst"
-    out(string.format("%s:AddTag(%s)", pn, q(safestr(tag))))
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self].tags = st.propstore[self].tags or {}
-    st.propstore[self].tags[tag] = true
+    if collection then out(string.format("%s:AddTag(%s, %s)", pn, st.reg[target] or ser(target), q(name)))
+    else out(string.format("%s:AddTag(%s)", pn, q(name))) end
+    props.tags = props.tags or {}
+    if props.tags[name] then return end
+    props.tags[name] = true
+    if methods._is_descendant(target, game) then methods._tag_emit("GetInstanceAddedSignal", target, name) end
 end
 methods.RemoveTag = function(self, inst, tag)
-    local collection = st.propstore[self] and st.propstore[self].ClassName == "CollectionService"
-    local target = collection and inst or self
-    tag = collection and tag or inst
-    local pn = st.reg[self] or "inst"
-    if collection then
-        out(string.format("%s:RemoveTag(%s, %s)", pn, st.reg[target] or "inst", q(safestr(tag))))
-    else
-        out(string.format("%s:RemoveTag(%s)", pn, q(safestr(tag))))
-    end
+    local target, name, collection = methods._tag_target(self, inst, tag)
     local props = st.propstore[target]
-    if props and props.tags then props.tags[tag] = nil end
+    local pn = st.reg[self] or "inst"
+    if collection then out(string.format("%s:RemoveTag(%s, %s)", pn, st.reg[target] or ser(target), q(name)))
+    else out(string.format("%s:RemoveTag(%s)", pn, q(name))) end
+    if not props.tags or not props.tags[name] then return end
+    props.tags[name] = nil
+    if methods._is_descendant(target, game) then methods._tag_emit("GetInstanceRemovedSignal", target, name) end
+end
+-- Instance lifecycle uses the same parent graph for searches, predicates,
+-- cloning and destruction. This models an immediate-signal subset, not the
+-- deferred signal modes or native lifetime management of the Roblox engine.
+methods._cached_event = function(obj, name, ...)
+    local signals = st.signal_cache and st.signal_cache[obj]
+    if signals then methods._emit_signal(signals[name], ...) end
+end
+methods._subtree = function(root)
+    local result, pending, seen = {}, {root}, {}
+    while #pending > 0 do
+        local obj = table.remove(pending)
+        if not seen[obj] then
+            seen[obj] = true
+            table.insert(result, obj)
+            local children = get_children_of(obj)
+            for i = #children, 1, -1 do table.insert(pending, children[i]) end
+        end
+    end
+    return result
+end
+methods._set_parent = function(obj, parent)
+    local previous = st.parentmap[obj]
+    if rawequal(previous, parent) then return end
+    local nodes = methods._subtree(obj)
+    local oldAncestors, newAncestors = {}, {}
+    local current = previous
+    while current do oldAncestors[current] = true; current = st.parentmap[current] end
+    current = parent
+    while current do newAncestors[current] = true; current = st.parentmap[current] end
+    for ancestor in _pairs(oldAncestors) do
+        if not newAncestors[ancestor] then
+            for _, node in _ipairs(nodes) do methods._cached_event(ancestor, "DescendantRemoving", node) end
+        end
+    end
+    local oldList = previous and st.propstore[previous] and st.propstore[previous].__ordered_children
+    if oldList then
+        for i = #oldList, 1, -1 do if rawequal(oldList[i], obj) then table.remove(oldList, i) end end
+    end
+    st._parent_counter = (st._parent_counter or 0) + 1
+    st._parent_sequence = st._parent_sequence or {}
+    st._parent_sequence[obj] = st._parent_counter
+    local newList = parent and st.propstore[parent] and st.propstore[parent].__ordered_children
+    if newList then table.insert(newList, obj) end
+    st.parentmap[obj] = parent
+    st.propstore[obj].Parent = parent
+    if oldAncestors[game] ~= newAncestors[game] then
+        local signalName = newAncestors[game] and "GetInstanceAddedSignal" or "GetInstanceRemovedSignal"
+        for _, node in _ipairs(nodes) do
+            for tag in _pairs(st.propstore[node].tags or {}) do methods._tag_emit(signalName, node, tag) end
+        end
+    end
+    local propertySignals = st.propstore[obj].__property_signals
+    if propertySignals then methods._emit_signal(propertySignals.Parent) end
+    local className = st.propstore[obj].ClassName or "Instance"
+    if not className:match("Value$") then methods._cached_event(obj, "Changed", "Parent") end
+    if previous then methods._cached_event(previous, "ChildRemoved", obj) end
+    if parent then methods._cached_event(parent, "ChildAdded", obj) end
+    for _, node in _ipairs(nodes) do
+        methods._cached_event(node, "AncestryChanged", node, st.parentmap[node])
+    end
+    for ancestor in _pairs(newAncestors) do
+        if not oldAncestors[ancestor] then
+            for _, node in _ipairs(nodes) do methods._cached_event(ancestor, "DescendantAdded", node) end
+        end
+    end
+end
+methods._disconnect_instance = function(obj)
+    local props = st.propstore[obj] or {}
+    local function disconnect(sig)
+        local state = sig and st.propstore[sig]
+        if not state then return end
+        for _, entry in _ipairs(state.__connections or {}) do
+            if st.propstore[entry.connection] then st.propstore[entry.connection].Connected = false end
+        end
+        state.callbacks = {}
+        state.__signal_destroyed = true
+    end
+    for _, signal in _pairs((st.signal_cache and st.signal_cache[obj]) or {}) do disconnect(signal) end
+    for _, signal in _pairs(props.__property_signals or {}) do disconnect(signal) end
+    for _, signal in _pairs(props.__attribute_signals or {}) do disconnect(signal) end
+    for _, signals in _pairs(props.__collection_signals or {}) do
+        for _, signal in _pairs(signals) do disconnect(signal) end
+    end
 end
 methods.Clone = function(self)
     local pn = st.reg[self] or "obj"
     local cn = st.propstore[self] and st.propstore[self].ClassName or "Instance"
-    local is_service = false
-    if pn == "game" or pn == "workspace" or pn == "shared" then
-        is_service = true
-    else
-        for _, sname in _ipairs(all_services) do
-            if sname == cn or pn:match('GetService%("' .. sname .. '"%)') then
-                is_service = true
-                break
-            end
-        end
-    end
-    if is_service then
-        error("Instance cannot be cloned")
+    if self == game or self == workspace then error("Instance cannot be cloned") end
+    for _, service in _pairs(st.services or {}) do
+        if rawequal(service, self) then error("Instance cannot be cloned") end
     end
     if st.propstore[self] and st.propstore[self].Archivable == false then
-        out(
-            string.format(
-                "-- %s:Clone() returned nil because Archivable is false",
-                pn
-            )
-        )
+        out(string.format("local cloneNil = %s:Clone()", pn))
         return nil
     end
-    local obj = mkpx(cn .. "Clone", false)
-    st.propstore[obj] = {}
-    for k, v in _pairs(st.propstore[self] or {}) do
-        st.propstore[obj][k] = v
+    local copies, originals, pending = {}, {}, {{original = self}}
+    while #pending > 0 do
+        local item = table.remove(pending)
+        local original, parent = item.original, item.parent
+        local props = st.propstore[original] or {}
+        if props.Archivable ~= false and not copies[original] then
+            local copy = mkpx(props.ClassName or "Instance", false)
+            copies[original] = copy
+            table.insert(originals, original)
+            st.parentmap[copy] = parent
+            st._parent_counter = (st._parent_counter or 0) + 1
+            st._parent_sequence = st._parent_sequence or {}
+            st._parent_sequence[copy] = st._parent_counter
+            local children = get_children_of(original)
+            for i = #children, 1, -1 do table.insert(pending, {original = children[i], parent = copy}) end
+        end
     end
+    for _, original in _ipairs(originals) do
+        local copy, props = copies[original], st.propstore[original]
+        local target = st.propstore[copy]
+        for key, value in _pairs(props or {}) do
+            if key ~= "Parent" and key ~= "callbacks" and key ~= "tags"
+                and not (_type(key) == "string" and key:sub(1, 2) == "__") then
+                target[key] = copies[value] or value
+            end
+        end
+        if props.tags then target.tags = table.clone(props.tags) end
+        target.Parent = st.parentmap[copy]
+    end
+    local obj = copies[self]
     local v = mkvar(obj, cn .. "Clone")
     out(string.format("local %s = %s:Clone()", v, pn))
     return obj
 end
+methods._destroy_tree = function(self)
+    local props = st.propstore[self] or {}
+    st.propstore[self] = props
+    if props.__destroyed or props.__destroying then return end
+    props.__destroying = true
+    methods._cached_event(self, "Destroying")
+    -- Lock the complete subtree before detaching: callbacks may inspect it,
+    -- but must not reparent a descendant out of an in-progress destruction.
+    local nodes = methods._subtree(self)
+    for _, node in _ipairs(nodes) do st.propstore[node].__parent_locked = true end
+    methods._set_parent(self, nil)
+    for i = #nodes, 1, -1 do
+        local node = nodes[i]
+        if node ~= self then methods._cached_event(node, "Destroying") end
+        methods._set_parent(node, nil)
+        st.propstore[node].__destroyed = true
+        st.propstore[node].__destroying = nil
+        methods._disconnect_instance(node)
+    end
+end
 methods.Destroy = function(self)
     local pn = st.reg[self] or "obj"
     out(string.format("%s:Destroy()", pn))
-    st.parentmap[self] = nil
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self].Parent = nil
-    st.propstore[self].__destroyed = true
-    for child, parent in _pairs(st.parentmap) do
-        if rawequal(parent, self) then
-            st.parentmap[child] = nil
-            st.propstore[child] = st.propstore[child] or {}
-            st.propstore[child].Parent = nil
-        end
-    end
+    methods._destroy_tree(self)
 end
 methods.Remove = function(self)
     local pn = st.reg[self] or "obj"
     out(string.format("%s:Remove()", pn))
-    st.parentmap[self] = nil
+    -- Deprecated Remove detaches the tree without locking Parent or
+    -- disconnecting subscriptions, unlike Destroy.
+    methods._set_parent(self, nil)
 end
 methods.ClearAllChildren = function(self)
     local pn = st.reg[self] or "obj"
     out(string.format("%s:ClearAllChildren()", pn))
-    for child, parent in _pairs(st.parentmap) do
-        if parent == self then
-            st.parentmap[child] = nil
-            if st.propstore[child] then
-                st.propstore[child].Parent = nil
-            end
-        end
-    end
-    if st.propstore[self] then
-        st.propstore[self].__cc = {}
-    end
+    for _, child in _ipairs(get_children_of(self)) do methods._destroy_tree(child) end
+    if st.propstore[self] then st.propstore[self].__cc = {} end
 end
 -- Functional signals have real subscriptions. Other event families retain the
 -- older trace-only approximation; they are not a client event loop.
@@ -7126,15 +7119,19 @@ methods._emit_signal = function(sig, ...)
     local args = _pack(...)
     local snapshot = table.clone(callbacks)
     for _, cb in _ipairs(snapshot) do
-        _pcall(cb, _unpack(args, 1, args.n))
+        local ok = _pcall(cb, _unpack(args, 1, args.n))
+        if not ok then
+            _print("SIGNAL CALLBACK ERROR: observed event callback failed; trace is incomplete")
+        end
     end
 end
 methods.Connect = function(self, cb)
+    if _type(cb) ~= "function" then _err("Connect expects a function", 2) end
     local pn = st.reg[self] or "signal"
     local conn = mkpx("conn", false)
     rawset(conn, "__connection", true)
     local cv = mkvar(conn, "conn")
-    st.propstore[conn] = { Connected = true }
+    st.propstore[conn] = { Connected = not (st.propstore[self] and st.propstore[self].__signal_destroyed) }
     st.reg[conn] = cv
     local evname = pn:match("%.([^%.]+)$") or pn
     local anames = { "..." }
@@ -7227,20 +7224,16 @@ methods.Connect = function(self, cb)
     if _type(cb) == "function" then
         st.propstore[self] = st.propstore[self] or {}
         st.propstore[self].callbacks = st.propstore[self].callbacks or {}
-        local registered = cb
-        if rawget(self, "__functional_signal") then
-            registered = function(...)
-                if st.propstore[conn] and st.propstore[conn].Connected and st.propstore[conn].__enabled ~= false then
-                    return cb(...)
-                end
+        local registered = function(...)
+            if st.propstore[conn] and st.propstore[conn].Connected and st.propstore[conn].__enabled ~= false then
+                return cb(...)
             end
         end
         table.insert(st.propstore[self].callbacks, registered)
-        if rawget(self, "__functional_signal") then
-            st.propstore[self].__connections = st.propstore[self].__connections or {}
-            table.insert(st.propstore[self].__connections, {connection = conn, fn = cb})
-        end
+        st.propstore[self].__connections = st.propstore[self].__connections or {}
+        table.insert(st.propstore[self].__connections, {connection = conn, fn = cb})
         local immediate_block = rawget(self, "__functional_signal") == true
+            or st.propstore[self].__signal_destroyed == true
         if
             evname == "MouseClick"
             or evname:match("MouseHover")
@@ -7284,11 +7277,12 @@ methods.Connect = function(self, cb)
     return conn
 end
 methods.Once = function(self, cb)
+    if _type(cb) ~= "function" then _err("Once expects a function", 2) end
     local pn = st.reg[self] or "signal"
     local conn = mkpx("conn", false)
     rawset(conn, "__connection", true)
     local cv = mkvar(conn, "conn")
-    st.propstore[conn] = { Connected = true }
+    st.propstore[conn] = { Connected = not (st.propstore[self] and st.propstore[self].__signal_destroyed) }
     st.reg[conn] = cv
     local evname = pn:match("%.([^%.]+)$") or pn
     out(string.format("local %s = %s:Once(function(...)", cv, pn))
@@ -7300,7 +7294,8 @@ methods.Once = function(self, cb)
         st.propstore[self].callbacks = st.propstore[self].callbacks or {}
         local called = false
         local wrapper = function(...)
-            if called or not (st.propstore[conn] and st.propstore[conn].Connected) then
+            if called or not (st.propstore[conn] and st.propstore[conn].Connected)
+                or st.propstore[conn].__enabled == false then
                 return
             end
             called = true
@@ -7308,7 +7303,10 @@ methods.Once = function(self, cb)
             return cb(...)
         end
         table.insert(st.propstore[self].callbacks, wrapper)
+        st.propstore[self].__connections = st.propstore[self].__connections or {}
+        table.insert(st.propstore[self].__connections, {connection = conn, fn = cb})
         local immediate_block = rawget(self, "__functional_signal") == true
+            or st.propstore[self].__signal_destroyed == true
         if
             evname == "MouseClick"
             or evname:match("MouseHover")
@@ -7439,17 +7437,28 @@ methods.IsA = function(self, cn)
     end
     return false
 end
+methods._is_descendant = function(self, ancestor)
+    if ancestor == nil then return false end
+    if not isproxy(ancestor) then _err("Expected Instance or nil", 3) end
+    local current, seen = st.parentmap[self], {}
+    while current and not seen[current] do
+        if rawequal(current, ancestor) then return true end
+        seen[current] = true
+        current = st.parentmap[current]
+    end
+    return false
+end
 methods.IsDescendantOf = function(self, anc)
     local pn = st.reg[self] or "obj"
-    local an = st.reg[anc] or ser(anc)
-    out(string.format("local isDescOf = %s:IsDescendantOf(%s)", pn, an))
-    return true
+    out(string.format("local isDescOf = %s:IsDescendantOf(%s)", pn, st.reg[anc] or ser(anc)))
+    return methods._is_descendant(self, anc)
 end
 methods.IsAncestorOf = function(self, desc)
     local pn = st.reg[self] or "obj"
-    local dn = st.reg[desc] or ser(desc)
-    out(string.format("local isAncOf = %s:IsAncestorOf(%s)", pn, dn))
-    return true
+    out(string.format("local isAncOf = %s:IsAncestorOf(%s)", pn, st.reg[desc] or ser(desc)))
+    if desc == nil then return false end
+    if not isproxy(desc) then _err("Expected Instance or nil", 2) end
+    return methods._is_descendant(desc, self)
 end
 methods.IsClient = function(self)
     local pn = st.reg[self] or "RunService"
@@ -7483,19 +7492,18 @@ methods.IsRunMode = function(self)
     return false
 end
 methods.GetAttribute = function(self, an)
+    if _type(an) ~= "string" then _err("attribute name must be a string", 2) end
     st.propstore[self] = st.propstore[self] or {}
     return st.propstore[self]["attr_" .. an]
 end
 methods.SetAttribute = function(self, an, val)
-    -- tables do not serialize as attributes; reject like the live engine
-    if _type(val) == "table" then
-        local kind = typeof(val)
+    if _type(an) ~= "string" or #an == 0 or #an > 100 then _err("invalid attribute name", 2) end
+    local kind = _type(val)
+    if kind ~= "nil" and kind ~= "string" and kind ~= "number" and kind ~= "boolean" then
         local supported = {Vector2=true, Vector3=true, CFrame=true, Color3=true,
             UDim=true, UDim2=true, BrickColor=true, NumberRange=true,
             NumberSequence=true, ColorSequence=true, Rect=true, Font=true}
-        if not supported[kind] then
-            error("SetAttribute: table is not a valid attribute value", 2)
-        end
+        if not supported[typeof(val)] then _err("unsupported attribute value type", 2) end
     end
     local pn = st.reg[self] or "inst"
     out(string.format("%s:SetAttribute(%s, %s)", pn, q(an), ser(val)))
@@ -7550,11 +7558,14 @@ methods.GetPropertyChangedSignal = function(self, prop)
     if _type(prop) ~= "string" then _err("property name must be a string") end
     local pn = st.reg[self] or "inst"
     local props = st.propstore[self]
+    local member = props and props.ClassName and find_member(props.ClassName, prop)
+    if not member or member.Type ~= "Property" then _err("expected a valid property name", 2) end
     props.__property_signals = props.__property_signals or {}
     if not props.__property_signals[prop] then
         local sig = mkpx(pn .. ".GetPropertyChangedSignal(" .. prop .. ")", false, self)
         rawset(sig, "__signal", true)
         rawset(sig, "__functional_signal", true)
+        st.propstore[sig].__signal_destroyed = props.__destroyed == true
         st.reg[sig] = pn .. ":GetPropertyChangedSignal(" .. q(prop) .. ")"
         props.__property_signals[prop] = sig
     end
@@ -7569,6 +7580,7 @@ methods.GetAttributeChangedSignal = function(self, name)
         local sig = mkpx(pn .. ".GetAttributeChangedSignal(" .. name .. ")", false, self)
         rawset(sig, "__signal", true)
         rawset(sig, "__functional_signal", true)
+        st.propstore[sig].__signal_destroyed = props.__destroyed == true
         st.reg[sig] = pn .. ":GetAttributeChangedSignal(" .. q(name) .. ")"
         props.__attribute_signals[name] = sig
     end
@@ -7599,126 +7611,493 @@ methods.GetDescendantsOfClass = function(self, cls)
     }
     return descs
 end
-methods.GetDataStore = function(self, name, scope)
-    local pn = st.reg[self] or "DataStoreService"
-    local ns = safestr(name)
-    if ns:match("[/\\@#%%&%*%?<>|%^%[%]{}]") or ns:match("//") then
-        error(
-            "DataStore name is invalid. Name must only include alphanumeric characters and underscores."
-        )
+-- Job-local DataStore simulation. Values are isolated copies; no cloud
+-- credentials, network requests, persistence, budgets or concurrency claims.
+methods._backend_note = function(name)
+    st.simulated_backend_apis = st.simulated_backend_apis or {}
+    if not st.simulated_backend_apis[name] then
+        st.simulated_backend_apis[name] = true
+        _print("SIMULATED BACKEND API: " .. name .. "; local state only; trace is incomplete")
     end
-    if #ns == 0 or #ns > 50 then
-        error("DataStore name is invalid.")
+end
+methods._ds_copy = function(value)
+    local active, count, bytes = {}, 0, 0
+    local function copy(v, depth)
+        count += 1
+        if count > 10000 or depth > 32 then _err("DataStore value exceeds local simulation limits", 3) end
+        local kind = _type(v)
+        if kind == "nil" or kind == "boolean" then return v end
+        if kind == "number" then
+            if v ~= v or v == math.huge or v == -math.huge then _err("DataStore numbers must be finite", 3) end
+            return v
+        end
+        if kind == "string" then
+            bytes += #v
+            if bytes > 1024 * 1024 then _err("DataStore strings exceed local aggregate limit", 3) end
+            local valid = utf8.len(v)
+            if not valid then _err("DataStore strings must be valid UTF-8", 3) end
+            return v
+        end
+        if kind ~= "table" or isproxy(v) then _err("unsupported DataStore value type", 3) end
+        if active[v] then _err("cyclic DataStore values are not supported", 3) end
+        active[v] = true
+        local result, numeric, stringKeys, length = {}, false, false, 0
+        for key, child in _pairs(v) do
+            if _type(key) == "number" and key % 1 == 0 and key >= 1 then numeric = true
+            elseif _type(key) == "string" then stringKeys = true; copy(key, depth + 1)
+            else _err("DataStore keys must be strings or array indices", 3) end
+            length += 1
+            result[key] = copy(child, depth + 1)
+        end
+        if numeric and (stringKeys or #result ~= length) then _err("mixed or sparse DataStore arrays are not supported", 3) end
+        active[v] = nil
+        return result
     end
-    local ds = mkpx("DataStore_" .. ns, false)
-    local v = mkvar(ds, "ds_" .. ns)
-    out(string.format("local %s = %s:GetDataStore(%s)", v, pn, q(ns)))
-    st.propstore[ds] = { ClassName = "DataStore", Name = ns, _store = {} }
-    return ds
+    local result = copy(value, 0)
+    local ok, encoded = _pcall(serde.encode, "json", result)
+    if not ok or #encoded > 1024 * 1024 then _err("DataStore value exceeds local serialization limit", 3) end
+    return result, #encoded
+end
+methods._ds_key = function(key)
+    if _type(key) ~= "string" or #key == 0 or #key > 50 then _err("DataStore key must be a string of 1 to 50 bytes", 3) end
+    return key
+end
+methods._ds_state = function(self)
+    local props = st.propstore[self]
+    if not props or not props.__ds_records then _err("expected a simulated DataStore", 3) end
+    methods._backend_note("DataStore")
+    return props, props.__ds_records
+end
+methods._ds_open = function(self, name, scope, kind)
+    if _type(name) ~= "string" or #name == 0 or #name > 50 then _err("invalid DataStore name", 3) end
+    scope = scope == nil and "global" or scope
+    if _type(scope) ~= "string" or #scope == 0 or #scope > 50 then _err("invalid DataStore scope", 3) end
+    methods._backend_note("DataStore")
+    local props = st.propstore[self]
+    props.__ds_handles = props.__ds_handles or {}
+    local identity = kind .. ":" .. #name .. ":" .. name .. ":" .. scope
+    if props.__ds_handles[identity] then return props.__ds_handles[identity] end
+    local object = mkpx(kind, false)
+    st.propstore[object] = {ClassName = kind, Name = name, __ds_records = {}, __ds_scope = scope}
+    props.__ds_handles[identity] = object
+    return object
+end
+methods.GetDataStore = function(self, name, scope, options)
+    if options ~= nil then _err("DataStore options are not implemented by the local simulation", 2) end
+    local object = methods._ds_open(self, name, scope, "DataStore")
+    local var = mkvar(object, "dataStore")
+    out(string.format("local %s = %s:GetDataStore(%s, %s)", var, st.reg[self] or "DataStoreService", q(name), ser(scope)))
+    return object
 end
 methods.GetGlobalDataStore = function(self)
-    local pn = st.reg[self] or "DataStoreService"
-    local ds = mkpx("GlobalDataStore", false)
-    local v = mkvar(ds, "globalDs")
-    out(string.format("local %s = %s:GetGlobalDataStore()", v, pn))
-    st.propstore[ds] = { ClassName = "DataStore", Name = "global", _store = {} }
-    return ds
+    local object = methods._ds_open(self, "global", "global", "GlobalDataStore")
+    local var = mkvar(object, "globalDataStore")
+    out(string.format("local %s = %s:GetGlobalDataStore()", var, st.reg[self] or "DataStoreService"))
+    return object
 end
 methods.GetOrderedDataStore = function(self, name, scope)
-    local pn = st.reg[self] or "DataStoreService"
-    local ds = mkpx("OrderedDataStore_" .. safestr(name), false)
-    local v = mkvar(ds, "ods_" .. safestr(name))
-    out(
-        string.format(
-            "local %s = %s:GetOrderedDataStore(%s)",
-            v,
-            pn,
-            q(safestr(name))
-        )
-    )
-    st.propstore[ds] =
-        { ClassName = "OrderedDataStore", Name = safestr(name), _store = {} }
-    return ds
+    local object = methods._ds_open(self, name, scope, "OrderedDataStore")
+    local var = mkvar(object, "orderedDataStore")
+    out(string.format("local %s = %s:GetOrderedDataStore(%s, %s)", var, st.reg[self] or "DataStoreService", q(name), ser(scope)))
+    return object
+end
+methods._ds_commit = function(self, key, value, previous)
+    local props, records = methods._ds_state(self)
+    previous = records[key]
+    local copied, encodedBytes = methods._ds_copy(value)
+    local totalBytes = (st.__ds_total_bytes or 0) - (previous and previous.bytes or 0) + encodedBytes
+    local totalRecords = (st.__ds_total_records or 0) + (previous and 0 or 1)
+    if totalBytes > 8 * 1024 * 1024 or totalRecords > 4096 then _err("job-local DataStore budget exceeded", 3) end
+    if props.ClassName == "OrderedDataStore" and (_type(copied) ~= "number" or copied % 1 ~= 0) then
+        _err("OrderedDataStore values must be finite integers", 3)
+    end
+    st.__ds_version = (st.__ds_version or 0) + 1
+    local now = math.floor((st.virtual_time or 0) * 1000)
+    local entry = {value = copied, version = "mock-" .. st.__ds_version, bytes = encodedBytes,
+        created = previous and previous.created or now, updated = now}
+    records[key] = entry
+    st.__ds_total_bytes, st.__ds_total_records = totalBytes, totalRecords
+    return entry
+end
+methods._ds_info = function(entry, expression)
+    if not entry then return nil end
+    local info = mkpx("DataStoreKeyInfo", false)
+    st.propstore[info] = {ClassName = "DataStoreKeyInfo", Version = entry.version,
+        CreatedTime = entry.created, UpdatedTime = entry.updated, __ds_info = true}
+    if expression then st.reg[info] = expression end
+    return info
+end
+methods.GetMetadata = function(self)
+    local props = st.propstore[self]
+    if props and props.__ds_info then return {} end
+    _err("metadata is not implemented for this receiver", 2)
+end
+methods.GetUserIds = function(self)
+    local props = st.propstore[self]
+    if props and props.__ds_info then return {} end
+    _err("user ID metadata is not implemented for this receiver", 2)
 end
 methods.SetAsync = function(self, key, value, userIds, options)
-    local pn = st.reg[self] or "DataStore"
-    out(string.format("%s:SetAsync(%s, %s)", pn, q(safestr(key)), ser(value)))
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self]._store = st.propstore[self]._store or {}
-    st.propstore[self]._store[safestr(key)] = value
+    if st.propstore[self] and st.propstore[self].__ms_records then return methods._ms_set(self, key, value, userIds, options) end
+    local _, records = methods._ds_state(self)
+    key = methods._ds_key(key)
+    if value == nil then _err("SetAsync cannot store nil", 2) end
+    if userIds ~= nil or options ~= nil then _err("DataStore metadata writes are not implemented locally", 2) end
+    local entry = methods._ds_commit(self, key, value, records[key])
+    out(string.format("%s:SetAsync(%s, %s)", st.reg[self] or "dataStore", q(key), ser(value)))
+    return entry.version
 end
-methods.GetAsync = function(self, key)
-    if not (st.propstore[self] and st.propstore[self]._store) then
-        return methods.GetAsync(self, key)
-    end
-    local pn = st.reg[self] or "DataStore"
-    local r = mkpx("dsVal", false)
-    local v = mkvar(r, "dsVal")
-    out(string.format("local %s = %s:GetAsync(%s)", v, pn, q(safestr(key))))
-    st.propstore[self]._store = st.propstore[self]._store or {}
-    local stored = st.propstore[self]._store[safestr(key)]
-    if stored ~= nil then
-        return stored
-    end
-    return nil
+methods._ds_get = function(self, key, options)
+    local _, records = methods._ds_state(self)
+    key = methods._ds_key(key)
+    if options ~= nil then _err("DataStore read options are not implemented locally", 2) end
+    local holder = mkpx("dataValue", false)
+    local valueVar = mkvar(holder, "dataValue")
+    local infoHolder = mkpx("keyInfo", false)
+    local infoVar = mkvar(infoHolder, "keyInfo")
+    out(string.format("local %s, %s = %s:GetAsync(%s)", valueVar, infoVar, st.reg[self] or "dataStore", q(key)))
+    local entry = records[key]
+    if not entry then return nil, nil end
+    return methods._ds_copy(entry.value), methods._ds_info(entry, infoVar)
 end
 methods.RemoveAsync = function(self, key)
-    local pn = st.reg[self] or "DataStore"
-    out(string.format("%s:RemoveAsync(%s)", pn, q(safestr(key))))
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self]._store = st.propstore[self]._store or {}
-    local old = st.propstore[self]._store[safestr(key)]
-    st.propstore[self]._store[safestr(key)] = nil
-    return old
+    if st.propstore[self] and st.propstore[self].__ms_records then return methods._ms_remove(self, key) end
+    local _, records = methods._ds_state(self)
+    key = methods._ds_key(key)
+    local previous = records[key]
+    records[key] = nil
+    if previous then
+        st.__ds_total_bytes = math.max(0, (st.__ds_total_bytes or 0) - previous.bytes)
+        st.__ds_total_records = math.max(0, (st.__ds_total_records or 0) - 1)
+    end
+    out(string.format("%s:RemoveAsync(%s)", st.reg[self] or "dataStore", q(key)))
+    if not previous then return nil, nil end
+    return methods._ds_copy(previous.value), methods._ds_info(previous)
 end
-methods.UpdateAsync = function(self, key, transformFunc)
-    local pn = st.reg[self] or "DataStore"
-    local r = mkpx("dsUpdated", false)
-    local v = mkvar(r, "dsUpdated")
-    out(
-        string.format(
-            "local %s = %s:UpdateAsync(%s, function(oldVal)",
-            v,
-            pn,
-            q(safestr(key))
-        )
-    )
-    st.ind = st.ind + 1
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self]._store = st.propstore[self]._store or {}
-    local oldVal = st.propstore[self]._store[safestr(key)]
-    local newVal = nil
-    if _type(transformFunc) == "function" then
-        local ok, res = _pcall(transformFunc, oldVal)
-        if ok then
-            newVal = res
-        end
+methods.UpdateAsync = function(self, key, transform, expiration)
+    if st.propstore[self] and st.propstore[self].__ms_records then return methods._ms_update(self, key, transform, expiration) end
+    local _, records = methods._ds_state(self)
+    key = methods._ds_key(key)
+    if _type(transform) ~= "function" then _err("UpdateAsync expects a function", 2) end
+    local previous = records[key]
+    local before
+    if previous then before = methods._ds_copy(previous.value) end
+    local info = methods._ds_info(previous)
+    local holder = mkpx("updatedValue", false)
+    local var = mkvar(holder, "updatedValue")
+    out(string.format("local %s = %s:UpdateAsync(%s, function(oldValue, keyInfo)", var, st.reg[self] or "dataStore", q(key)))
+    if info then st.reg[info] = "keyInfo" end
+    st.ind += 1
+    local thread = _cor.create(transform)
+    local result = _pack(_cor.resume(thread, before, info))
+    local yielded = _cor.status(thread) ~= "dead"
+    if yielded and _cor.close then _pcall(_cor.close, thread) end
+    if not result[1] or yielded then
+        out("error(\"DataStore transform failed\")")
+        st.ind -= 1; out("end)")
+        if yielded then _err("DataStore transform cannot yield", 2) end
+        _err(result[2], 0)
     end
-    if newVal ~= nil then
-        st.propstore[self]._store[safestr(key)] = newVal
-    end
-    out(string.format("return %s", ser(newVal)))
-    st.ind = st.ind - 1
-    out("end)")
-    return newVal
+    local value = result[2]
+    out("return " .. ser(value))
+    st.ind -= 1; out("end)")
+    if result[3] ~= nil or result[4] ~= nil then _err("DataStore transform metadata writes are not implemented locally", 2) end
+    if value == nil then return nil end
+    local entry = methods._ds_commit(self, key, value, previous)
+    return methods._ds_copy(entry.value), methods._ds_info(entry)
 end
 methods.IncrementAsync = function(self, key, delta, userIds, options)
-    local pn = st.reg[self] or "DataStore"
-    delta = delta or 1
-    out(
-        string.format(
-            "%s:IncrementAsync(%s, %s)",
-            pn,
-            q(safestr(key)),
-            ser(delta)
-        )
-    )
-    st.propstore[self] = st.propstore[self] or {}
-    st.propstore[self]._store = st.propstore[self]._store or {}
-    local k = safestr(key)
-    local cur = _tonumber(st.propstore[self]._store[k]) or 0
-    st.propstore[self]._store[k] = cur + delta
-    return cur + delta
+    local _, records = methods._ds_state(self)
+    key = methods._ds_key(key)
+    delta = delta == nil and 1 or delta
+    if _type(delta) ~= "number" or delta % 1 ~= 0 or delta == math.huge or delta == -math.huge then _err("increment must be a finite integer", 2) end
+    if userIds ~= nil or options ~= nil then _err("DataStore metadata writes are not implemented locally", 2) end
+    local previous = records[key]
+    local before = 0
+    if previous then before = previous.value end
+    if _type(before) ~= "number" or before % 1 ~= 0 then _err("stored value is not an integer", 2) end
+    local entry = methods._ds_commit(self, key, before + delta, previous)
+    out(string.format("%s:IncrementAsync(%s, %s)", st.reg[self] or "dataStore", q(key), ser(delta)))
+    return entry.value, methods._ds_info(entry)
+end
+methods.GetSortedAsync = function(self, ascending, pageSize, minimum, maximum)
+    local props, records = methods._ds_state(self)
+    if props.ClassName ~= "OrderedDataStore" then _err("GetSortedAsync expects OrderedDataStore", 2) end
+    if _type(ascending) ~= "boolean" then _err("ascending must be a boolean", 2) end
+    pageSize = pageSize == nil and 100 or pageSize
+    if _type(pageSize) ~= "number" or pageSize % 1 ~= 0 or pageSize < 1 or pageSize > 100 then _err("invalid page size", 2) end
+    if minimum ~= nil and (_type(minimum) ~= "number" or minimum ~= minimum) then _err("invalid minimum", 2) end
+    if maximum ~= nil and (_type(maximum) ~= "number" or maximum ~= maximum) then _err("invalid maximum", 2) end
+    if minimum ~= nil and maximum ~= nil and minimum > maximum then _err("invalid sorted range", 2) end
+    local values = {}
+    for key, entry in _pairs(records) do
+        if (minimum == nil or entry.value >= minimum) and (maximum == nil or entry.value <= maximum) then
+            table.insert(values, {key = key, value = entry.value})
+        end
+    end
+    table.sort(values, function(a, b)
+        if a.value == b.value then return a.key < b.key end
+        if ascending then return a.value < b.value end
+        return a.value > b.value
+    end)
+    local pages = mkpx("DataStorePages", false)
+    local var = mkvar(pages, "dataPages")
+    st.propstore[pages] = {ClassName = "DataStorePages", IsFinished = #values <= pageSize,
+        __ds_pages = values, __ds_page_size = pageSize, __ds_page_start = 1}
+    out(string.format("local %s = %s:GetSortedAsync(%s, %s, %s, %s)", var,
+        st.reg[self] or "orderedStore", ser(ascending), ser(pageSize), ser(minimum), ser(maximum)))
+    return pages
+end
+methods.GetCurrentPage = function(self)
+    local props = st.propstore[self]
+    if not props or not props.__ds_pages then _err("pages for this receiver are not implemented", 2) end
+    local result = {}
+    for i = props.__ds_page_start, math.min(#props.__ds_pages, props.__ds_page_start + props.__ds_page_size - 1) do
+        if props.__ms_snapshot then
+            local copy = methods._ds_copy(props.__ds_pages[i])
+            table.insert(result, copy)
+        else table.insert(result, table.clone(props.__ds_pages[i])) end
+    end
+    return result
+end
+methods.AdvanceToNextPageAsync = function(self)
+    local props = st.propstore[self]
+    if not props or not props.__ds_pages then _err("pages for this receiver are not implemented", 2) end
+    if props.IsFinished then _err("no more pages", 2) end
+    props.__ds_page_start += props.__ds_page_size
+    props.IsFinished = props.__ds_page_start + props.__ds_page_size > #props.__ds_pages
+    out(string.format("%s:AdvanceToNextPageAsync()", st.reg[self] or "dataPages"))
+end
+-- MemoryStore is a bounded, job-local simulation. Expiration is lazy and
+-- uses virtual time; it does not contact Roblox or implement distributed CAS.
+methods._ms_state = function(self)
+    local props = st.propstore[self]
+    if not props or not props.__ms_records then _err("expected a simulated MemoryStore map", 3) end
+    methods._backend_note("MemoryStore")
+    return props, props.__ms_records
+end
+methods._ms_open = function(self, name, kind)
+    if _type(name) ~= "string" or #name == 0 or #name > 128 then _err("invalid local MemoryStore name", 3) end
+    methods._backend_note("MemoryStore")
+    local props = st.propstore[self]
+    if not props or props.ClassName ~= "MemoryStoreService" then _err("expected MemoryStoreService", 3) end
+    props.__ms_handles = props.__ms_handles or {}
+    local key = kind .. ":" .. name
+    if not props.__ms_handles[key] then
+        local object = mkpx(kind, false)
+        st.propstore[object] = {ClassName = kind, Name = name, __ms_records = {}}
+        props.__ms_handles[key] = object
+    end
+    return props.__ms_handles[key]
+end
+methods.GetHashMap = function(self, name)
+    local object = methods._ms_open(self, name, "MemoryStoreHashMap")
+    local var = mkvar(object, "hashMap")
+    out(string.format("local %s = %s:GetHashMap(%s)", var, st.reg[self] or "MemoryStoreService", q(name)))
+    return object
+end
+methods.GetSortedMap = function(self, name)
+    local object = methods._ms_open(self, name, "MemoryStoreSortedMap")
+    local var = mkvar(object, "sortedMap")
+    out(string.format("local %s = %s:GetSortedMap(%s)", var, st.reg[self] or "MemoryStoreService", q(name)))
+    return object
+end
+methods._ms_key = function(key)
+    if _type(key) ~= "string" or #key == 0 or #key > 128 then _err("invalid local MemoryStore key", 3) end
+    return key
+end
+methods._ms_ttl = function(expiration)
+    if _type(expiration) ~= "number" or expiration ~= expiration or expiration % 1 ~= 0
+        or expiration < 0 or expiration > 3888000 then _err("invalid MemoryStore expiration", 3) end
+    return expiration
+end
+methods._ms_sort_key = function(value)
+    if value == nil or _type(value) == "string" then return end
+    if _type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge then return end
+    _err("sort key must be nil, a finite number, or a string", 3)
+end
+methods._ms_drop = function(records, key)
+    local entry = records[key]
+    if entry then
+        records[key] = nil
+        st.__ms_total_bytes = math.max(0, (st.__ms_total_bytes or 0) - entry.bytes)
+        st.__ms_total_records = math.max(0, (st.__ms_total_records or 0) - 1)
+    end
+end
+methods._ms_expire = function(records)
+    local now = st.virtual_time or 0
+    local expired = {}
+    for key, entry in _pairs(records) do if entry.expires <= now then table.insert(expired, key) end end
+    for _, key in _ipairs(expired) do methods._ms_drop(records, key) end
+end
+methods._ms_put = function(self, key, value, expiration, sortKey)
+    local props, records = methods._ms_state(self)
+    key = methods._ms_key(key)
+    methods._ms_ttl(expiration)
+    if value == nil then _err("MemoryStore cannot store nil", 3) end
+    if props.ClassName == "MemoryStoreHashMap" and sortKey ~= nil then _err("hash maps do not have sort keys", 3) end
+    methods._ms_sort_key(sortKey)
+    local copied, bytes = methods._ds_copy(value)
+    if _type(sortKey) == "string" then bytes += #sortKey end
+    if bytes > 32768 then _err("local MemoryStore item exceeds 32 KiB", 3) end
+    methods._ms_expire(records)
+    local previous = records[key]
+    local totalBytes = (st.__ms_total_bytes or 0) - (previous and previous.bytes or 0) + bytes
+    local totalRecords = (st.__ms_total_records or 0) + (previous and 0 or 1)
+    if totalBytes > 8 * 1024 * 1024 or totalRecords > 4096 then _err("job-local MemoryStore budget exceeded", 3) end
+    local entry = {value = copied, sortKey = sortKey, expires = (st.virtual_time or 0) + expiration, bytes = bytes}
+    records[key] = entry
+    st.__ms_total_bytes, st.__ms_total_records = totalBytes, totalRecords
+    return entry, previous ~= nil
+end
+methods._ms_set = function(self, key, value, expiration, sortKey)
+    local _, overwritten = methods._ms_put(self, key, value, expiration, sortKey)
+    out(string.format("%s:SetAsync(%s, %s, %s, %s)", st.reg[self] or "memoryMap", q(key), ser(value), ser(expiration), ser(sortKey)))
+    return overwritten
+end
+methods._ms_get = function(self, key)
+    local props, records = methods._ms_state(self)
+    key = methods._ms_key(key)
+    methods._ms_expire(records)
+    local holder = mkpx("memoryValue", false)
+    local var = mkvar(holder, "memoryValue")
+    out(string.format("local %s = %s:GetAsync(%s)", var, st.reg[self] or "memoryMap", q(key)))
+    local entry = records[key]
+    if props.ClassName == "MemoryStoreHashMap" then
+        if not entry then return nil end
+        local value = methods._ds_copy(entry.value)
+        return value
+    end
+    if not entry then return nil, nil end
+    return methods._ds_copy(entry.value), entry.sortKey
+end
+methods._ms_remove = function(self, key)
+    local _, records = methods._ms_state(self)
+    key = methods._ms_key(key)
+    methods._ms_expire(records)
+    methods._ms_drop(records, key)
+    out(string.format("%s:RemoveAsync(%s)", st.reg[self] or "memoryMap", q(key)))
+end
+methods._ms_update = function(self, key, transform, expiration)
+    local props, records = methods._ms_state(self)
+    key = methods._ms_key(key)
+    methods._ms_ttl(expiration)
+    if _type(transform) ~= "function" then _err("MemoryStore update expects a function", 3) end
+    methods._ms_expire(records)
+    local previous, before, sortKey = records[key], nil, nil
+    if previous then before = methods._ds_copy(previous.value); sortKey = previous.sortKey end
+    local holder = mkpx("memoryUpdated", false)
+    local var = mkvar(holder, "memoryUpdated")
+    out(string.format("local %s = %s:UpdateAsync(%s, function(oldValue, oldSortKey)", var, st.reg[self] or "memoryMap", q(key)))
+    st.ind += 1
+    local thread = _cor.create(transform)
+    local result
+    if props.ClassName == "MemoryStoreHashMap" then result = _pack(_cor.resume(thread, before))
+    else result = _pack(_cor.resume(thread, before, sortKey)) end
+    local yielded = _cor.status(thread) ~= "dead"
+    if yielded and _cor.close then _pcall(_cor.close, thread) end
+    if not result[1] or yielded then
+        out("error(\"MemoryStore transform failed\")")
+        st.ind -= 1; out("end, " .. ser(expiration) .. ")")
+        if yielded then _err("MemoryStore transform cannot yield", 3) end
+        _err(result[2], 0)
+    end
+    local value, newSortKey = result[2], result[3]
+    out("return " .. ser(value, 1) .. ", " .. ser(newSortKey, 1))
+    st.ind -= 1; out("end, " .. ser(expiration) .. ")")
+    if value == nil then
+        if props.ClassName == "MemoryStoreHashMap" then return nil end
+        return nil, nil
+    end
+    if props.ClassName == "MemoryStoreHashMap" then newSortKey = nil end
+    local entry = methods._ms_put(self, key, value, expiration, newSortKey)
+    local copy = methods._ds_copy(entry.value)
+    if props.ClassName == "MemoryStoreHashMap" then return copy end
+    return copy, entry.sortKey
+end
+methods._ms_compare = function(a, b)
+    local function rank(value)
+        if _type(value) == "number" then return 1 end
+        if _type(value) == "string" then return 2 end
+        return 3
+    end
+    local ar, br = rank(a.sortKey), rank(b.sortKey)
+    if ar ~= br then return ar < br and -1 or 1 end
+    if a.sortKey ~= b.sortKey then return a.sortKey < b.sortKey and -1 or 1 end
+    if a.key == b.key then return 0 end
+    return a.key < b.key and -1 or 1
+end
+methods._ms_bound = function(bound)
+    if bound == nil then return end
+    if _type(bound) ~= "table" or isproxy(bound) then _err("MemoryStore bounds must be tables", 3) end
+    if bound.key == nil and bound.sortKey == nil then _err("empty MemoryStore bound", 3) end
+    if bound.key ~= nil then methods._ms_key(bound.key) end
+    methods._ms_sort_key(bound.sortKey)
+end
+methods.GetRangeAsync = function(self, direction, count, lower, upper)
+    local props, records = methods._ms_state(self)
+    if props.ClassName ~= "MemoryStoreSortedMap" then _err("expected MemoryStoreSortedMap", 2) end
+    if direction ~= Enum.SortDirection.Ascending and direction ~= Enum.SortDirection.Descending then _err("invalid sort direction", 2) end
+    if _type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 200 then _err("invalid range count", 2) end
+    methods._ms_bound(lower); methods._ms_bound(upper)
+    methods._ms_expire(records)
+    local function compareBound(item, bound)
+        if bound.key ~= nil then return methods._ms_compare(item, bound) end
+        -- Sort-key-only bounds exclude the entire group of tied sort keys.
+        local fake = {key = item.key, sortKey = bound.sortKey}
+        return methods._ms_compare(item, fake)
+    end
+    local items = {}
+    for key, entry in _pairs(records) do
+        local item = {key = key, value = entry.value, sortKey = entry.sortKey}
+        if (not lower or compareBound(item, lower) > 0) and (not upper or compareBound(item, upper) < 0) then
+            table.insert(items, item)
+        end
+    end
+    local ascending = direction == Enum.SortDirection.Ascending
+    table.sort(items, function(a,b)
+        local order = methods._ms_compare(a,b)
+        if ascending then return order < 0 end
+        return order > 0
+    end)
+    local result = {}
+    for i = 1, math.min(count, #items) do
+        local item = items[i]
+        local copied = methods._ds_copy(item.value)
+        result[i] = {key = item.key, value = copied, sortKey = item.sortKey}
+    end
+    local var = mkvar(result, "memoryRange")
+    out(string.format("local %s = %s:GetRangeAsync(%s, %s, %s, %s)", var,
+        st.reg[self] or "sortedMap", ser(direction), ser(count), ser(lower), ser(upper)))
+    return result
+end
+methods.GetSizeAsync = function(self)
+    local props, records = methods._ms_state(self)
+    if props.ClassName ~= "MemoryStoreSortedMap" then _err("expected MemoryStoreSortedMap", 2) end
+    methods._ms_expire(records)
+    local count = 0
+    for _ in _pairs(records) do count += 1 end
+    out(string.format("local memorySize = %s:GetSizeAsync()", st.reg[self] or "sortedMap"))
+    return count
+end
+methods.ListItemsAsync = function(self, count)
+    local props, records = methods._ms_state(self)
+    if props.ClassName ~= "MemoryStoreHashMap" then _err("expected MemoryStoreHashMap", 2) end
+    if _type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 200 then _err("invalid page size", 2) end
+    methods._ms_expire(records)
+    local items = {}
+    for key, entry in _pairs(records) do
+        local copy = methods._ds_copy(entry.value)
+        table.insert(items, {key = key, value = copy})
+    end
+    -- Deterministic local order, not an ordering guarantee for live hash maps.
+    table.sort(items, function(a,b) return a.key < b.key end)
+    local pages = mkpx("MemoryStoreHashMapPages", false)
+    local var = mkvar(pages, "memoryPages")
+    st.propstore[pages] = {ClassName = "MemoryStoreHashMapPages", IsFinished = #items <= count,
+        __ds_pages = items, __ds_page_size = count, __ds_page_start = 1, __ms_snapshot = true}
+    out(string.format("local %s = %s:ListItemsAsync(%s)", var, st.reg[self] or "hashMap", ser(count)))
+    return pages
 end
 methods.GetTeams = function(self)
     local pn = st.reg[self] or "Teams"
@@ -7732,13 +8111,6 @@ methods.GetLogHistory = function(self)
     local r = mkpx("logs", false)
     local v = mkvar(r, "logs")
     out(string.format("local %s = %s:GetLogHistory()", v, pn))
-    return {}
-end
-methods.GetAllBoundActionInfo = function(self)
-    local pn = st.reg[self] or "ContextActionService"
-    local r = mkpx("actionInfo", false)
-    local v = mkvar(r, "actionInfo")
-    out(string.format("local %s = %s:GetAllBoundActionInfo()", v, pn))
     return {}
 end
 methods.GetNameFromUserIdAsync = function(self, id)
@@ -7806,6 +8178,10 @@ methods.RequestAsync = function(self, requestDict)
     return r
 end
 methods.GetAsync = function(self, url, nocache, headers)
+    if st.propstore[self] and st.propstore[self].__ms_records then return methods._ms_get(self, url) end
+    if st.propstore[self] and st.propstore[self].__ds_records then
+        return methods._ds_get(self, url, nocache)
+    end
     local pn = st.reg[self] or "HttpService"
     local r = mkpx("GetResult", false)
     local v = mkvar(r, "getResult")
@@ -7833,87 +8209,60 @@ methods.GetSecret = function(self, key)
     local pn = st.reg[self] or "HttpService"
     error(pn .. ':GetSecret("' .. safestr(key) .. '") - Secret does not exist')
 end
-methods.GenerateGUID = function(self, format)
-    local pn = st.reg[self] or "HttpService"
-    out(string.format("%s:GenerateGUID(%s)", pn, ser(format)))
-    -- RFC 4122 shape: 36 chars total, dashes at 9/14/19/24
-    local chars = "0123456789abcdef"
-    local guid = {}
-    local hexcount = 0
-    for _ = 1, 36 do
-        hexcount = hexcount + 1
-        if hexcount == 9 or hexcount == 14 or hexcount == 19 or hexcount == 24 then
-            table.insert(guid, "-")
-        else
-            local idx = math.random(1, 16)
-            table.insert(guid, chars:sub(idx, idx))
-        end
-    end
-    local result = table.concat(guid)
-    return format and ("{" .. result .. "}") or result
+methods.GenerateGUID = function(self, wrap)
+    if wrap == nil then wrap = true end
+    if _type(wrap) ~= "boolean" then _err("GenerateGUID expects a boolean", 2) end
+    out(string.format("%s:GenerateGUID(%s)", st.reg[self] or "HttpService", ser(wrap)))
+    -- UUID v4 representation using the runtime PRNG, not a cryptographic
+    -- entropy guarantee. Used for inspection, not authentication tokens.
+    local nibbles = {}
+    for i = 1, 32 do nibbles[i] = string.format("%x", math.random(0, 15)) end
+    nibbles[13] = "4"
+    nibbles[17] = string.format("%x", math.random(8, 11))
+    local raw = table.concat(nibbles)
+    local guid = raw:sub(1,8) .. "-" .. raw:sub(9,12) .. "-" .. raw:sub(13,16)
+        .. "-" .. raw:sub(17,20) .. "-" .. raw:sub(21,32)
+    return wrap and ("{" .. guid .. "}") or guid
 end
-methods.JSONEncode = function(self, data)
-    local pn = st.reg[self] or "HttpService"
-    out(string.format("%s:JSONEncode(%s)", pn, ser(data)))
-    -- Lua's %q is not JSON escaping (newlines in particular); use the real
-    -- JSON serializer for ordinary data, retaining the legacy proxy fallback.
-    local ok, encoded = _pcall(serde.encode, "json", data)
-    if ok then return encoded end
-    local function encode(val)
-        local t = _type(val)
-        if t == "string" then
-            return string.format("%q", val)
-        elseif t == "number" then
-            return _tostring(val)
-        elseif t == "boolean" then
-            return _tostring(val)
-        elseif t == "nil" then
-            return "null"
-        elseif t == "table" then
-            local is_array = true
-            local i = 1
-            for k, v in _pairs(val) do
-                if k ~= i then
-                    is_array = false
-                    break
-                end
-                i = i + 1
-            end
-            if is_array then
-                local parts = {}
-                for _, v in _ipairs(val) do
-                    table.insert(parts, encode(v))
-                end
-                return "[" .. table.concat(parts, ",") .. "]"
-            else
-                local parts = {}
-                for k, v in _pairs(val) do
-                    table.insert(parts, string.format("%q:%s", k, encode(v)))
-                end
-                return "{" .. table.concat(parts, ",") .. "}"
-            end
+methods._json_validate = function(value)
+    local active, count, bytes = {}, 0, 0
+    local function visit(v, depth)
+        count += 1
+        if count > 100000 or depth > 64 then _err("JSON value exceeds local traversal limits", 3) end
+        local kind = _type(v)
+        if kind == "string" then
+            bytes += #v
+            if bytes > 8 * 1024 * 1024 then _err("JSON strings exceed local aggregate limit", 3) end
+            return
         end
-        return "null"
+        if kind == "nil" or kind == "number" or kind == "boolean" then return end
+        if kind ~= "table" or isproxy(v) then _err("value type is not supported by the local JSON serializer", 3) end
+        if active[v] then _err("cyclic JSON tables are not supported", 3) end
+        active[v] = true
+        for key, child in _pairs(v) do
+            if _type(key) ~= "number" and _type(key) ~= "string" then _err("unsupported local JSON key type", 3) end
+            visit(key, depth + 1)
+            visit(child, depth + 1)
+        end
+        active[v] = nil
     end
-    return encode(data)
+    visit(value, 0)
 end
-methods.JSONDecode = function(self, str)
-    local pn = st.reg[self] or "HttpService"
-    if _type(str) == "string" then
-        local ok, result = _pcall(serde.decode, "json", str)
-        if ok then
-            if not st._silent_json then
-                out(string.format("%s:JSONDecode(%s)", pn, q(str:sub(1, 80))))
-            end
-            st._silent_json = false
-            if _type(result) == "table" then
-                return result
-            end
-            return result
-        end
-    end
-    out(string.format("%s:JSONDecode(%s)", pn, q(_tostring(str):sub(1, 80))))
-    return {}
+methods.JSONEncode = function(self, value)
+    methods._json_validate(value)
+    out(string.format("%s:JSONEncode(%s)", st.reg[self] or "HttpService", ser(value)))
+    local ok, encoded = _pcall(serde.encode, "json", value)
+    if not ok then _err("JSONEncode cannot serialize the provided value", 2) end
+    return encoded
+end
+methods.JSONDecode = function(self, text)
+    if _type(text) ~= "string" then _err("JSONDecode expects a string", 2) end
+    local silent = st._silent_json
+    st._silent_json = false
+    if not silent then out(string.format("%s:JSONDecode(%s)", st.reg[self] or "HttpService", q(text))) end
+    local ok, value = _pcall(serde.decode, "json", text)
+    if not ok then _err("invalid JSON input", 2) end
+    return value
 end
 methods.GetEnumItems = function(self)
     local pn = st.reg[self] or "Enum"
@@ -7958,21 +8307,112 @@ methods.CreatePath = function(self, params)
     st.propstore[obj] = { ClassName = "Path", Name = "Path", Status = Enum.PathStatus.NoPath }
     return obj
 end
+-- Binding state only: no keyboard/touch delivery is invented by the logger.
+methods._cas_state = function(self)
+    local props = st.propstore[self]
+    if not props or props.ClassName ~= "ContextActionService" then _err("expected ContextActionService", 3) end
+    props.__cas_bindings = props.__cas_bindings or {}
+    return props, props.__cas_bindings
+end
+methods._cas_name = function(name)
+    if _type(name) ~= "string" then _err("action name must be a string", 3) end
+end
+methods._cas_info = function(binding)
+    if not binding then return {} end
+    return {stackOrder = binding.stackOrder, priorityLevel = binding.priorityLevel,
+        createTouchButton = binding.createTouchButton, inputTypes = table.clone(binding.inputTypes),
+        description = binding.description}
+end
+methods._cas_bind = function(self, method, name, fn, touch, priority, ...)
+    local props, bindings = methods._cas_state(self)
+    methods._cas_name(name)
+    if _type(fn) ~= "function" then _err("action callback must be a function", 3) end
+    if _type(touch) ~= "boolean" then _err("createTouchButton must be a boolean", 3) end
+    if _type(priority) ~= "number" or priority ~= priority or priority % 1 ~= 0
+        or math.abs(priority) > 2147483647 then _err("invalid action priority", 3) end
+    local inputs = _pack(...)
+    if inputs.n > 64 then _err("too many local action input types", 3) end
+    for i = 1, inputs.n do
+        local value = inputs[i]
+        if typeof(value) ~= "EnumItem" or (value.EnumType ~= Enum.KeyCode and value.EnumType ~= Enum.UserInputType) then
+            _err("action inputs must be KeyCode or UserInputType items", 3)
+        end
+    end
+    local count = 0
+    for _ in _pairs(bindings) do count += 1 end
+    if not bindings[name] and count >= 512 then _err("local action binding limit exceeded", 3) end
+    props.__cas_order = (props.__cas_order or 0) + 1
+    local inputTypes = {}
+    for i = 1, inputs.n do inputTypes[i] = inputs[i] end
+    bindings[name] = {callback = fn, stackOrder = props.__cas_order, priorityLevel = priority,
+        createTouchButton = touch, inputTypes = inputTypes}
+    local args = {q(name), ser(fn, 1), ser(touch)}
+    if method == "BindActionAtPriority" then table.insert(args, ser(priority)) end
+    for _, value in _ipairs(inputTypes) do table.insert(args, ser(value)) end
+    out(string.format("%s:%s(%s)", st.reg[self] or "ContextActionService", method, table.concat(args, ", ")))
+end
 methods.BindAction = function(self, name, fn, touch, ...)
-    local pn = st.reg[self] or "ContextActionService"
-    out(
-        string.format(
-            "%s:BindAction(%s, function() end, %s)",
-            pn,
-            q(safestr(name)),
-            _tostring(touch)
-        )
-    )
-    return mkpx("BindActionResult", false)
+    return methods._cas_bind(self, "BindAction", name, fn, touch, 2000, ...)
+end
+methods.BindActionAtPriority = function(self, name, fn, touch, priority, ...)
+    return methods._cas_bind(self, "BindActionAtPriority", name, fn, touch, priority, ...)
+end
+methods.BindActionToInputTypes = function(self, name, fn, touch, ...)
+    return methods._cas_bind(self, "BindActionToInputTypes", name, fn, touch, 2000, ...)
 end
 methods.UnbindAction = function(self, name)
-    local pn = st.reg[self] or "ContextActionService"
-    out(string.format("%s:UnbindAction(%s)", pn, q(safestr(name))))
+    local _, bindings = methods._cas_state(self)
+    methods._cas_name(name)
+    bindings[name] = nil
+    out(string.format("%s:UnbindAction(%s)", st.reg[self] or "ContextActionService", q(name)))
+end
+methods.UnbindAllActions = function(self)
+    local props = methods._cas_state(self)
+    props.__cas_bindings = {}
+    out(string.format("%s:UnbindAllActions()", st.reg[self] or "ContextActionService"))
+end
+methods.GetBoundActionInfo = function(self, name)
+    local _, bindings = methods._cas_state(self)
+    methods._cas_name(name)
+    local result = methods._cas_info(bindings[name])
+    local var = mkvar(result, "actionInfo")
+    out(string.format("local %s = %s:GetBoundActionInfo(%s)", var, st.reg[self] or "ContextActionService", q(name)))
+    return result
+end
+methods.GetAllBoundActionInfo = function(self)
+    local _, bindings = methods._cas_state(self)
+    local result = {}
+    for name, binding in _pairs(bindings) do result[name] = methods._cas_info(binding) end
+    local var = mkvar(result, "allActionInfo")
+    out(string.format("local %s = %s:GetAllBoundActionInfo()", var, st.reg[self] or "ContextActionService"))
+    return result
+end
+methods.GetButton = function(self, name)
+    methods._cas_state(self); methods._cas_name(name)
+    out(string.format("%s:GetButton(%s)", st.reg[self] or "ContextActionService", q(name)))
+    -- Desktop simulation: UserInputService.TouchEnabled is false.
+    return nil
+end
+methods.SetDescription = function(self, name, description)
+    local _, bindings = methods._cas_state(self)
+    methods._cas_name(name)
+    if _type(description) ~= "string" then _err("description must be a string", 2) end
+    if bindings[name] then bindings[name].description = description end
+    out(string.format("%s:SetDescription(%s, %s)", st.reg[self] or "ContextActionService", q(name), q(description)))
+end
+methods._cas_touch_edit = function(self, method, name, value, expected)
+    methods._cas_state(self); methods._cas_name(name)
+    if typeof(value) ~= expected then _err("invalid touch button customization value", 3) end
+    out(string.format("%s:%s(%s, %s)", st.reg[self] or "ContextActionService", method, q(name), ser(value)))
+end
+methods.SetTitle = function(self, name, value)
+    return methods._cas_touch_edit(self, "SetTitle", name, value, "string")
+end
+methods.SetImage = function(self, name, value)
+    return methods._cas_touch_edit(self, "SetImage", name, value, "string")
+end
+methods.SetPosition = function(self, name, value)
+    return methods._cas_touch_edit(self, "SetPosition", name, value, "UDim2")
 end
 -- Pinhole camera model. Screen inset is not simulated; screen and viewport
 -- coordinates coincide. Projection/visibility is based on the simulated view.
@@ -8759,57 +9199,59 @@ methods.GetCoreGuiEnabled = function(self, ctype)
     end
     return values[ctype.Name] ~= false
 end
+-- CollectionService signals and queries share instance tag state. Only
+-- tagged descendants of the DataModel participate in GetTagged/signals.
+methods._collection_signal = function(self, name, tag)
+    if _type(tag) ~= "string" then _err("tag must be a string", 3) end
+    local props = st.propstore[self]
+    props.__collection_signals = props.__collection_signals or {}
+    props.__collection_signals[name] = props.__collection_signals[name] or {}
+    local cache = props.__collection_signals[name]
+    if not cache[tag] then
+        local signal = mkpx("CollectionSignal", false)
+        rawset(signal, "__signal", true)
+        rawset(signal, "__functional_signal", true)
+        st.reg[signal] = (st.reg[self] or "CollectionService") .. ":" .. name .. "(" .. q(tag) .. ")"
+        cache[tag] = signal
+    end
+    return cache[tag]
+end
 methods.GetInstanceAddedSignal = function(self, tag)
-    local pn = st.reg[self] or "CollectionService"
-    local sig = mkpx(
-        pn .. '.GetInstanceAddedSignal("' .. safestr(tag) .. '")',
-        false,
-        self
-    )
-    rawset(sig, "__signal", true)
-    st.reg[sig] = pn .. ':GetInstanceAddedSignal("' .. safestr(tag) .. '")'
-    return sig
+    return methods._collection_signal(self, "GetInstanceAddedSignal", tag)
 end
 methods.GetInstanceRemovedSignal = function(self, tag)
-    local pn = st.reg[self] or "CollectionService"
-    local sig = mkpx(
-        pn .. '.GetInstanceRemovedSignal("' .. safestr(tag) .. '")',
-        false,
-        self
-    )
-    rawset(sig, "__signal", true)
-    st.reg[sig] = pn .. ':GetInstanceRemovedSignal("' .. safestr(tag) .. '")'
-    return sig
+    return methods._collection_signal(self, "GetInstanceRemovedSignal", tag)
+end
+methods._tag_emit = function(name, obj, tag)
+    local service = st.services and st.services.CollectionService
+    local props = service and st.propstore[service]
+    local cache = props and props.__collection_signals
+    if cache and cache[name] then methods._emit_signal(cache[name][tag], obj) end
 end
 methods.GetTagged = function(self, tag)
-    local t = safestr(tag)
+    if _type(tag) ~= "string" then _err("tag must be a string", 2) end
     local tagged = {}
-    for inst, props in _pairs(st.propstore) do
-        if props.tags and props.tags[t] then
-            table.insert(tagged, inst)
-        end
+    for obj, props in _pairs(st.propstore) do
+        if props.tags and props.tags[tag] and not props.__destroyed
+            and methods._is_descendant(obj, game) then table.insert(tagged, obj) end
     end
+    table.sort(tagged, function(a, b)
+        return (st._parent_sequence and st._parent_sequence[a] or 0)
+            < (st._parent_sequence and st._parent_sequence[b] or 0)
+    end)
     return tagged
 end
-
 methods.GetAllTags = function(self)
-    local pn = st.reg[self] or "CollectionService"
-    local r = mkpx("allTags", false)
-    local v = mkvar(r, "allTags")
-    out(string.format("local %s = %s:GetAllTags()", v, pn))
-    local tags = {}
-    local seen = {}
-    for _, props in _pairs(st.propstore) do
-        if props.tags then
-            for tag in _pairs(props.tags) do
-                if not seen[tag] then
-                    seen[tag] = true
-                    table.insert(tags, tag)
-                end
+    local result, seen = {}, {}
+    for obj, props in _pairs(st.propstore) do
+        if not props.__destroyed and methods._is_descendant(obj, game) then
+            for tag in _pairs(props.tags or {}) do
+                if not seen[tag] then seen[tag] = true; table.insert(result, tag) end
             end
         end
     end
-    return tags
+    table.sort(result)
+    return result
 end
 methods.GetTextSize = function(self, text, size, font, frame)
     local pn = st.reg[self] or "TextService"
@@ -9168,6 +9610,13 @@ local function wrap_method(mname)
         if methods[mname] then return methods[mname](self, ...) end
         -- Unknown methods remain trace-only approximations, not functional
         -- implementations of the underlying Roblox engine or its privileges.
+        local className = st.propstore[self] and st.propstore[self].ClassName or "Instance"
+        local apiName = className .. ":" .. ms
+        st.unsupported_mock_apis = st.unsupported_mock_apis or {}
+        if not st.unsupported_mock_apis[apiName] then
+            st.unsupported_mock_apis[apiName] = true
+            _print("UNSUPPORTED MOCK API: " .. apiName .. "; trace is incomplete")
+        end
         local args = _pack(...)
         local pname = st.reg[self] or "obj"
         local result = mkpx(ms, false, self)
@@ -9233,7 +9682,8 @@ mkpx = function(hint, isroot, parent)
             or hs
             or "Instance"
         local child = find_first_child_helper(px, k, false)
-        if child then
+        -- Engine members take precedence over children with the same name.
+        if child and not (is_roblox_class(className) and find_member(className, k)) then
             return child
         end
         if
@@ -9307,7 +9757,10 @@ mkpx = function(hint, isroot, parent)
                 local pn = st.reg[px] or hs or "obj"
                 local sig = mkpx(pn .. "." .. k, false, px)
                 rawset(sig, "__signal", true)
-                if k == "Changed" or k == "AttributeChanged" or
+                st.propstore[sig].__signal_destroyed = st.propstore[px].__destroyed == true
+                if k == "Changed" or k == "AttributeChanged" or k == "ChildAdded" or
+                    k == "ChildRemoved" or k == "AncestryChanged" or k == "Destroying" or
+                    k == "DescendantAdded" or k == "DescendantRemoving" or
                     (className == "Humanoid" and k == "HealthChanged") or
                     (className == "BindableEvent" and k == "Event") then
                     rawset(sig, "__functional_signal", true)
@@ -9668,7 +10121,9 @@ mkpx = function(hint, isroot, parent)
         end
         local pn = st.reg[px] or hs or "obj"
         if k == "Parent" then
-            if st.propstore[px] and st.propstore[px].__destroyed then _err("Parent of destroyed instance is locked") end
+            if st.propstore[px] and (st.propstore[px].__destroyed or st.propstore[px].__parent_locked) then
+                _err("Parent of destroyed instance is locked")
+            end
             if px == game or px == workspace then _err("Parent cannot be set") end
             for _, service in _pairs(st.services or {}) do
                 if rawequal(service, px) then _err("Service Parent cannot be set") end
@@ -9814,22 +10269,8 @@ mkpx = function(hint, isroot, parent)
                 end
             end
         end
-        if k == "Parent" then
-            local previous = st.parentmap[px]
-            if previous ~= v then
-                local oldList = previous and st.propstore[previous] and st.propstore[previous].__ordered_children
-                if oldList then
-                    for i = #oldList, 1, -1 do if oldList[i] == px then table.remove(oldList, i) end end
-                end
-                st._parent_counter = (st._parent_counter or 0) + 1
-                st._parent_sequence = st._parent_sequence or {}
-                st._parent_sequence[px] = st._parent_counter
-                local newList = v and st.propstore[v] and st.propstore[v].__ordered_children
-                if newList then table.insert(newList, px) end
-            end
-            st.parentmap[px] = v
-        end
-        if oldValue ~= v then
+        if k == "Parent" then methods._set_parent(px, v) end
+        if k ~= "Parent" and oldValue ~= v then
             local signals = st.propstore[px].__property_signals
             if signals then methods._emit_signal(signals[k]) end
             if cachedSignals and className == "Humanoid" and k == "Health" then

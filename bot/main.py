@@ -274,6 +274,20 @@ def _preview_text(payload: bytes) -> str:
     return "```lua\n" + "\n".join(lines) + "\n```"
 
 
+async def _send_static_artifacts(ctx, recovered):
+    """One archive retains candidate filenames and all report/hash associations."""
+    import zipfile
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for name, blob in recovered:
+            if Path(name).name == name and not protected_name(name):
+                archive.writestr(name, blob)
+    archive_buffer.seek(0)
+    await ctx.reply(content='Static extraction candidates and provenance; not full source recovery.',
+                    file=discord.File(archive_buffer, filename=random_name('static_artifacts.zip')),
+                    mention_author=False)
+
+
 def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.Embed:
     colour = ui.OK if result.ok and result.status.startswith("finished") else ui.WARN
     fields = [
@@ -291,6 +305,8 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
     attachment_note = ""
     if result.output:
         attachment_note = ("\nThe static loader is attached." if result.status.startswith("static loader recovered;")
+                           else "\nLexically normalized input is attached; candidates are separate."
+                           if result.status.startswith("Generic static partial:")
                            else "\nA partial trace is attached.")
     description = (f"Input: `{source_name}`\nThe result is attached." if result.ok else
                    f"```\n-- CatLog could not finish: {reason or 'reason unavailable'}\n```\n"
@@ -428,10 +444,14 @@ def register(b: CatLogBot) -> None:
                         content += "\nAdditional archive files follow in separate messages."
                     await ctx.reply(content=content, files=files, mention_author=False)
                     await _send_archive_extras(ctx, remaining_extras)
+                    if result.status.startswith('Generic static partial:') and result.recovered:
+                        await _send_static_artifacts(ctx, result.recovered)
                     await thinking.delete()
                 else:
                     await _send_archive_extras(ctx, extras)
-                    if result.recovered:
+                    if result.status.startswith('Generic static partial:') and result.recovered:
+                        await _send_static_artifacts(ctx, result.recovered)
+                    elif result.recovered:
                         files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
                                  for name, blob in result.recovered[:10] if not protected_name(name)]
                         if files:
