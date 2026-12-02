@@ -362,3 +362,12 @@ MemoryStoreHashMap/SortedMap con estado local, TTL virtual, rangos y páginas; C
 Colas MemoryStore con prioridad/FIFO, recibos, invisibilidad, TTL y esperas virtuales finitas; Debris con destrucción programada y capacidad acotada, sin consumir el cupo de tareas de usuario.
 
 **387 tests pasados, 11 omitidos y 39 subtests pasados.** La simulación sigue siendo local; las esperas indefinidas no resolubles se rechazan y el uso de backend mantiene estado parcial. Consulta [ENVIRONMENT_V4_ES.md](ENVIRONMENT_V4_ES.md) para contratos, límites y diferencias con Roblox.
+
+
+## Environment v5
+
+Registro sincronizado con los 352 servicios del dump, más 20 nombres de compatibilidad identificados por separado. Inventario completo de sus 975 clases, 8473 miembros y 717 enums en `docs/environment_api_catalog.json`.
+
+PhysicsService añade 15 operaciones locales de grupos de colisión; el fallback de APIs desconocidas no ejecuta callbacks ni crea hijos ficticios. **Inventariar no equivale a implementar todas las APIs.** Las simulaciones y aproximaciones conservan estado parcial.
+
+**409 tests pasados, 11 omitidos y 39 subtests pasados.** Consulta [ENVIRONMENT_V5_ES.md](ENVIRONMENT_V5_ES.md) para cobertura, límites, APIs pendientes y reproducción de los informes.

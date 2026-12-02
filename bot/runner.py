@@ -256,7 +256,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:",
                                        "REPEAT LIMIT REACHED:", "UNSUPPORTED DEBUG API:",
                                        "UNSUPPORTED MOCK API:", "SIGNAL CALLBACK ERROR:",
-                                       "SIMULATED BACKEND API:")) for line in diagnostics):
+                                       "SIMULATED BACKEND API:", "SIMULATED ENGINE API:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
                              data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith("UNVERIFIED PACKED TRACE:") for line in diagnostics):
@@ -331,6 +331,10 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             return _classify_script_error(detail)
         if line.startswith("TASK COROUTINE ERROR:"):
             return "a spawned task failed; the trace is incomplete"
+        if line.startswith("SIMULATED ENGINE API:"):
+            if not simulation_reason:
+                simulation_reason = "an engine service used local simulation; live behavior is not verified"
+            continue
         if line.startswith("SIMULATED BACKEND API:"):
             simulation_reason = "a backend service used job-local simulation; live behavior is not verified"
             continue

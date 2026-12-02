@@ -1,5 +1,7 @@
 # Environment v4: colas MemoryStore y Debris
 
+Documento histórico de v4. La revisión posterior está descrita en [ENVIRONMENT_V5_ES.md](ENVIRONMENT_V5_ES.md).
+
 Actualización sobre [v3](ENVIRONMENT_V3_ES.md). No añade comandos al bot: se mantiene `.l`. Son modelos locales comprobados con Lune; no completan todo Roblox ni recuperan automáticamente cualquier VM.
 
 ## MemoryStoreQueue

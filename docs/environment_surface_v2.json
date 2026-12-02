@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "kind": "static-name-surface-inventory",
-  "engine_sha256": "8f4f44f4350784d41831dd3914fb40b748a2da831816a9192281bc8bd8bdb2d7",
+  "engine_sha256": "5f89e75d2848032c537290b3fa9ad38d3a390130c1537e2df140e66e4ba9cacd",
   "runtime_conformance_verified": false,
   "warning": "Name matches do not prove implementation, receiver coverage, correct return values, privileges, or live behavior. Missing names may use aliases or other dispatch paths.",
   "summary": {
     "api_classes_with_declared_methods": 492,
     "declared_method_entries": 3655,
-    "method_entries_with_name_match": 465,
-    "method_entries_without_name_match": 3190,
-    "distinct_method_table_names": 314
+    "method_entries_with_name_match": 487,
+    "method_entries_without_name_match": 3168,
+    "distinct_method_table_names": 336
   },
   "duplicate_method_assignments": {},
   "explicit_method_names": [
@@ -34,11 +34,15 @@
     "ChangeState",
     "ClearAllChildren",
     "Clone",
+    "CollisionGroupContainsPart",
+    "CollisionGroupSetCollidable",
+    "CollisionGroupsAreCollidable",
     "CompressBuffer",
     "ComputeBufferHash",
     "ComputeStringHash",
     "Connect",
     "Create",
+    "CreateCollisionGroup",
     "CreatePath",
     "DecompressBuffer",
     "DefineFastFlag",
@@ -76,6 +80,8 @@
     "GetChildrenInRadius",
     "GetChildrenOfClass",
     "GetCollisionGroupId",
+    "GetCollisionGroupName",
+    "GetCollisionGroups",
     "GetConnectedParts",
     "GetConnectedWires",
     "GetControlPoint",
@@ -124,6 +130,7 @@
     "GetLogHistory",
     "GetMarkers",
     "GetMass",
+    "GetMaxCollisionGroups",
     "GetMaxControlPoints",
     "GetMemStats",
     "GetMetadata",
@@ -152,6 +159,7 @@
     "GetRangeAsync",
     "GetRankInGroup",
     "GetRealPhysicsFPS",
+    "GetRegisteredCollisionGroups",
     "GetRequestQueueSize",
     "GetRobloxVersion",
     "GetRoleInGroup",
@@ -198,6 +206,7 @@
     "IsAncestorOf",
     "IsAvailable",
     "IsClient",
+    "IsCollisionGroupRegistered",
     "IsDescendantOf",
     "IsEdit",
     "IsInGroup",
@@ -227,8 +236,10 @@
     "Raycast",
     "ReadAsync",
     "ReadVoxels",
+    "RegisterCollisionGroup",
     "Remove",
     "RemoveAsync",
+    "RemoveCollisionGroup",
     "RemoveControlPoint",
     "RemoveEmote",
     "RemoveKeyAtIndex",
@@ -236,6 +247,7 @@
     "RemoveMarker",
     "RemoveSubPose",
     "RemoveTag",
+    "RenameCollisionGroup",
     "RenderdocTriggerCapture",
     "RequestAsync",
     "ScaleTo",
@@ -251,6 +263,7 @@
     "SetInspectMenuEnabled",
     "SetItem",
     "SetMinutesAfterMidnight",
+    "SetPartCollisionGroup",
     "SetPosition",
     "SetStateEnabled",
     "SetTeleportGui",
@@ -264,6 +277,7 @@
     "UnbindAction",
     "UnbindAllActions",
     "UnbindFromRenderStep",
+    "UnregisterCollisionGroup",
     "UpdateAsync",
     "UpdateControlPoint",
     "UrlEncode",
@@ -298,6 +312,7 @@
     "_ds_open",
     "_ds_state",
     "_emit_signal",
+    "_engine_note",
     "_is_descendant",
     "_json_validate",
     "_mq_prune",
@@ -318,6 +333,13 @@
     "_ms_state",
     "_ms_ttl",
     "_ms_update",
+    "_physics_list",
+    "_physics_log",
+    "_physics_name",
+    "_physics_part",
+    "_physics_register",
+    "_physics_state",
+    "_physics_unregister",
     "_query_parts",
     "_set_parent",
     "_subtree",
@@ -18002,15 +18024,15 @@
         },
         {
           "name": "CollisionGroupSetCollidable",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "CollisionGroupsAreCollidable",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -18106,8 +18128,8 @@
         },
         {
           "name": "GetMaxCollisionGroups",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -18140,8 +18162,8 @@
         },
         {
           "name": "GetRegisteredCollisionGroups",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -18154,8 +18176,8 @@
         },
         {
           "name": "IsCollisionGroupRegistered",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -18193,15 +18215,15 @@
         },
         {
           "name": "RegisterCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "RenameCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -18242,8 +18264,8 @@
         },
         {
           "name": "UnregisterCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -19016,8 +19038,8 @@
       "declared_methods": [
         {
           "name": "CollisionGroupContainsPart",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -19025,22 +19047,22 @@
         },
         {
           "name": "CollisionGroupSetCollidable",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "CollisionGroupsAreCollidable",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "CreateCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -19057,8 +19079,8 @@
         },
         {
           "name": "GetCollisionGroupName",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -19066,8 +19088,8 @@
         },
         {
           "name": "GetCollisionGroups",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -19075,15 +19097,15 @@
         },
         {
           "name": "GetMaxCollisionGroups",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "GetRegisteredCollisionGroups",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -19096,8 +19118,8 @@
         },
         {
           "name": "IsCollisionGroupRegistered",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -19110,15 +19132,15 @@
         },
         {
           "name": "RegisterCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "RemoveCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -19126,15 +19148,15 @@
         },
         {
           "name": "RenameCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
         {
           "name": "SetPartCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -19142,8 +19164,8 @@
         },
         {
           "name": "UnregisterCollisionGroup",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         }

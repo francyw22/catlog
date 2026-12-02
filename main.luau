@@ -1464,372 +1464,40 @@ local cfg = {
     cap_vm = true,
     cap_cf = true,
 }
+-- Compatibility names kept separately from services declared by the API dump.
 local all_services = {
-    "AccountService",
-    "AchievementService",
-    "ActivityHistoryEventService",
-    "AdService",
-    "AnalyticsService",
-    "AnimationClipProvider",
-    "AnimationFromVideoCreatorService",
-    "AnimationFromVideoCreatorStudioService",
-    "AnnotationsService",
-    "AppLifecycleObserverService",
-    "AppRatingPromptService",
-    "AppStorageService",
-    "AppUpdateService",
-    "AssetCounterService",
-    "AssetDeliveryProxy",
-    "AssetImportService",
-    "AssetManagerService",
-    "AssetQualityService",
-    "AssetService",
-    "AudioFocusService",
     "AuroraScriptService",
     "AuroraService",
-    "AvatarChatService",
-    "AvatarCreationService",
-    "AvatarEditorService",
-    "AvatarImportService",
-    "AvatarSettings",
-    "BadgeService",
-    "BrowserService",
-    "BugReporterService",
-    "BulkImportService",
-    "CSGDictionaryService",
-    "CacheableContentProvider",
-    "CalloutService",
-    "CaptureService",
-    "ChangeHistoryService",
-    "ChangeHistoryStreamingService",
-    "Chat",
-    "CloudCRUDService",
-    "ClusterPacketCache",
-    "CollaboratorsService",
-    "CollectionService",
-    "CommerceService",
-    "ConfigService",
-    "ConfigureServerService",
-    "ConnectivityService",
-    "ContentProvider",
-    "ContextActionService",
-    "ControllerService",
-    "ConversationalAIAcceptanceService",
-    "CookiesService",
-    "CoreGui",
-    "CoreGuiConfiguration",
-    "CorePackages",
-    "CoreScriptDebuggingManagerHelper",
-    "CoreScriptSyncService",
-    "CreationDBService",
-    "CreatorStoreService",
-    "CrossDMScriptChangeListener",
-    "DataModelPatchService",
-    "DataStoreService",
-    "Debris",
-    "DebugSettings",
-    "DebuggablePluginWatcher",
-    "DebuggerConnectionManager",
-    "DebuggerManager",
-    "DebuggerUIService",
-    "DeviceIdService",
-    "DraftsService",
-    "DraggerService",
-    "EditableService",
-    "EncodingService",
-    "EventIngestService",
-    "ExampleV2Service",
-    "ExperienceAuthService",
-    "ExperienceNotificationService",
-    "ExperienceService",
-    "ExperienceStateCaptureService",
-    "ExperienceStateRecordingService",
-    "ExplorerServiceVisibilityService",
-    "FaceAnimatorService",
-    "FacialAgeEstimationService",
-    "FacialAnimationRecordingService",
-    "FacialAnimationStreamingServiceV2",
-    "FeatureRestrictionManager",
-    "FileManagerService",
-    "FlagStandService",
-    "FlyweightService",
-    "FriendService",
-    "GamePassService",
-    "GameSettings",
-    "GamepadService",
-    "GenerationService",
-    "GenericChallengeService",
-    "Geometry",
-    "GeometryService",
-    "GroupService",
-    "GuiService",
-    "GuidRegistryService",
-    "HSRDataContentProvider",
-    "HapticService",
-    "HarmonyService",
-    "HeapProfilerService",
-    "HeatmapService",
-    "HeightmapImporterService",
-    "Hopper",
-    "HttpRbxApiService",
-    "HttpService",
-    "ILegacyStudioBridge",
-    "IXPService",
-    "IncrementalPatchBuilder",
-    "InsertService",
-    "InstanceExtensionsService",
-    "InstanceFileSyncService",
-    "InternalSyncService",
-    "JointsService",
-    "KeyboardService",
-    "KeyframeSequenceProvider",
-    "LSPFileSyncService",
-    "LanguageService",
-    "LegacyStudioBridge",
-    "Lighting",
-    "LinkingService",
-    "LiveScriptingService",
-    "LiveSyncService",
-    "LocalStorageService",
-    "LocalizationService",
-    "LodDataService",
-    "LogReporterService",
-    "LogService",
-    "LoginService",
-    "LuaSettings",
-    "LuaWebService",
-    "LuauScriptAnalyzerService",
-    "MLModelDeliveryService",
-    "MLService",
-    "MarketplaceService",
-    "MatchmakingService",
-    "MaterialGenerationService",
-    "MaterialService",
-    "MemStorageService",
-    "MemoryStoreService",
-    "MeshContentProvider",
-    "MessageBusService",
-    "MessagingService",
-    "MetaBreakpointManager",
-    "MicroProfilerService",
-    "ModerationService",
-    "MouseService",
-    "NetworkClient",
-    "NetworkServer",
-    "NetworkSettings",
-    "NonReplicatedCSGDictionaryService",
-    "NotificationService",
-    "OmniRecommendationsService",
-    "OpenCloudService",
-    "PackageService",
-    "PackageUIService",
-    "PartyEmulatorService",
-    "PatchBundlerFileWatch",
-    "PathfindingService",
-    "PerformanceControlService",
-    "PermissionsService",
-    "PhysicsService",
-    "PhysicsSettings",
-    "PlaceAssetIdsService",
-    "PlaceStatsService",
-    "PlacesService",
-    "PlatformCloudStorageService",
-    "PlatformFriendsService",
-    "PlatformLibraries",
-    "PlayerDataService",
-    "PlayerEmulatorService",
-    "PlayerHydrationService",
-    "PlayerViewService",
-    "Players",
-    "PluginDebugService",
-    "PluginGuiService",
-    "PluginManagementService",
-    "PluginPolicyService",
-    "PointsService",
-    "PolicyService",
-    "ProcessInstancePhysicsService",
-    "ProximityPromptService",
-    "PublishService",
-    "RbxAnalyticsService",
-    "RecommendationService",
-    "ReflectionService",
-    "RemoteCommandService",
-    "RemoteCursorService",
-    "RemoteDebuggerServer",
-    "RenderSettings",
-    "ReplicatedFirst",
-    "ReplicatedStorage",
-    "RibbonNotificationService",
-    "RobloxPluginGuiService",
-    "RobloxReplicatedStorage",
-    "RobloxServerStorage",
-    "RolloutValidationService",
-    "RomarkRbxAnalyticsService",
-    "RomarkService",
-    "RtMessagingService",
-    "RunService",
-    "RuntimeContentService",
-    "RuntimeScriptService",
-    "SafetyService",
-    "ScriptChangeService",
-    "ScriptCloneWatcher",
-    "ScriptCloneWatcherHelper",
-    "ScriptCommitService",
-    "ScriptContext",
-    "ScriptEditorService",
-    "ScriptProfilerService",
-    "ScriptRegistrationService",
-    "ScriptService",
-    "Selection",
-    "SelectionHighlightManager",
-    "SerializationService",
-    "ServerScriptService",
-    "ServerStorage",
-    "ServiceVisibilityService",
-    "SessionCheckService",
-    "SessionService",
-    "SharedTableRegistry",
-    "SlimAnimationReplicationService",
-    "SlimContentProvider",
-    "SlimReplicationService",
-    "SlimService",
-    "SmoothVoxelsUpgraderService",
-    "SnippetService",
-    "SocialService",
-    "SolidModelContentProvider",
-    "SoundService",
-    "SoundShimService",
-    "SpawnerService",
-    "StartPageService",
-    "StarterGui",
-    "StarterPack",
-    "StarterPlayer",
-    "StartupMessageService",
-    "Stats",
-    "StopWatchReporter",
-    "StreamingService",
-    "Studio",
-    "StudioAssetService",
-    "StudioCameraService",
-    "StudioData",
-    "StudioDeviceEmulatorService",
-    "StudioPublishService",
-    "StudioScriptDebugEventListener",
-    "StudioSdkService",
-    "StudioService",
-    "StudioTestService",
-    "StudioUserService",
-    "StudioWidgetsService",
-    "StylingService",
-    "SystemThemeService",
-    "TaskScheduler",
-    "TeamCreateData",
-    "TeamCreatePublishService",
-    "TeamCreateService",
-    "Teams",
-    "TelemetryService",
-    "TeleportService",
-    "TemporaryCageMeshProvider",
-    "TemporaryScriptService",
-    "TestService",
-    "TextBoxService",
-    "TextChatService",
-    "TextService",
-    "TextureGenerationService",
-    "ThirdPartyUserService",
-    "TimerService",
-    "ToastNotificationService",
-    "TouchInputService",
-    "TraceRouteService",
-    "TracerService",
-    "TutorialService",
-    "TweenService",
-    "UGCAvatarService",
-    "UGCValidationService",
-    "UIDragDetectorService",
-    "UniqueIdLookupService",
-    "UnvalidatedAssetService",
-    "UserGameSettings",
-    "UserInputService",
-    "UserService",
-    "UserStorageService",
-    "VRService",
-    "VRStatusService",
-    "VersionControlService",
-    "VideoCaptureService",
-    "VideoScreenCaptureService",
-    "VideoService",
-    "VirtualInputManager",
-    "VirtualUser",
-    "VisibilityCheckDispatcher",
-    "Visit",
-    "VisualizationModeService",
-    "VoiceChatInternal",
-    "VoiceChatService",
-    "WebSocketService",
-    "WebViewService",
-    "Workspace",
-    "WrapDeformMeshProvider",
-    "AnimatedImageService",
-    "AppAgeSignalsService",
-    "BackendServerScriptService",
-    "BranchService",
-    "CallingService",
-    "ClientStorageService",
-    "CloudClientService",
-    "CloudExecutionService",
-    "DeferredAssetManagerService",
-    "DesignFoundationsService",
-    "DeviceDisplayService",
-    "EditorSourceService",
-    "ExternalIdentityService",
-    "FacialAnimationStreamingServiceStats",
-    "FeatureMatchingService",
-    "FilePickerService",
-    "FileSyncReplicationService",
-    "FriendsCallingService",
-    "GameDownloaderService",
-    "GongService",
-    "HeatmapQueryService",
-    "HiddenPlayerService",
-    "ImageScreenCaptureService",
-    "InputReplayService",
-    "InstanceRegistryService",
-    "IntegrityService",
-    "IntentService",
-    "InternalMessagingService",
-    "InternalMessagingServiceVerifier",
-    "LuauExpressionService",
-    "ModelInfoService",
-    "MomentsService",
-    "PinShortcutService",
-    "PluginConnectionService",
-    "PopLatencyService",
-    "ProceduralBehaviorSchedulerService",
-    "ProjectService",
-    "QueueService",
-    "RequestOrchestratorService",
-    "SceneAnalysisService",
-    "ScriptDebuggerService",
-    "ScriptScannerService",
-    "ServiceProvider",
-    "StudioCaptureService",
-    "StudioDeviceSimulatorService",
-    "TestCoordinatorService",
-    "WindowProtocolService",
     "ChatService",
+    "ConversationalAIAcceptanceService",
     "CoreGuiService",
     "DebrisService",
     "EngineService",
+    "FacialAnimationStreamingServiceStats",
+    "InternalSyncService",
+    "LSPFileSyncService",
     "LegacyHopperService",
     "PersonalServerService",
     "PlatformService",
     "RenderHooksService",
+    "ServiceProvider",
     "StarterGuiService",
     "StarterPackService",
     "StarterPlayerService",
     "StatsService",
+    "StreamingService",
 }
+local service_catalog = {}
+for _, name in _ipairs(all_services) do service_catalog[name] = "legacy-compatibility" end
+for _, class in _ipairs(api_dump.Classes) do
+    for _, tag in _ipairs(class.Tags or {}) do
+        if tag == "Service" then
+            if not service_catalog[class.Name] then table.insert(all_services, class.Name) end
+            service_catalog[class.Name] = "api-dump"
+        end
+    end
+end
+table.sort(all_services)
 local all_events = {
     "ACSCleanup",
     "ActionActivatedSignal",
@@ -5815,20 +5483,13 @@ methods.UrlEncode = function(self, value)
     return escaped
 end
 methods.GetService = function(self, sname)
-    local ss = safestr(sname)
+    if not methods.IsA(self, "ServiceProvider") then _err("expected a ServiceProvider", 2) end
+    if _type(sname) ~= "string" then _err("service name must be a string", 2) end
+    local ss = sname
     if ss == "DebuggerManager" then
         error("DebuggerManager cannot be retrieved using GetService")
     end
-    local valid_service = false
-    for _, sname in _ipairs(all_services) do
-        if sname == ss then
-            valid_service = true
-            break
-        end
-    end
-    if not valid_service then
-        error(ss .. " is not a valid Service name")
-    end
+    if not service_catalog[ss] then error(ss .. " is not a valid Service name") end
     st.services = st.services or {}
     -- Workspace is the existing DataModel child, not a new service proxy.
     if self == game and ss == "Workspace" then st.services[ss] = workspace end
@@ -6035,10 +5696,9 @@ methods.GetService = function(self, sname)
     return obj
 end
 methods.FindService = function(self, name)
+    if not methods.IsA(self, "ServiceProvider") then _err("expected a ServiceProvider", 2) end
     if _type(name) ~= "string" then _err("service name must be a string", 2) end
-    local valid = false
-    for _, service in _ipairs(all_services) do if service == name then valid = true; break end end
-    if not valid then _err("invalid Service name", 2) end
+    if not service_catalog[name] then _err("invalid Service name", 2) end
     if name == "Workspace" then return workspace end
     return st.services and st.services[name] or nil
 end
@@ -9661,10 +9321,158 @@ methods.GetServerTimeNow = function(self)
     return os.clock()
 end
 
+-- Job-local collision-group metadata. No broadphase, contacts, or server authority.
+methods._engine_note = function(name)
+    st.__engine_simulations = st.__engine_simulations or {}
+    if not st.__engine_simulations[name] then
+        st.__engine_simulations[name] = true
+        _print("SIMULATED ENGINE API: " .. name .. "; local state only; trace is incomplete")
+    end
+end
+methods._physics_state = function(self)
+    if not st.propstore[self] or st.propstore[self].ClassName ~= "PhysicsService" then _err("expected PhysicsService", 3) end
+    methods._engine_note("PhysicsService collision groups")
+    if not st.__physics_groups then
+        local default = {name = "Default", id = 0, mask = 4294967295}
+        st.__physics_groups = {byName = {Default = default}, byId = {[0] = default}}
+    end
+    return st.__physics_groups
+end
+methods._physics_name = function(name)
+    if _type(name) ~= "string" or #name == 0 or #name > 100 then _err("invalid local collision group name", 3) end
+    return name
+end
+methods._physics_log = function(self, method, args, result)
+    local prefix = result and ("local " .. result .. " = ") or ""
+    out(prefix .. (st.reg[self] or "PhysicsService") .. ":" .. method .. "(" .. table.concat(args, ", ") .. ")")
+end
+methods._physics_register = function(self, name, method)
+    local state = methods._physics_state(self)
+    methods._physics_name(name)
+    if state.byName[name] then _err("collision group already registered", 3) end
+    local id
+    for i = 1, 31 do if not state.byId[i] then id = i; break end end
+    if not id then _err("maximum of 32 collision groups reached", 3) end
+    local group = {name = name, id = id, mask = 4294967295}
+    state.byName[name], state.byId[id] = group, group
+    methods._physics_log(self, method, {q(name)}, method == "CreateCollisionGroup" and "collisionGroupId" or nil)
+    return id
+end
+methods.RegisterCollisionGroup = function(self, name)
+    methods._physics_register(self, name, "RegisterCollisionGroup")
+end
+methods.CreateCollisionGroup = function(self, name)
+    return methods._physics_register(self, name, "CreateCollisionGroup")
+end
+methods.IsCollisionGroupRegistered = function(self, name)
+    local state = methods._physics_state(self)
+    methods._physics_name(name)
+    methods._physics_log(self, "IsCollisionGroupRegistered", {q(name)}, "registered")
+    return state.byName[name] ~= nil
+end
+methods.GetMaxCollisionGroups = function(self)
+    methods._physics_state(self)
+    methods._physics_log(self, "GetMaxCollisionGroups", {}, "maxCollisionGroups")
+    return 32
+end
 methods.GetCollisionGroupId = function(self, name)
-    local pn = st.reg[self] or "PhysicsService"
-    out(string.format("local cgId = %s:GetCollisionGroupId(%s)", pn, q(safestr(name))))
-    return 0
+    local state = methods._physics_state(self)
+    methods._physics_name(name)
+    local group = state.byName[name]
+    if not group then _err("collision group is not registered", 2) end
+    methods._physics_log(self, "GetCollisionGroupId", {q(name)}, "collisionGroupId")
+    return group.id
+end
+methods.GetCollisionGroupName = function(self, id)
+    local state = methods._physics_state(self)
+    if _type(id) ~= "number" or id % 1 ~= 0 or id < 0 or id > 31 then _err("collision group ID must be 0..31", 2) end
+    methods._physics_log(self, "GetCollisionGroupName", {ser(id)}, "collisionGroupName")
+    return state.byId[id] and state.byId[id].name or ""
+end
+methods._physics_list = function(self, legacy)
+    local state = methods._physics_state(self)
+    local result = {}
+    for id = 0, 31 do
+        local group = state.byId[id]
+        if group then
+            local mask = group.mask >= 2147483648 and group.mask - 4294967296 or group.mask
+            local entry = {name = group.name, mask = mask}
+            if legacy then entry.id = id end
+            table.insert(result, entry)
+        end
+    end
+    local var = mkvar(result, "collisionGroups")
+    methods._physics_log(self, legacy and "GetCollisionGroups" or "GetRegisteredCollisionGroups", {}, var)
+    return result
+end
+methods.GetRegisteredCollisionGroups = function(self) return methods._physics_list(self, false) end
+methods.GetCollisionGroups = function(self) return methods._physics_list(self, true) end
+methods.CollisionGroupSetCollidable = function(self, first, second, collidable)
+    local state = methods._physics_state(self)
+    methods._physics_name(first); methods._physics_name(second)
+    if _type(collidable) ~= "boolean" then _err("collidable must be a boolean", 2) end
+    local a, b = state.byName[first], state.byName[second]
+    if not a or not b then _err("collision group is not registered", 2) end
+    local abit, bbit = _native_bit32.lshift(1, a.id), _native_bit32.lshift(1, b.id)
+    if collidable then
+        a.mask = _native_bit32.bor(a.mask, bbit); b.mask = _native_bit32.bor(b.mask, abit)
+    else
+        a.mask = _native_bit32.band(a.mask, _native_bit32.bnot(bbit))
+        b.mask = _native_bit32.band(b.mask, _native_bit32.bnot(abit))
+    end
+    methods._physics_log(self, "CollisionGroupSetCollidable", {q(first), q(second), ser(collidable)})
+end
+methods.CollisionGroupsAreCollidable = function(self, first, second)
+    local state = methods._physics_state(self)
+    methods._physics_name(first); methods._physics_name(second)
+    methods._physics_log(self, "CollisionGroupsAreCollidable", {q(first), q(second)}, "groupsCollidable")
+    local a, b = state.byName[first], state.byName[second]
+    if not a or not b then return true end
+    return _native_bit32.band(a.mask, _native_bit32.lshift(1, b.id)) ~= 0
+end
+methods._physics_unregister = function(self, name, method)
+    local state = methods._physics_state(self)
+    methods._physics_name(name)
+    if name == "Default" then _err("cannot unregister Default", 3) end
+    local group = state.byName[name]
+    if group then
+        local flag = _native_bit32.lshift(1, group.id)
+        for _, other in _pairs(state.byName) do other.mask = _native_bit32.bor(other.mask, flag) end
+        state.byName[name], state.byId[group.id] = nil, nil
+    end
+    methods._physics_log(self, method, {q(name)})
+end
+methods.UnregisterCollisionGroup = function(self, name) return methods._physics_unregister(self, name, "UnregisterCollisionGroup") end
+methods.RemoveCollisionGroup = function(self, name) return methods._physics_unregister(self, name, "RemoveCollisionGroup") end
+methods.RenameCollisionGroup = function(self, from, to)
+    local state = methods._physics_state(self)
+    methods._physics_name(from); methods._physics_name(to)
+    if from == "Default" or to == "Default" then _err("cannot rename Default", 2) end
+    local group = state.byName[from]
+    if group and from ~= to then
+        if state.byName[to] then _err("collision group name already registered", 2) end
+        state.byName[from] = nil; state.byName[to] = group; group.name = to
+    end
+    methods._physics_log(self, "RenameCollisionGroup", {q(from), q(to)})
+end
+methods._physics_part = function(part)
+    if not isproxy(part) or not st.propstore[part] or not methods.IsA(part, "BasePart") then
+        _err("expected BasePart", 3)
+    end
+end
+methods.CollisionGroupContainsPart = function(self, name, part)
+    local state = methods._physics_state(self)
+    methods._physics_name(name); methods._physics_part(part)
+    if not state.byName[name] then _err("collision group is not registered", 2) end
+    methods._physics_log(self, "CollisionGroupContainsPart", {q(name), ser(part)}, "groupContainsPart")
+    return part.CollisionGroup == name
+end
+methods.SetPartCollisionGroup = function(self, part, name)
+    local state = methods._physics_state(self)
+    methods._physics_name(name); methods._physics_part(part)
+    if not state.byName[name] then _err("collision group is not registered", 2) end
+    methods._physics_log(self, "SetPartCollisionGroup", {ser(part), q(name)})
+    part.CollisionGroup = name
 end
 
 methods.GetTranslatorForPlayerAsync = function(self, player)
@@ -9830,10 +9638,10 @@ local function wrap_method(mname)
         end
         local args = _pack(...)
         local pname = st.reg[self] or "obj"
-        local result = mkpx(ms, false, self)
+        local result = mkpx(ms, false)
         local v = mkvar(result, ms, nil, ms)
         local sargs = {}
-        for i = 1, args.n do table.insert(sargs, ser(args[i])) end
+        for i = 1, args.n do table.insert(sargs, ser(args[i], 1)) end
         out(string.format("local %s = %s:%s(%s)", v, pname, ms, table.concat(sargs, ", ")))
         return result
     end
@@ -9893,6 +9701,12 @@ mkpx = function(hint, isroot, parent)
             or hs
             or "Instance"
         if className == "Debris" and k == "MaxItems" then return 1000 end
+        if (k == "CollisionGroup" or k == "CollisionGroupId") and methods.IsA(px, "BasePart") then
+            local name = st.propstore[px].CollisionGroup or "Default"
+            if k == "CollisionGroup" then return name end
+            local group = st.__physics_groups and st.__physics_groups.byName[name]
+            return group and group.id or 0
+        end
         local child = find_first_child_helper(px, k, false)
         -- Engine members take precedence over children with the same name.
         if child and not (is_roblox_class(className) and find_member(className, k)) then
@@ -9924,7 +9738,7 @@ mkpx = function(hint, isroot, parent)
                 return newch
             end
         end
-        if member and member.Type == "Function" then
+        if member and (member.Type == "Function" or member.Type == "YieldFunction") then
             return wrap_method(k)
         end
         if className == "Wire" and k == "Connected" then
@@ -10345,6 +10159,13 @@ mkpx = function(hint, isroot, parent)
             or hs
             or "Instance"
         if className == "Debris" and k == "MaxItems" then _err("Debris.MaxItems cannot be assigned to", 2) end
+        if k == "CollisionGroupId" and methods.IsA(px, "BasePart") then
+            if _type(v) ~= "number" or v % 1 ~= 0 or v < 0 or v > 31 then _err("invalid collision group ID", 2) end
+            local group = st.__physics_groups and st.__physics_groups.byId[v]
+            if not group and v ~= 0 then _err("collision group is not registered", 2) end
+            px.CollisionGroup = group and group.name or "Default"
+            return
+        end
         if is_roblox_class(className) then
             local member = find_member(className, k)
             if not member then
