@@ -4998,6 +4998,7 @@ local function advance_virtual_time(step)
             end
         end
         local debris_time = st._debris_next and st._debris_next() or nil
+        local frame_time = st._run_next and st._run_next() or nil
         local has_defer = false
         for idx, item in _ipairs(st.task_queue) do
             if item.type == "defer" then
@@ -5008,13 +5009,21 @@ local function advance_virtual_time(step)
             end
         end
         if has_defer then
-        elseif debris_time and debris_time <= target_time and (not next_item or debris_time <= next_item.time) then
+        elseif debris_time and debris_time <= target_time and (not next_item or debris_time <= next_item.time)
+            and (not frame_time or debris_time <= frame_time) then
             local due = math.max(st.virtual_time, debris_time)
             local step = due - st.virtual_time
             st.virtual_time = due
             if st._advance_physics then st._advance_physics(step) end
             if st._update_tweens then st._update_tweens(st.virtual_time) end
             st._debris_flush()
+        elseif frame_time and frame_time <= target_time and (not next_item or frame_time <= next_item.time) then
+            local step = frame_time - st.virtual_time
+            st.virtual_time = frame_time
+            if not st._run_tick(step) then
+                if st._advance_physics then st._advance_physics(step) end
+                if st._update_tweens then st._update_tweens(st.virtual_time) end
+            end
         elseif next_item then
             table.remove(st.task_queue, next_idx)
             local step = next_item.time - st.virtual_time
@@ -7065,6 +7074,10 @@ methods.Wait = function(self)
     out(string.format("%s:Wait()", pn))
     local evname = pn:match("%.([^%.]+)$") or pn
     local name_lower = evname:lower()
+    local parent = st.parentmap[self]
+    if parent and st.propstore[parent] and st.propstore[parent].ClassName == "RunService" and methods._rs_event(evname) then
+        return methods._rs_wait(self)
+    end
     local wait_dur = 0.016
     if
         name_lower:match("heartbeat")
@@ -8793,39 +8806,194 @@ methods.GetFriendsAsync = function(self, userId)
     st.propstore[r] = { ClassName = "FriendPages", IsFinished = true }
     return r
 end
-methods.BindToRenderStep = function(self, name, priority, fn)
-    local pn = st.reg[self] or "RunService"
-    out(
-        string.format(
-            "%s:BindToRenderStep(%s, %s, function(dt)",
-            pn,
-            q(safestr(name)),
-            ser(priority)
-        )
-    )
-    st.ind = st.ind + 1
-    if _type(fn) == "function" then
-        local od = st.cf_depth
-        st.cf_depth = 0
-        local opending = st.pending_iter
-        st.pending_iter = 0
-        _xpcall(function()
-            fn(0.016)
-        end, function() end)
-        while st.pending_iter and st.pending_iter > 0 do
-            st.ind = st.ind - 1
-            out("end")
-            st.pending_iter = st.pending_iter - 1
-        end
-        st.pending_iter = opending
-        st.cf_depth = od
+-- Bounded client-profile frame clock. This is not the native Roblox scheduler.
+methods._rs_state = function(self)
+    if not st.propstore[self] or st.propstore[self].ClassName ~= "RunService" then _err("expected RunService", 3) end
+    methods._engine_note("RunService virtual frames")
+    st.__rs_state = st.__rs_state or {service = self, render = {}, fixed = {}, waiters = {}, sequence = 0, frames = 0, calls = 0}
+    return st.__rs_state
+end
+methods._rs_event = function(name)
+    return name == "PreRender" or name == "RenderStepped" or name == "PreAnimation"
+        or name == "Stepped" or name == "PreSimulation" or name == "PostSimulation" or name == "Heartbeat"
+end
+methods._rs_priority = function(priority)
+    if _type(priority) ~= "number" or priority ~= priority or priority % 1 ~= 0
+        or priority < -2147483648 or priority > 2147483647 then _err("priority must be a signed 32-bit integer", 3) end
+end
+methods._rs_prune = function(state)
+    for i = #state.fixed, 1, -1 do
+        if not st.propstore[state.fixed[i].connection].Connected then table.remove(state.fixed, i) end
     end
-    st.ind = st.ind - 1
-    out("end)")
+    for i = #state.waiters, 1, -1 do
+        local waiter = state.waiters[i]
+        if waiter.done or _cor.status(waiter.thread) == "dead" then table.remove(state.waiters, i) end
+    end
+end
+methods._rs_count = function(state)
+    methods._rs_prune(state)
+    local count = #state.fixed
+    for _ in _pairs(state.render) do count += 1 end
+    return count
+end
+methods.BindToRenderStep = function(self, name, priority, callback)
+    local state = methods._rs_state(self)
+    if _type(name) ~= "string" or #name == 0 or #name > 128 then _err("invalid local render binding name", 2) end
+    methods._rs_priority(priority)
+    if _type(callback) ~= "function" then _err("render callback must be a function", 2) end
+    if not state.render[name] and methods._rs_count(state) >= 256 then _err("local frame binding limit exceeded", 2) end
+    state.sequence += 1
+    state.render[name] = {name = name, priority = priority, callback = callback, sequence = state.sequence}
+    out(string.format("%s:BindToRenderStep(%s, %s, %s)", st.reg[self] or "RunService", q(name), ser(priority), ser(callback, 1)))
 end
 methods.UnbindFromRenderStep = function(self, name)
-    local pn = st.reg[self] or "RunService"
-    out(string.format("%s:UnbindFromRenderStep(%s)", pn, q(safestr(name))))
+    local state = methods._rs_state(self)
+    if _type(name) ~= "string" then _err("binding name must be a string", 2) end
+    state.render[name] = nil
+    out(string.format("%s:UnbindFromRenderStep(%s)", st.reg[self] or "RunService", q(name)))
+end
+methods._rs_bind_fixed = function(self, phase, callback, frequency, priority)
+    local state = methods._rs_state(self)
+    if _type(callback) ~= "function" then _err("fixed-step callback must be a function", 3) end
+    if frequency == nil then frequency = Enum.StepFrequency.Hz30 end
+    if priority == nil then priority = 2000 end
+    methods._rs_priority(priority)
+    local rates = {Hz60 = 60, Hz30 = 30, Hz15 = 15, Hz10 = 10, Hz5 = 5, Hz1 = 1}
+    if typeof(frequency) ~= "EnumItem" or frequency.EnumType ~= Enum.StepFrequency or not rates[frequency.Name] then
+        _err("expected StepFrequency", 3)
+    end
+    if methods._rs_count(state) >= 256 then _err("local frame binding limit exceeded", 3) end
+    local connection = mkpx("stepConnection", false)
+    rawset(connection, "__connection", true)
+    st.propstore[connection] = {Connected = true}
+    local var = mkvar(connection, "stepConnection")
+    state.sequence += 1
+    local divisor = 60 / rates[frequency.Name]
+    table.insert(state.fixed, {phase = phase, callback = callback, priority = priority,
+        connection = connection, sequence = state.sequence, divisor = divisor,
+        nextFrame = math.floor((st.virtual_time or 0) * 60 + 1e-7) + divisor})
+    out(string.format("local %s = %s:BindTo%s(%s, %s, %s)", var, st.reg[self] or "RunService",
+        phase, ser(callback, 1), ser(frequency), ser(priority)))
+    return connection
+end
+methods.BindToAnimation = function(self, callback, frequency, priority)
+    return methods._rs_bind_fixed(self, "Animation", callback, frequency, priority)
+end
+methods.BindToSimulation = function(self, callback, frequency, priority)
+    return methods._rs_bind_fixed(self, "Simulation", callback, frequency, priority)
+end
+methods._rs_next = function()
+    local state = st.__rs_state
+    if not state or state.disabled then return nil end
+    methods._rs_prune(state)
+    local active = next(state.render) ~= nil or #state.fixed > 0 or #state.waiters > 0
+    local signals = st.signal_cache and st.signal_cache[state.service]
+    for name, signal in _pairs(signals or {}) do
+        if methods._rs_event(name) then
+            for _, entry in _ipairs(st.propstore[signal].__connections or {}) do
+                local props = st.propstore[entry.connection]
+                if props and props.Connected and props.__enabled ~= false then active = true; break end
+            end
+        end
+    end
+    if not active then state.nextFrame = nil; return nil end
+    if not state.nextFrame then state.nextFrame = math.floor((st.virtual_time or 0) * 60 + 1e-7) + 1 end
+    return state.nextFrame / 60
+end
+methods._rs_limit = function(state)
+    if not state.disabled then
+        state.disabled = true
+        _print("ENGINE STEP LIMIT REACHED: RunService virtual frame/callback budget exhausted; trace is incomplete")
+    end
+end
+methods._rs_invoke = function(state, callback, ...)
+    if state.disabled then return end
+    if state.calls >= 4096 then methods._rs_limit(state); return end
+    state.calls += 1
+    local thread = _cor.create(callback)
+    state.inCallback = true
+    local result = _pack(_cor.resume(thread, ...))
+    state.inCallback = false
+    local yielded = _cor.status(thread) ~= "dead"
+    if yielded and _cor.close then _pcall(_cor.close, thread) end
+    if not result[1] or yielded then
+        _print("SIGNAL CALLBACK ERROR: virtual frame callback failed or yielded; trace is incomplete")
+    end
+end
+methods._rs_emit = function(state, name, ...)
+    local cache = st.signal_cache and st.signal_cache[state.service]
+    local signal = cache and cache[name]
+    local props = signal and st.propstore[signal]
+    if not props then return end
+    local callbacks = table.clone(props.callbacks or {})
+    local connections = table.clone(props.__connections or {})
+    for i, callback in _ipairs(callbacks) do
+        local entry = connections[i]
+        local connection = entry and st.propstore[entry.connection]
+        if connection and connection.Connected and connection.__enabled ~= false then methods._rs_invoke(state, callback, ...) end
+    end
+end
+methods._rs_tick = function(step)
+    local state = st.__rs_state
+    if not state or state.disabled then return false end
+    if state.frames >= 240 then methods._rs_limit(state); return false end
+    state.frames += 1
+    local frame = state.nextFrame
+    state.nextFrame = frame + 1
+    local dt = 1 / 60
+    local render, fixed = {}, table.clone(state.fixed)
+    for _, entry in _pairs(state.render) do table.insert(render, entry) end
+    local function order(a, b)
+        if a.priority ~= b.priority then return a.priority < b.priority end
+        return a.sequence < b.sequence
+    end
+    table.sort(render, order); table.sort(fixed, order)
+    methods._rs_emit(state, "PreRender", dt)
+    for _, entry in _ipairs(render) do
+        if state.render[entry.name] == entry then methods._rs_invoke(state, entry.callback, dt) end
+    end
+    methods._rs_emit(state, "RenderStepped", dt)
+    methods._rs_emit(state, "PreAnimation", dt)
+    local function fixedPhase(phase)
+        for _, entry in _ipairs(fixed) do
+            if entry.phase == phase and entry.nextFrame <= frame and st.propstore[entry.connection].Connected then
+                entry.nextFrame += entry.divisor
+                methods._rs_invoke(state, entry.callback, entry.divisor / 60)
+            end
+        end
+    end
+    fixedPhase("Animation")
+    methods._rs_emit(state, "Stepped", st.virtual_time, dt)
+    methods._rs_emit(state, "PreSimulation", dt)
+    fixedPhase("Simulation")
+    if st._advance_physics then st._advance_physics(step) end
+    if st._update_tweens then st._update_tweens(st.virtual_time) end
+    methods._rs_emit(state, "PostSimulation", dt)
+    methods._rs_emit(state, "Heartbeat", dt)
+    for _, waiter in _ipairs(state.waiters) do if waiter.frame <= frame then waiter.done = true end end
+    return true
+end
+methods._rs_wait = function(signal)
+    local service = st.parentmap[signal]
+    local state = methods._rs_state(service)
+    if not st._scheduler_running then _err("RunService waits require the virtual scheduler", 3) end
+    if state.inCallback then _err("virtual frame callbacks cannot wait", 3) end
+    if state.disabled then _err("RunService virtual step budget exhausted", 3) end
+    methods._rs_prune(state)
+    if #state.waiters >= 128 then _err("local frame waiter limit exceeded", 3) end
+    local frame = state.nextFrame or math.floor((st.virtual_time or 0) * 60 + 1e-7) + 1
+    local waiter = {thread = _cor.running(), frame = frame}
+    table.insert(state.waiters, waiter)
+    _cor.yield("wait", math.max(0, frame / 60 - (st.virtual_time or 0)))
+    if not waiter.done then _err("virtual frame was not observed", 3) end
+    local name = (st.reg[signal] or ""):match("%.([^%.]+)$")
+    if name == "Stepped" then return frame / 60, 1 / 60 end
+    return 1 / 60
+end
+methods.IsResimulating = function(self)
+    methods._rs_state(self)
+    out(string.format("local resimulating = %s:IsResimulating()", st.reg[self] or "RunService"))
+    return false
 end
 methods.GetRobloxVersion = function(self)
     local pn = st.reg[self] or "RunService"
@@ -9894,6 +10062,7 @@ mkpx = function(hint, isroot, parent)
             end
         end
         if member and member.Type == "Event" then
+            if className == "RunService" and methods._rs_event(k) then methods._rs_state(px) end
             -- A property access should return the same signal for this instance,
             -- without copying signal objects to clones or other instances.
             st.signal_cache = st.signal_cache or {}
@@ -9912,7 +10081,8 @@ mkpx = function(hint, isroot, parent)
                     k == "DescendantAdded" or k == "DescendantRemoving" or
                     (className == "Humanoid" and k == "HealthChanged") or
                     (className == "BindableEvent" and k == "Event") or
-                    (className == "Team" and (k == "PlayerAdded" or k == "PlayerRemoved")) then
+                    (className == "Team" and (k == "PlayerAdded" or k == "PlayerRemoved")) or
+                    (className == "RunService" and methods._rs_event(k)) then
                     rawset(sig, "__functional_signal", true)
                 end
                 st.reg[sig] = pn .. "." .. k
@@ -18821,6 +18991,8 @@ function catlog.dumpfile(inpath, outpath)
     st._advance_physics = methods._advance_physics
     st._debris_next = methods._debris_next
     st._debris_flush = methods._debris_flush
+    st._run_next = methods._rs_next
+    st._run_tick = methods._rs_tick
     st._scheduler_running = true
     local ok, rerr = _xpcall(function()
         local co = _cor.create(chunk)
@@ -18886,7 +19058,7 @@ function catlog.dumpfile(inpath, outpath)
                         out("end")
                         st.cf_depth = st.cf_depth - 1
                     end
-                    advance_virtual_time(100)
+                    advance_virtual_time(0)
                 end
             else
                 local next_time = nil

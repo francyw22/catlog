@@ -1,5 +1,7 @@
 # Environment v6: MessagingService y consultas de equipos/jugadores
 
+Documento histórico de v6. La continuación está descrita en [ENVIRONMENT_V7_ES.md](ENVIRONMENT_V7_ES.md).
+
 Continuación de [v5](ENVIRONMENT_V5_ES.md). **No están implementadas todas las APIs de Roblox.** Esta revisión añade comportamiento local probado en lugar de dar por implementadas las entradas del inventario. No añade comandos al bot ni cambia `.l`.
 
 ## MessagingService: PublishAsync y SubscribeAsync

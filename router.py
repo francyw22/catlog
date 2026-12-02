@@ -230,7 +230,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
                                or "FUNCTION BODY NOT OBSERVED:" in log or "REPEAT LIMIT REACHED:" in log
                                or "UNSUPPORTED DEBUG API:" in log or "UNSUPPORTED MOCK API:" in log
                                or "SIGNAL CALLBACK ERROR:" in log or "SIMULATED BACKEND API:" in log
-                               or "SIMULATED ENGINE API:" in log):
+                               or "SIMULATED ENGINE API:" in log or "ENGINE STEP LIMIT REACHED:" in log):
         return False, INCOMPLETE_TRACE, took, engine
     if engine == "envlog" and "UNVERIFIED PACKED TRACE:" in log:
         return False, "Packed source: trace completeness could not be verified.", took, engine

@@ -378,3 +378,10 @@ PhysicsService añade 15 operaciones locales de grupos de colisión; el fallback
 MessagingService añade suscripciones y entrega local acotada, desconexión, copias por receptor y publicaciones anidadas sin recursión de despacho. Teams/Players consultan la jerarquía representada y manejan asignaciones locales Team/TeamColor/Neutral sin fabricar jugadores.
 
 **433 tests pasados, 11 omitidos y 39 subtests pasados.** No son todas las APIs: las simulaciones, métodos pendientes y diferencias del motor se detallan en [ENVIRONMENT_V6_ES.md](ENVIRONMENT_V6_ES.md). La interfaz del bot sigue sin nuevos comandos.
+
+
+## Environment v7
+
+RunService conserva bindings de render sin ejecutarlos al registrar, permite cancelarlos/reemplazarlos por nombre y añade bindings seriales de Animation/Simulation con StepFrequency y conexiones desconectables. Siete señales de frame y sus esperas usan un reloj virtual acotado de 60 Hz.
+
+**464 tests pasados, 11 omitidos y 39 subtests pasados**, incluyendo 31 pruebas nuevas. Los límites de frames/callbacks producen estado parcial explícito; no se afirma equivalencia con el scheduler nativo ni implementación de todas las APIs. Consulta [ENVIRONMENT_V7_ES.md](ENVIRONMENT_V7_ES.md) para fases, contratos y pendientes.

@@ -256,7 +256,8 @@ async def _run_job(source: bytes, *, timeout: int = 180,
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:",
                                        "REPEAT LIMIT REACHED:", "UNSUPPORTED DEBUG API:",
                                        "UNSUPPORTED MOCK API:", "SIGNAL CALLBACK ERROR:",
-                                       "SIMULATED BACKEND API:", "SIMULATED ENGINE API:")) for line in diagnostics):
+                                       "SIMULATED BACKEND API:", "SIMULATED ENGINE API:",
+                                       "ENGINE STEP LIMIT REACHED:")) for line in diagnostics):
             return JobResult(False, reason or "execution stopped; the trace is incomplete",
                              data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         if any(line.strip().startswith("UNVERIFIED PACKED TRACE:") for line in diagnostics):
@@ -327,6 +328,8 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             detail = line[len("COROUTINE ERROR:"):].strip()
             detail = re.sub(r'^runtime error:\s*\[string[^\]]*\]:\d+:\s*', '', detail)
             return _classify_script_error(detail)
+    if any(line.strip().startswith("ENGINE STEP LIMIT REACHED:") for line in text.splitlines()):
+        return "the virtual engine step limit was reached; the trace is incomplete"
     simulation_reason = ""
     for line in text.splitlines():
         line = line.strip()
