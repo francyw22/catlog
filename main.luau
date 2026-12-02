@@ -5329,6 +5329,7 @@ local function advance_virtual_time(step)
                 end
             end
         end
+        local debris_time = st._debris_next and st._debris_next() or nil
         local has_defer = false
         for idx, item in _ipairs(st.task_queue) do
             if item.type == "defer" then
@@ -5339,6 +5340,13 @@ local function advance_virtual_time(step)
             end
         end
         if has_defer then
+        elseif debris_time and debris_time <= target_time and (not next_item or debris_time <= next_item.time) then
+            local due = math.max(st.virtual_time, debris_time)
+            local step = due - st.virtual_time
+            st.virtual_time = due
+            if st._advance_physics then st._advance_physics(step) end
+            if st._update_tweens then st._update_tweens(st.virtual_time) end
+            st._debris_flush()
         elseif next_item then
             table.remove(st.task_queue, next_idx)
             local step = next_item.time - st.virtual_time
@@ -5354,6 +5362,7 @@ local function advance_virtual_time(step)
     st.virtual_time = target_time
     if st._advance_physics then st._advance_physics(step) end
     if st._update_tweens then st._update_tweens(st.virtual_time) end
+    if st._debris_flush then st._debris_flush() end
 end
 local methods = {}
 
@@ -7093,6 +7102,61 @@ methods._destroy_tree = function(self)
         methods._disconnect_instance(node)
     end
 end
+-- Debris uses a bounded engine-owned timer list, not the user task quota.
+methods._debris_next = function()
+    local pending, earliest = st.__debris_pending or {}, nil
+    for i = #pending, 1, -1 do
+        local entry = pending[i]
+        local props = st.propstore[entry.object]
+        if not props or props.__destroyed then table.remove(pending, i)
+        elseif earliest == nil or entry.time < earliest then earliest = entry.time end
+    end
+    return earliest
+end
+methods._debris_flush = function()
+    while true do
+        local pending = st.__debris_pending or {}
+        local selected, earliest
+        for i, entry in _ipairs(pending) do
+            if entry.time <= (st.virtual_time or 0) and (earliest == nil or entry.time < earliest) then
+                selected, earliest = i, entry.time
+            end
+        end
+        if not selected then return end
+        local entry = table.remove(pending, selected)
+        methods._destroy_tree(entry.object)
+    end
+end
+methods._debris_add = function(self, method, object, lifetime)
+    local props = st.propstore[self]
+    if not props or props.ClassName ~= "Debris" then _err("expected Debris service", 3) end
+    if not isproxy(object) or typeof(object) ~= "Instance" or not st.propstore[object]
+        or not is_roblox_class(st.propstore[object].ClassName or "") then _err("Debris expects an Instance", 3) end
+    if object == game or object == workspace then _err("cannot schedule protected service destruction", 3) end
+    for _, service in _pairs(st.services or {}) do
+        if rawequal(service, object) then _err("cannot schedule protected service destruction", 3) end
+    end
+    if lifetime == nil then lifetime = 10 end
+    if _type(lifetime) ~= "number" or lifetime ~= lifetime or lifetime == math.huge or lifetime == -math.huge then
+        _err("Debris lifetime must be a finite number", 3)
+    end
+    out(string.format("%s:%s(%s, %s)", st.reg[self] or "Debris", method, ser(object), ser(lifetime)))
+    if st.propstore[object].__destroyed then return end
+    methods._debris_next()
+    st.__debris_pending = st.__debris_pending or {}
+    local pending = st.__debris_pending
+    table.insert(pending, {object = object, time = (st.virtual_time or 0) + math.max(0, lifetime)})
+    while #pending > 1000 do
+        local oldest = table.remove(pending, 1)
+        methods._destroy_tree(oldest.object)
+    end
+end
+methods.AddItem = function(self, object, lifetime)
+    return methods._debris_add(self, "AddItem", object, lifetime)
+end
+methods.addItem = function(self, object, lifetime)
+    return methods._debris_add(self, "addItem", object, lifetime)
+end
 methods.Destroy = function(self)
     local pn = st.reg[self] or "obj"
     out(string.format("%s:Destroy()", pn))
@@ -7761,6 +7825,7 @@ methods._ds_get = function(self, key, options)
     return methods._ds_copy(entry.value), methods._ds_info(entry, infoVar)
 end
 methods.RemoveAsync = function(self, key)
+    if st.propstore[self] and st.propstore[self].__ms_queue then return methods._mq_remove(self, key) end
     if st.propstore[self] and st.propstore[self].__ms_records then return methods._ms_remove(self, key) end
     local _, records = methods._ds_state(self)
     key = methods._ds_key(key)
@@ -8071,7 +8136,8 @@ methods.GetRangeAsync = function(self, direction, count, lower, upper)
         st.reg[self] or "sortedMap", ser(direction), ser(count), ser(lower), ser(upper)))
     return result
 end
-methods.GetSizeAsync = function(self)
+methods.GetSizeAsync = function(self, excludeInvisible)
+    if st.propstore[self] and st.propstore[self].__ms_queue then return methods._mq_size(self, excludeInvisible) end
     local props, records = methods._ms_state(self)
     if props.ClassName ~= "MemoryStoreSortedMap" then _err("expected MemoryStoreSortedMap", 2) end
     methods._ms_expire(records)
@@ -8098,6 +8164,151 @@ methods.ListItemsAsync = function(self, count)
         __ds_pages = items, __ds_page_size = count, __ds_page_start = 1, __ms_snapshot = true}
     out(string.format("local %s = %s:ListItemsAsync(%s)", var, st.reg[self] or "hashMap", ser(count)))
     return pages
+end
+-- Local priority queues. Receipts and timers are simulation-only, not backend IDs.
+methods._mq_state = function(self)
+    local props = st.propstore[self]
+    if not props or not props.__ms_queue then _err("expected a simulated MemoryStoreQueue", 3) end
+    methods._backend_note("MemoryStore")
+    return props, props.__ms_queue
+end
+methods.GetQueue = function(self, name, invisibilityTimeout)
+    if invisibilityTimeout == nil then invisibilityTimeout = 30 end
+    methods._ms_ttl(invisibilityTimeout)
+    if _type(name) ~= "string" or #name == 0 or #name > 128 then _err("invalid local MemoryStore queue name", 2) end
+    local props = st.propstore[self]
+    if not props or props.ClassName ~= "MemoryStoreService" then _err("expected MemoryStoreService", 2) end
+    methods._backend_note("MemoryStore")
+    props.__ms_queues = props.__ms_queues or {}
+    local queue = props.__ms_queues[name]
+    if not queue then
+        if (st.__ms_queue_handle_count or 0) >= 256 then _err("local queue handle limit exceeded", 2) end
+        queue = {items = {}, batches = {}, handles = {}, sequence = 0}
+        props.__ms_queues[name] = queue
+    end
+    local object = queue.handles[invisibilityTimeout]
+    if not object then
+        if (st.__ms_queue_handle_count or 0) >= 256 then _err("local queue handle limit exceeded", 2) end
+        st.__ms_queue_handle_count = (st.__ms_queue_handle_count or 0) + 1
+        object = mkpx("MemoryStoreQueue", false)
+        st.propstore[object] = {ClassName = "MemoryStoreQueue", Name = name,
+            __ms_queue = queue, __ms_invisibility = invisibilityTimeout}
+        queue.handles[invisibilityTimeout] = object
+    end
+    local var = mkvar(object, "memoryQueue")
+    out(string.format("local %s = %s:GetQueue(%s, %s)", var, st.reg[self] or "MemoryStoreService", q(name), ser(invisibilityTimeout)))
+    return object
+end
+methods._mq_prune = function(queue)
+    local now = st.virtual_time or 0
+    methods._ms_expire(queue.items)
+    for id, batch in _pairs(queue.batches) do
+        if batch.expires <= now then queue.batches[id] = nil
+        else
+            local live = {}
+            for _, entry in _ipairs(batch.items) do
+                if queue.items[entry.sequence] == entry and entry.receipt == id then table.insert(live, entry) end
+            end
+            if #live == 0 then queue.batches[id] = nil else batch.items = live end
+        end
+    end
+end
+methods.AddAsync = function(self, value, expiration, priority)
+    local _, queue = methods._mq_state(self)
+    methods._ms_ttl(expiration)
+    if priority == nil then priority = 0 end
+    if _type(priority) ~= "number" or priority ~= priority or priority == math.huge or priority == -math.huge then
+        _err("queue priority must be a finite number", 2)
+    end
+    if value == nil then _err("MemoryStoreQueue cannot store nil", 2) end
+    local copied, bytes = methods._ds_copy(value)
+    if bytes > 32768 then _err("local MemoryStore queue item exceeds 32 KiB", 2) end
+    methods._mq_prune(queue)
+    local totalBytes = (st.__ms_total_bytes or 0) + bytes
+    local totalRecords = (st.__ms_total_records or 0) + 1
+    if totalBytes > 8 * 1024 * 1024 or totalRecords > 4096 then _err("job-local MemoryStore budget exceeded", 2) end
+    queue.sequence += 1
+    queue.items[queue.sequence] = {value = copied, bytes = bytes, priority = priority,
+        sequence = queue.sequence, expires = (st.virtual_time or 0) + expiration, visibleAt = 0}
+    st.__ms_total_bytes, st.__ms_total_records = totalBytes, totalRecords
+    out(string.format("%s:AddAsync(%s, %s, %s)", st.reg[self] or "memoryQueue", ser(value), ser(expiration), ser(priority)))
+end
+methods._mq_size = function(self, excludeInvisible)
+    local _, queue = methods._mq_state(self)
+    if excludeInvisible == nil then excludeInvisible = false end
+    if _type(excludeInvisible) ~= "boolean" then _err("excludeInvisible must be a boolean", 3) end
+    methods._mq_prune(queue)
+    local count = 0
+    for _, entry in _pairs(queue.items) do
+        if not excludeInvisible or entry.visibleAt <= (st.virtual_time or 0) then count += 1 end
+    end
+    out(string.format("local queueSize = %s:GetSizeAsync(%s)", st.reg[self] or "memoryQueue", ser(excludeInvisible)))
+    return count
+end
+methods.ReadAsync = function(self, count, allOrNothing, waitTimeout)
+    local props, queue = methods._mq_state(self)
+    if _type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 100 then _err("queue count must be 1..100", 2) end
+    if allOrNothing == nil then allOrNothing = false end
+    if _type(allOrNothing) ~= "boolean" then _err("allOrNothing must be a boolean", 2) end
+    if waitTimeout == nil then waitTimeout = -1 end
+    if _type(waitTimeout) ~= "number" or waitTimeout ~= waitTimeout or waitTimeout == math.huge
+        or (waitTimeout < 0 and waitTimeout ~= -1) or waitTimeout > 60 then
+        _err("local queue waitTimeout must be -1 or 0..60 seconds", 2)
+    end
+    local result = {}
+    local resultVar = mkvar(result, "queueItems")
+    local receiptHolder = mkpx("queueReceipt", false)
+    local receiptVar = mkvar(receiptHolder, "queueReceipt")
+    out(string.format("local %s, %s = %s:ReadAsync(%s, %s, %s)", resultVar, receiptVar,
+        st.reg[self] or "memoryQueue", ser(count), ser(allOrNothing), ser(waitTimeout)))
+    local started = st.virtual_time or 0
+    local candidates
+    while true do
+        methods._mq_prune(queue)
+        candidates = {}
+        for _, entry in _pairs(queue.items) do
+            if entry.visibleAt <= (st.virtual_time or 0) then table.insert(candidates, entry) end
+        end
+        if #candidates >= count or (not allOrNothing and #candidates > 0) then break end
+        if waitTimeout == 0 or (waitTimeout > 0 and (st.virtual_time or 0) - started >= waitTimeout) then
+            return result, nil
+        end
+        if waitTimeout == -1 then
+            _err("unbounded MemoryStoreQueue wait is not implemented locally; pass a finite waitTimeout", 2)
+        end
+        if not st._scheduler_running then _err("queue waits require the virtual scheduler", 2) end
+        _cor.yield("wait", math.min(2, waitTimeout - ((st.virtual_time or 0) - started)))
+    end
+    table.sort(candidates, function(a, b)
+        if a.priority ~= b.priority then return a.priority > b.priority end
+        return a.sequence < b.sequence
+    end)
+    st.__ms_receipt_sequence = (st.__ms_receipt_sequence or 0) + 1
+    local id = "mock-queue-receipt-" .. st.__ms_receipt_sequence
+    local batch = {items = {}, expires = (st.virtual_time or 0) + props.__ms_invisibility, var = receiptVar}
+    -- Copy every value before reserving anything: failed reads cannot hide items.
+    for i = 1, math.min(count, #candidates) do
+        local copied = methods._ds_copy(candidates[i].value)
+        result[i] = copied
+        batch.items[i] = candidates[i]
+    end
+    for _, entry in _ipairs(batch.items) do entry.visibleAt = batch.expires; entry.receipt = id end
+    if props.__ms_invisibility > 0 then queue.batches[id] = batch end
+    return result, id
+end
+methods._mq_remove = function(self, id)
+    local _, queue = methods._mq_state(self)
+    if _type(id) ~= "string" then _err("queue receipt must be a string", 3) end
+    methods._mq_prune(queue)
+    local batch = queue.batches[id]
+    out(string.format("%s:RemoveAsync(%s)", st.reg[self] or "memoryQueue", batch and batch.var or q(id)))
+    if not batch then return end
+    queue.batches[id] = nil
+    for _, entry in _ipairs(batch.items) do
+        if queue.items[entry.sequence] == entry and entry.receipt == id then
+            methods._ms_drop(queue.items, entry.sequence)
+        end
+    end
 end
 methods.GetTeams = function(self)
     local pn = st.reg[self] or "Teams"
@@ -9681,6 +9892,7 @@ mkpx = function(hint, isroot, parent)
         local className = st.propstore[px] and st.propstore[px].ClassName
             or hs
             or "Instance"
+        if className == "Debris" and k == "MaxItems" then return 1000 end
         local child = find_first_child_helper(px, k, false)
         -- Engine members take precedence over children with the same name.
         if child and not (is_roblox_class(className) and find_member(className, k)) then
@@ -10132,6 +10344,7 @@ mkpx = function(hint, isroot, parent)
         local className = st.propstore[px] and st.propstore[px].ClassName
             or hs
             or "Instance"
+        if className == "Debris" and k == "MaxItems" then _err("Debris.MaxItems cannot be assigned to", 2) end
         if is_roblox_class(className) then
             local member = find_member(className, k)
             if not member then
@@ -18655,6 +18868,8 @@ function catlog.dumpfile(inpath, outpath)
     local resume_args = {}
     local main_dead = false
     st._advance_physics = methods._advance_physics
+    st._debris_next = methods._debris_next
+    st._debris_flush = methods._debris_flush
     st._scheduler_running = true
     local ok, rerr = _xpcall(function()
         local co = _cor.create(chunk)
@@ -18668,7 +18883,7 @@ function catlog.dumpfile(inpath, outpath)
                 end
             end, "", 1000)
         end
-        while not main_dead or #st.task_queue > 0 do
+        while not main_dead or #st.task_queue > 0 or methods._debris_next() ~= nil do
             if os.clock() - st.t_start > cfg.timeout then
                 note("timed out after " .. cfg.timeout .. "s")
                 break
@@ -18731,6 +18946,8 @@ function catlog.dumpfile(inpath, outpath)
                         end
                     end
                 end
+                local debris_time = methods._debris_next()
+                if debris_time and (not next_time or debris_time < next_time) then next_time = debris_time end
                 local has_defer = false
                 for _, item in _ipairs(st.task_queue) do
                     if item.type == "defer" then

@@ -1,5 +1,7 @@
 # Environment v3: MemoryStore local y enlaces de acciones
 
+Documento histórico de v3. La revisión posterior está descrita en [ENVIRONMENT_V4_ES.md](ENVIRONMENT_V4_ES.md).
+
 Actualización acumulativa sobre [v2](ENVIRONMENT_V2_ES.md), las mejoras de jerarquía y la extracción genérica interna. No añade comandos al bot ni cambia `.l`. No es Roblox 1:1 ni una desvirtualización universal.
 
 ## MemoryStore

@@ -251,11 +251,11 @@ print("MAIN_CONTINUED")'''
         self.assertNotIn('private failure',result.status)
 
     async def test_unknown_native_method_is_partial_not_a_spoofed_success(self):
-        result=await run_job(b'game:GetService("MemoryStoreService"):GetQueue("test")',
+        result=await run_job(b'game:GetService("MemoryStoreService"):GetDistributedCounter("test")',
                              engine='envlog',timeout=15)
         self.assertFalse(result.ok)
         self.assertEqual(result.status,'an unimplemented Roblox API was approximated; the trace is incomplete')
-        self.assertIn(b'GetQueue',result.output)
+        self.assertIn(b'GetDistributedCounter',result.output)
 
 
 class CommandSurfaceTests(unittest.TestCase):

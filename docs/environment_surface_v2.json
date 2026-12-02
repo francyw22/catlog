@@ -1,19 +1,21 @@
 {
   "schema": 1,
   "kind": "static-name-surface-inventory",
-  "engine_sha256": "9e5b885e0b395fc8d7c898e6af72fb1e95ae4b4ad521a8aeadd1e179564b3433",
+  "engine_sha256": "8f4f44f4350784d41831dd3914fb40b748a2da831816a9192281bc8bd8bdb2d7",
   "runtime_conformance_verified": false,
   "warning": "Name matches do not prove implementation, receiver coverage, correct return values, privileges, or live behavior. Missing names may use aliases or other dispatch paths.",
   "summary": {
     "api_classes_with_declared_methods": 492,
     "declared_method_entries": 3655,
-    "method_entries_with_name_match": 459,
-    "method_entries_without_name_match": 3196,
-    "distinct_method_table_names": 302
+    "method_entries_with_name_match": 465,
+    "method_entries_without_name_match": 3190,
+    "distinct_method_table_names": 314
   },
   "duplicate_method_assignments": {},
   "explicit_method_names": [
+    "AddAsync",
     "AddEmote",
+    "AddItem",
     "AddKeyframe",
     "AddMarker",
     "AddSubPose",
@@ -146,6 +148,7 @@
     "GetProductInfo",
     "GetPropertiesOfClass",
     "GetPropertyChangedSignal",
+    "GetQueue",
     "GetRangeAsync",
     "GetRankInGroup",
     "GetRealPhysicsFPS",
@@ -222,6 +225,7 @@
     "PromptProductPurchase",
     "PromptPurchase",
     "Raycast",
+    "ReadAsync",
     "ReadVoxels",
     "Remove",
     "RemoveAsync",
@@ -281,6 +285,9 @@
     "_cas_touch_edit",
     "_collection_signal",
     "_content_text",
+    "_debris_add",
+    "_debris_flush",
+    "_debris_next",
     "_destroy_tree",
     "_disconnect_instance",
     "_ds_commit",
@@ -293,6 +300,10 @@
     "_emit_signal",
     "_is_descendant",
     "_json_validate",
+    "_mq_prune",
+    "_mq_remove",
+    "_mq_size",
+    "_mq_state",
     "_ms_bound",
     "_ms_compare",
     "_ms_drop",
@@ -314,6 +325,7 @@
     "_tag_target",
     "_update_one_tween",
     "_viewport_projection",
+    "addItem",
     "getInternalSessionId"
   ],
   "classes": [
@@ -8903,8 +8915,8 @@
       "declared_methods": [
         {
           "name": "AddItem",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -8917,8 +8929,8 @@
         },
         {
           "name": "addItem",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Deprecated"
@@ -15958,8 +15970,8 @@
       "declared_methods": [
         {
           "name": "AddAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"
@@ -15976,8 +15988,8 @@
         },
         {
           "name": "ReadAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"
@@ -16014,8 +16026,8 @@
         },
         {
           "name": "GetQueue",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": []
         },
@@ -27698,8 +27710,8 @@
       "declared_methods": [
         {
           "name": "ReadAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"

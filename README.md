@@ -355,3 +355,10 @@ Consulta [ENVIRONMENT_V2_ES.md](ENVIRONMENT_V2_ES.md) para límites y pruebas. N
 MemoryStoreHashMap/SortedMap con estado local, TTL virtual, rangos y páginas; ContextActionService conserva enlaces sin ejecutar callbacks al registrarlos; validación adicional de atributos y señales de propiedades.
 
 **357 tests pasados, 11 omitidos y 39 subtests pasados.** La simulación de backend y los callbacks no observados mantienen estado parcial: no se afirma emulación completa de Roblox ni desvirtualización universal. Consulta [ENVIRONMENT_V3_ES.md](ENVIRONMENT_V3_ES.md) para contratos, límites y pendientes.
+
+
+## Environment v4
+
+Colas MemoryStore con prioridad/FIFO, recibos, invisibilidad, TTL y esperas virtuales finitas; Debris con destrucción programada y capacidad acotada, sin consumir el cupo de tareas de usuario.
+
+**387 tests pasados, 11 omitidos y 39 subtests pasados.** La simulación sigue siendo local; las esperas indefinidas no resolubles se rechazan y el uso de backend mantiene estado parcial. Consulta [ENVIRONMENT_V4_ES.md](ENVIRONMENT_V4_ES.md) para contratos, límites y diferencias con Roblox.
