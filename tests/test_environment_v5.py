@@ -66,20 +66,20 @@ assert(not pcall(function() Instance.new("BackendServerStorage") end))
 ''')
 
     def test_unknown_callback_is_not_executed_and_result_is_not_child(self):
-        log,output=self.probe('''local m=game:GetService("MessagingService")
+        log,output=self.probe('''local m=game:GetService("PhysicsService")
 local calls=0
 assert(#m:GetChildren()==0)
-local r=m:SubscribeAsync("topic",function() calls+=1 end)
+local r=m:IkSolve("topic",function() calls+=1 end)
 assert(calls==0 and #m:GetChildren()==0)
 ''')
-        self.assertIn('UNSUPPORTED MOCK API: MessagingService:SubscribeAsync',log)
+        self.assertIn('UNSUPPORTED MOCK API: PhysicsService:IkSolve',log)
         self.assertIn('FUNCTION BODY NOT OBSERVED:',log)
-        self.assertIn(':SubscribeAsync(',output)
+        self.assertIn(':IkSolve(',output)
 
     def test_unknown_api_preserves_nil_and_nested_callback_arguments(self):
-        self.probe('''local s=game:GetService("MessagingService")
+        self.probe('''local s=game:GetService("PhysicsService")
 local calls=0
-s:PublishAsync("topic",{callback=function() calls+=1 end},nil)
+s:LocalIkSolve("topic",{callback=function() calls+=1 end},nil)
 assert(calls==0 and #s:GetChildren()==0)
 ''')
 

@@ -6636,6 +6636,7 @@ end
 methods._set_parent = function(obj, parent)
     local previous = st.parentmap[obj]
     if rawequal(previous, parent) then return end
+    local previousTeam = methods._team_active and methods._team_active(obj)
     local nodes = methods._subtree(obj)
     local oldAncestors, newAncestors = {}, {}
     local current = previous
@@ -6678,6 +6679,7 @@ methods._set_parent = function(obj, parent)
             for _, node in _ipairs(nodes) do methods._cached_event(ancestor, "DescendantAdded", node) end
         end
     end
+    if methods._team_transition then methods._team_transition(obj, previousTeam) end
 end
 methods._disconnect_instance = function(obj)
     local props = st.propstore[obj] or {}
@@ -7970,12 +7972,183 @@ methods._mq_remove = function(self, id)
         end
     end
 end
+-- Team/player queries use the represented Instance graph, never fabricate users.
+methods._player_list = function(service)
+    if not st.propstore[service] or st.propstore[service].ClassName ~= "Players" then _err("expected Players", 3) end
+    local result = {}
+    for _, child in _ipairs(get_children_of(service)) do
+        if st.propstore[child] and st.propstore[child].ClassName == "Player" then table.insert(result, child) end
+    end
+    return result
+end
 methods.GetTeams = function(self)
-    local pn = st.reg[self] or "Teams"
-    local r = mkpx("teams", false)
-    local v = mkvar(r, "teams")
-    out(string.format("local %s = %s:GetTeams()", v, pn))
-    return {}
+    if not st.propstore[self] or st.propstore[self].ClassName ~= "Teams" then _err("expected Teams", 2) end
+    local result = {}
+    for _, child in _ipairs(get_children_of(self)) do
+        if st.propstore[child] and st.propstore[child].ClassName == "Team" then table.insert(result, child) end
+    end
+    local var = mkvar(result, "teams")
+    out(string.format("local %s = %s:GetTeams()", var, st.reg[self] or "Teams"))
+    return result
+end
+methods._team_active = function(player)
+    local props = st.propstore[player]
+    if not props or props.ClassName ~= "Player" or props.__destroyed or props.Neutral ~= false then return nil end
+    local parent, team = st.parentmap[player], props.Team
+    if not parent or not st.propstore[parent] or st.propstore[parent].ClassName ~= "Players" then return nil end
+    local teamProps = team and st.propstore[team]
+    local teamParent = team and st.parentmap[team]
+    if not teamProps or teamProps.__destroyed or not teamParent or not st.propstore[teamParent]
+        or st.propstore[teamParent].ClassName ~= "Teams" then return nil end
+    return team
+end
+methods._team_transition = function(player, before)
+    local after = methods._team_active(player)
+    if before ~= after then
+        if before then methods._cached_event(before, "PlayerRemoved", player) end
+        if after and methods._team_active(player) == after then methods._cached_event(after, "PlayerAdded", player) end
+    end
+end
+methods._player_team_write = function(player, key, value)
+    local props = st.propstore[player]
+    local before = methods._team_active(player)
+    local oldTeam, oldNeutral, oldColor = props.Team, props.Neutral ~= false, props.TeamColor or BrickColor.new("White")
+    if key == "Team" then
+        if value ~= nil and (not isproxy(value) or not st.propstore[value] or st.propstore[value].ClassName ~= "Team" or st.propstore[value].__destroyed) then
+            _err("Player.Team expects a live Team or nil", 3)
+        end
+        props.Team, props.Neutral = value, value == nil
+        if value then props.TeamColor = value.TeamColor end
+    elseif key == "Neutral" then
+        if _type(value) ~= "boolean" then _err("Neutral expects a boolean", 3) end
+        props.Neutral = value
+    else
+        if typeof(value) ~= "BrickColor" then _err("TeamColor expects BrickColor", 3) end
+        local chosen
+        local teams = st.services and st.services.Teams
+        if teams then
+            for _, team in _ipairs(get_children_of(teams)) do
+                if st.propstore[team].ClassName == "Team" and team.TeamColor == value then chosen = team; break end
+            end
+        end
+        props.TeamColor, props.Team, props.Neutral = value, chosen, chosen == nil
+    end
+    out(string.format("%s.%s = %s", st.reg[player] or "player", key, ser(value)))
+    local changes = {Team = oldTeam ~= props.Team, Neutral = oldNeutral ~= (props.Neutral ~= false),
+        TeamColor = oldColor ~= (props.TeamColor or BrickColor.new("White"))}
+    for _, property in _ipairs({"Team", "TeamColor", "Neutral"}) do
+        if changes[property] then
+            local signals = props.__property_signals
+            if signals then methods._emit_signal(signals[property]) end
+            methods._cached_event(player, "Changed", property)
+        end
+    end
+    methods._team_transition(player, before)
+end
+methods.GetPlayers = function(self)
+    local props, result = st.propstore[self], {}
+    if props and props.ClassName == "Players" then result = methods._player_list(self)
+    elseif props and props.ClassName == "Team" then
+        local players = st.services and st.services.Players
+        if players then
+            for _, player in _ipairs(methods._player_list(players)) do
+                if methods._team_active(player) == self then table.insert(result, player) end
+            end
+        end
+    else _err("expected Players or Team", 2) end
+    local var = mkvar(result, "players")
+    out(string.format("local %s = %s:GetPlayers()", var, st.reg[self] or "Players"))
+    return result
+end
+methods.GetPlayerByUserId = function(self, id)
+    if _type(id) ~= "number" or id ~= id or id % 1 ~= 0 then _err("user ID must be an integer", 2) end
+    local players = methods._player_list(self)
+    out(string.format("local player = %s:GetPlayerByUserId(%s)", st.reg[self] or "Players", ser(id)))
+    for _, player in _ipairs(players) do if player.UserId == id then return player end end
+    return nil
+end
+methods.GetPlayerFromCharacter = function(self, character)
+    local players = methods._player_list(self)
+    if not isproxy(character) or not st.propstore[character] or not methods.IsA(character, "Model") then
+        _err("character must be a Model", 2)
+    end
+    out(string.format("local player = %s:GetPlayerFromCharacter(%s)", st.reg[self] or "Players", ser(character)))
+    for _, player in _ipairs(players) do
+        if st.propstore[player].Character == character then return player end
+    end
+    return nil
+end
+-- Deterministic single-job messaging, not delivery to Roblox servers.
+methods._message_state = function(self, topic)
+    local props = st.propstore[self]
+    if not props or props.ClassName ~= "MessagingService" then _err("expected MessagingService", 3) end
+    if _type(topic) ~= "string" or #topic == 0 or #topic > 80 or not utf8.len(topic) then
+        _err("local message topic must be 1..80 UTF-8 bytes", 3)
+    end
+    methods._backend_note("MessagingService")
+    props.__messages = props.__messages or {subscriptions = {}, pending = {}, publishes = 0, deliveries = 0, epoch = os.time()}
+    return props.__messages
+end
+methods._message_prune = function(state)
+    for i = #state.subscriptions, 1, -1 do
+        local entry = state.subscriptions[i]
+        if not st.propstore[entry.connection] or not st.propstore[entry.connection].Connected then
+            table.remove(state.subscriptions, i)
+        end
+    end
+end
+methods.SubscribeAsync = function(self, topic, callback)
+    local state = methods._message_state(self, topic)
+    if _type(callback) ~= "function" then _err("message callback must be a function", 2) end
+    methods._message_prune(state)
+    if #state.subscriptions >= 128 then _err("local messaging subscription limit exceeded", 2) end
+    local connection = mkpx("messageConnection", false)
+    rawset(connection, "__connection", true)
+    st.propstore[connection] = {Connected = true}
+    local var = mkvar(connection, "messageConnection")
+    table.insert(state.subscriptions, {topic = topic, callback = callback, connection = connection})
+    out(string.format("local %s = %s:SubscribeAsync(%s, %s)", var,
+        st.reg[self] or "MessagingService", q(topic), ser(callback, 1)))
+    return connection
+end
+methods.PublishAsync = function(self, topic, value)
+    local state = methods._message_state(self, topic)
+    if value == nil then _err("nil messages are not supported by the local model", 2) end
+    local copy, bytes = methods._ds_copy(value)
+    if bytes > 1024 then _err("local message exceeds 1024 serialized bytes", 2) end
+    methods._message_prune(state)
+    if state.publishes >= 1024 or #state.pending >= 128 then _err("local messaging publish limit exceeded", 2) end
+    local recipients = {}
+    for _, entry in _ipairs(state.subscriptions) do
+        if entry.topic == topic then table.insert(recipients, entry) end
+    end
+    state.publishes += 1
+    table.insert(state.pending, {value = copy, recipients = recipients, sent = state.epoch + math.floor(st.virtual_time or 0)})
+    out(string.format("%s:PublishAsync(%s, %s)", st.reg[self] or "MessagingService", q(topic), ser(value)))
+    if state.dispatching then return end
+    state.dispatching = true
+    while #state.pending > 0 do
+        local message = table.remove(state.pending, 1)
+        for _, entry in _ipairs(message.recipients) do
+            local props = st.propstore[entry.connection]
+            if props and props.Connected then
+                if state.deliveries >= 4096 then
+                    state.pending = {}; state.dispatching = false
+                    _err("local messaging delivery limit exceeded", 2)
+                end
+                state.deliveries += 1
+                local data = methods._ds_copy(message.value)
+                local thread = _cor.create(entry.callback)
+                local result = _pack(_cor.resume(thread, {Data = data, Sent = message.sent}))
+                local yielded = _cor.status(thread) ~= "dead"
+                if yielded and _cor.close then _pcall(_cor.close, thread) end
+                if not result[1] or yielded then
+                    _print("SIGNAL CALLBACK ERROR: local message callback failed or yielded; trace is incomplete")
+                end
+            end
+        end
+    end
+    state.dispatching = false
 end
 methods.GetLogHistory = function(self)
     local pn = st.reg[self] or "LogService"
@@ -8612,49 +8785,12 @@ methods.IsInGroup = function(self, grp)
     out(string.format("local inGroup = %s:IsInGroup(%s)", pn, ser(grp)))
     return false
 end
-methods.GetPlayerByUserId = function(self, id)
-    local pn = st.reg[self] or "Players"
-    out(string.format("local player = %s:GetPlayerByUserId(%s)", pn, ser(id)))
-    if id == -999 then
-        return nil
-    end
-    if
-        st.propstore[self]
-        and st.propstore[self].LocalPlayer
-        and st.propstore[self].LocalPlayer.UserId == id
-    then
-        return st.propstore[self].LocalPlayer
-    end
-    return nil
-end
 methods.GetFriendsAsync = function(self, userId)
     local pn = st.reg[self] or "Players"
     local r = mkpx("FriendPages", false)
     local v = mkvar(r, "friendPages")
     out(string.format("local %s = %s:GetFriendsAsync(%s)", v, pn, ser(userId)))
     st.propstore[r] = { ClassName = "FriendPages", IsFinished = true }
-    return r
-end
-methods.GetPlayerFromCharacter = function(self, char)
-    local pn = st.reg[self] or "Players"
-    local cn = st.reg[char] or ser(char)
-    if isproxy(char) then
-        local reg = st.reg[char] or ""
-        local props = st.propstore[char] or {}
-        if reg == "workspace" or props.ClassName == "Workspace" then
-            out(
-                string.format(
-                    "local player = %s:GetPlayerFromCharacter(%s) -- nil, workspace is not a character",
-                    pn,
-                    cn
-                )
-            )
-            return nil
-        end
-    end
-    local r = mkpx("Player", false)
-    local v = mkvar(r, "player")
-    out(string.format("local %s = %s:GetPlayerFromCharacter(%s)", v, pn, cn))
     return r
 end
 methods.BindToRenderStep = function(self, name, priority, fn)
@@ -8725,25 +8861,6 @@ methods.GetObjects = function(self, assetId)
     local v = mkvar(r, "objects")
     out(string.format("local %s = %s:GetObjects(%s)", v, pn, ser(assetId)))
     return {}
-end
-methods.GetPlayers = function(self)
-    local players = {}
-    local svc = st.players_service or self
-    local ps = st.propstore[svc]
-    if ps and ps.LocalPlayer then
-        table.insert(players, ps.LocalPlayer)
-    else
-        local lp = mkpx("Player", false)
-        st.propstore[lp] = {
-            ClassName = "Player",
-            Name = "vole7vin",
-            UserId = 123456789,
-            DisplayName = "vole7vin",
-        }
-        mkvar(lp, "LocalPlayer")
-        table.insert(players, lp)
-    end
-    return players
 end
 methods.Create = function(self, inst, tweenInfo, goals)
     local pn = st.reg[self] or "TweenService"
@@ -9701,6 +9818,12 @@ mkpx = function(hint, isroot, parent)
             or hs
             or "Instance"
         if className == "Debris" and k == "MaxItems" then return 1000 end
+        if className == "Player" then
+            if k == "Team" then return st.propstore[px].Team end
+            if k == "TeamColor" then return st.propstore[px].TeamColor or BrickColor.new("White") end
+        elseif className == "Team" and k == "TeamColor" then
+            return st.propstore[px].TeamColor or BrickColor.new("White")
+        end
         if (k == "CollisionGroup" or k == "CollisionGroupId") and methods.IsA(px, "BasePart") then
             local name = st.propstore[px].CollisionGroup or "Default"
             if k == "CollisionGroup" then return name end
@@ -9788,7 +9911,8 @@ mkpx = function(hint, isroot, parent)
                     k == "ChildRemoved" or k == "AncestryChanged" or k == "Destroying" or
                     k == "DescendantAdded" or k == "DescendantRemoving" or
                     (className == "Humanoid" and k == "HealthChanged") or
-                    (className == "BindableEvent" and k == "Event") then
+                    (className == "BindableEvent" and k == "Event") or
+                    (className == "Team" and (k == "PlayerAdded" or k == "PlayerRemoved")) then
                     rawset(sig, "__functional_signal", true)
                 end
                 st.reg[sig] = pn .. "." .. k
@@ -10159,6 +10283,12 @@ mkpx = function(hint, isroot, parent)
             or hs
             or "Instance"
         if className == "Debris" and k == "MaxItems" then _err("Debris.MaxItems cannot be assigned to", 2) end
+        if className == "Player" and (k == "Team" or k == "TeamColor" or k == "Neutral") then
+            return methods._player_team_write(px, k, v)
+        end
+        if className == "Team" and k == "TeamColor" and typeof(v) ~= "BrickColor" then
+            _err("TeamColor expects BrickColor", 2)
+        end
         if k == "CollisionGroupId" and methods.IsA(px, "BasePart") then
             if _type(v) ~= "number" or v % 1 ~= 0 or v < 0 or v > 31 then _err("invalid collision group ID", 2) end
             local group = st.__physics_groups and st.__physics_groups.byId[v]

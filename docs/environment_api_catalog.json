@@ -3,7 +3,7 @@
   "kind": "complete-bundled-dump-inventory",
   "runtime_conformance_verified": false,
   "warning": "All services and declared members in the bundled dump are inventoried, not all implemented. Inherited members resolve through superclass. Handler-name matches do not prove receiver coverage or correct behavior. Dump service registration does not grant native permissions, availability, networking, or backend support. Compatibility services are not native-service claims.",
-  "engine_sha256": "5f89e75d2848032c537290b3fa9ad38d3a390130c1537e2df140e66e4ba9cacd",
+  "engine_sha256": "4713e4e041e852ac93afe421c040457edb191bdf23de518798e5292388d56801",
   "dump_sha256": "df3812790c64bc5846ca43fa2ce001e5042d0fedc1ed559acbc3a76f82f9dc72",
   "summary": {
     "classes": 975,
@@ -20,8 +20,8 @@
     },
     "enums": 717,
     "enum_items": 4299,
-    "function_entries_with_name_match": 487,
-    "function_entries_without_name_match": 3168,
+    "function_entries_with_name_match": 491,
+    "function_entries_without_name_match": 3164,
     "yield_function_entries_with_name_match": 4,
     "yield_function_entries_without_name_match": 25
   },
@@ -115668,8 +115668,8 @@
             "Name": "null"
           },
           "thread_safety": "Unsafe",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler"
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance"
         },
         {
           "name": "SubscribeAsync",
@@ -115702,8 +115702,8 @@
             "Name": "RBXScriptConnection"
           },
           "thread_safety": "Unsafe",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler"
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance"
         }
       ]
     },
@@ -168776,8 +168776,8 @@
             "Name": "null"
           },
           "thread_safety": "Unsafe",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler"
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance"
         },
         {
           "name": "SubscribeAsync",
@@ -168810,8 +168810,8 @@
             "Name": "RBXScriptConnection"
           },
           "thread_safety": "Unsafe",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler"
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance"
         }
       ]
     },

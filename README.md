@@ -371,3 +371,10 @@ Registro sincronizado con los 352 servicios del dump, más 20 nombres de compati
 PhysicsService añade 15 operaciones locales de grupos de colisión; el fallback de APIs desconocidas no ejecuta callbacks ni crea hijos ficticios. **Inventariar no equivale a implementar todas las APIs.** Las simulaciones y aproximaciones conservan estado parcial.
 
 **409 tests pasados, 11 omitidos y 39 subtests pasados.** Consulta [ENVIRONMENT_V5_ES.md](ENVIRONMENT_V5_ES.md) para cobertura, límites, APIs pendientes y reproducción de los informes.
+
+
+## Environment v6
+
+MessagingService añade suscripciones y entrega local acotada, desconexión, copias por receptor y publicaciones anidadas sin recursión de despacho. Teams/Players consultan la jerarquía representada y manejan asignaciones locales Team/TeamColor/Neutral sin fabricar jugadores.
+
+**433 tests pasados, 11 omitidos y 39 subtests pasados.** No son todas las APIs: las simulaciones, métodos pendientes y diferencias del motor se detallan en [ENVIRONMENT_V6_ES.md](ENVIRONMENT_V6_ES.md). La interfaz del bot sigue sin nuevos comandos.

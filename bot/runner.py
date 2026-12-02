@@ -319,6 +319,14 @@ def _classify_script_error(detail: str) -> str:
 def _failure_reason(stdout: str, stderr: str = "") -> str:
     """Publish only known runtime diagnostics, never arbitrary script or host text."""
     text = stdout + "\n" + stderr
+    # A later main-coroutine failure takes precedence over earlier partial
+    # notices (including unobserved subscribed functions).
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("COROUTINE ERROR:"):
+            detail = line[len("COROUTINE ERROR:"):].strip()
+            detail = re.sub(r'^runtime error:\s*\[string[^\]]*\]:\d+:\s*', '', detail)
+            return _classify_script_error(detail)
     simulation_reason = ""
     for line in text.splitlines():
         line = line.strip()

@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "kind": "static-name-surface-inventory",
-  "engine_sha256": "5f89e75d2848032c537290b3fa9ad38d3a390130c1537e2df140e66e4ba9cacd",
+  "engine_sha256": "4713e4e041e852ac93afe421c040457edb191bdf23de518798e5292388d56801",
   "runtime_conformance_verified": false,
   "warning": "Name matches do not prove implementation, receiver coverage, correct return values, privileges, or live behavior. Missing names may use aliases or other dispatch paths.",
   "summary": {
     "api_classes_with_declared_methods": 492,
     "declared_method_entries": 3655,
-    "method_entries_with_name_match": 487,
-    "method_entries_without_name_match": 3168,
-    "distinct_method_table_names": 336
+    "method_entries_with_name_match": 491,
+    "method_entries_without_name_match": 3164,
+    "distinct_method_table_names": 344
   },
   "duplicate_method_assignments": {},
   "explicit_method_names": [
@@ -233,6 +233,7 @@
     "PromptGamePassPurchase",
     "PromptProductPurchase",
     "PromptPurchase",
+    "PublishAsync",
     "Raycast",
     "ReadAsync",
     "ReadVoxels",
@@ -270,6 +271,7 @@
     "SetTitle",
     "SetUserIdAccessList",
     "SmoothDamp",
+    "SubscribeAsync",
     "TakeDamage",
     "TeleportAsync",
     "TeleportToPlaceInstance",
@@ -315,6 +317,8 @@
     "_engine_note",
     "_is_descendant",
     "_json_validate",
+    "_message_prune",
+    "_message_state",
     "_mq_prune",
     "_mq_remove",
     "_mq_size",
@@ -340,11 +344,15 @@
     "_physics_register",
     "_physics_state",
     "_physics_unregister",
+    "_player_list",
+    "_player_team_write",
     "_query_parts",
     "_set_parent",
     "_subtree",
     "_tag_emit",
     "_tag_target",
+    "_team_active",
+    "_team_transition",
     "_update_one_tween",
     "_viewport_projection",
     "addItem",
@@ -16238,8 +16246,8 @@
       "declared_methods": [
         {
           "name": "PublishAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"
@@ -16247,8 +16255,8 @@
         },
         {
           "name": "SubscribeAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"
@@ -25108,8 +25116,8 @@
         },
         {
           "name": "PublishAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"
@@ -25117,8 +25125,8 @@
         },
         {
           "name": "SubscribeAsync",
-          "handler_name_present": false,
-          "status": "no-explicit-named-handler",
+          "handler_name_present": true,
+          "status": "name-match-only-not-conformance",
           "security": "None",
           "tags": [
             "Yields"

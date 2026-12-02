@@ -1,5 +1,7 @@
 # Environment v5: catálogo de servicios y APIs, grupos de colisión
 
+Documento histórico de v5. La continuación está descrita en [ENVIRONMENT_V6_ES.md](ENVIRONMENT_V6_ES.md).
+
 Revisión sobre [v4](ENVIRONMENT_V4_ES.md). No añade comandos al bot ni cambia `.l`. **No implementa todas las APIs de Roblox.** Completa el registro y el inventario del dump incluido, añade un subconjunto funcional de PhysicsService y corrige efectos laterales del fallback.
 
 ## Servicios del dump
