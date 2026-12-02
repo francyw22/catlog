@@ -11,7 +11,7 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
 cd v1sexy
-npm install --omit=dev
+npm ci --omit=dev
 cd ..
 ```
 
@@ -385,3 +385,7 @@ MessagingService añade suscripciones y entrega local acotada, desconexión, cop
 RunService conserva bindings de render sin ejecutarlos al registrar, permite cancelarlos/reemplazarlos por nombre y añade bindings seriales de Animation/Simulation con StepFrequency y conexiones desconectables. Siete señales de frame y sus esperas usan un reloj virtual acotado de 60 Hz.
 
 **464 tests pasados, 11 omitidos y 39 subtests pasados**, incluyendo 31 pruebas nuevas. Los límites de frames/callbacks producen estado parcial explícito; no se afirma equivalencia con el scheduler nativo ni implementación de todas las APIs. Consulta [ENVIRONMENT_V7_ES.md](ENVIRONMENT_V7_ES.md) para fases, contratos y pendientes.
+
+## Reported `.l` regression fixes
+
+See [DUMPER_FIXES_ES.md](DUMPER_FIXES_ES.md) for ContentId defaults, Markdown link intake, HTML rejection, missing Prom dependency diagnostics, offline loader status and worker shutdown fixes, including the samples that remain incomplete.

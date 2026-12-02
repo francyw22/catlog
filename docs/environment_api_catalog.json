@@ -3,7 +3,7 @@
   "kind": "complete-bundled-dump-inventory",
   "runtime_conformance_verified": false,
   "warning": "All services and declared members in the bundled dump are inventoried, not all implemented. Inherited members resolve through superclass. Handler-name matches do not prove receiver coverage or correct behavior. Dump service registration does not grant native permissions, availability, networking, or backend support. Compatibility services are not native-service claims.",
-  "engine_sha256": "550b09cb1a441db6dca64f9bcdca950ddc48412569eab851153b44498d7dbd7b",
+  "engine_sha256": "90c94a9063df28b5a277d4ee9948f9692022c9b70a2f2b6caa097cccb290b5e3",
   "dump_sha256": "df3812790c64bc5846ca43fa2ce001e5042d0fedc1ed559acbc3a76f82f9dc72",
   "summary": {
     "classes": 975,

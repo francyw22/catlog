@@ -16,7 +16,7 @@ import discord
 
 import router
 from bot.code import extract_code, FENCE, INLINE
-from bot.fetch import fetch as safe_fetch
+from bot.fetch import fetch as safe_fetch, find_urls, script_body_error
 from catlog.output import brand_lua, format_trace, prepare_output, random_name, failure_message, payload_has_code
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
@@ -150,7 +150,7 @@ async def gather_jobs(message) -> list[dict]:
                 seen.add(key)
                 jobs.append({"name": "pasted.lua", "att": None, "url": None, "code": code})
         outside_code = INLINE.sub("", FENCE.sub("", text))
-        for url in URL_RE.findall(outside_code):
+        for url in find_urls(outside_code):
             url = url.rstrip(".,)`'\"")
             if url in CMD_ENGINE or url in seen or protected_url(url):
                 continue
@@ -176,10 +176,10 @@ async def fetch_source(job) -> str:
     result = await safe_fetch(_raw_url(job['url']), max_bytes=MAX_DL, timeout=30)
     if not result.ok or result.data is None:
         raise ValueError(result.error or 'download failed')
-    body = result.data.decode('utf-8', 'surrogateescape')
-    if body.lstrip().startswith('<'):
-        raise ValueError('expected raw script, got HTML')
-    return body
+    error = script_body_error(result.data)
+    if error:
+        raise ValueError(error)
+    return result.data.decode('utf-8', 'surrogateescape')
 
 
 async def worker():

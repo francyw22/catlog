@@ -93,10 +93,31 @@ def _matches(host: str, entries: list[str]) -> bool:
     return False
 
 
+# Consume an entire Markdown link so a URL used as its label is not a
+# second download, nor preferred over its actual destination. Bare IPv6
+# literals keep their brackets for the normal SSRF validator.
+_LINKS = re.compile(
+    r'\[[^\]\n]*\]\(\s*(?P<target>https?://[^\s<>"\')]+)(?:\s+"[^"\n]*")?\s*\)'
+    r'|(?P<bare>https?://[^\s<>"\')]+)', re.I)
+
+
+def find_urls(text: str) -> list[str]:
+    """HTTP(S) destinations outside code (the caller strips code first)."""
+    return [(m.group("target") or m.group("bare")).rstrip(".,;:")
+            for m in _LINKS.finditer(text or "")]
+
+
 def find_url(text: str) -> str:
-    """The first http(s) URL in a message, or ''."""
-    match = URL_IN_TEXT.search(text or "")
-    return match.group(0).rstrip(".,;:") if match else ""
+    """The first http(s) destination in a message, or ''."""
+    return next(iter(find_urls(text)), "")
+
+
+def script_body_error(data: bytes) -> str:
+    """Reject HTML at script intake, not at general-purpose `.get` fetching."""
+    prefix = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
+    if re.match(rb"(?is)<(?:!doctype\s+html\b|html\b|head\b|body\b)", prefix):
+        return "expected a raw Lua script, but that link returned an HTML page; attach the file or use a raw link"
+    return ""
 
 
 def _bad_ip(ip: ipaddress._BaseAddress) -> bool:

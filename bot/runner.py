@@ -580,6 +580,8 @@ async def _run_backend(source, *, engine, timeout, max_output):
             return JobResult(False, status, payload, 'catlog_result.lua', [], time.monotonic()-started)
         if proc.returncode or not payload or not payload_has_code(payload):
             status = 'the selected engine could not recover source'
+            if engine == 'prom' and 'ERR_MODULE_NOT_FOUND' in log and 'luau-web' in log:
+                status = 'Prom dependency luau-web is missing; run npm ci --omit=dev --prefix v1sexy on the bot host'
             if engine == 'orvyn':
                 if 'CATLOG_ORVYN_UNSUPPORTED:' in log:
                     status = 'Orvyn build unsupported: no audited profile matches; no input code was executed'

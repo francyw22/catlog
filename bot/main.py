@@ -45,7 +45,7 @@ from catlog.engines import detect as select_engine  # noqa: E402
 from . import ui, views  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
 from .code import extract_code, has_code, FENCE, INLINE  # noqa: E402
-from .fetch import fetch, find_url  # noqa: E402
+from .fetch import fetch, find_url, script_body_error  # noqa: E402
 from .config import Config
 from .detector import best as detect_obfuscator
 from .runner import JobResult, engine_available, engine_problem, run_job
@@ -205,6 +205,9 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
         return None, "", "That filename is protected"
     if not result.ok or result.data is None:
         return None, url, result.error or "that link could not be fetched"
+    error = script_body_error(result.data)
+    if error:
+        return None, url, error
     name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
     return result.data, name, ""
 

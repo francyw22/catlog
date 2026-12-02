@@ -10488,8 +10488,8 @@ mkpx = function(hint, isroot, parent)
                 local cat = member.ValueType.Category
                 local n = member.ValueType.Name
                 if
-                    cat == "Primitive"
-                    and (n == "string" or n == "Content")
+                    (cat == "Primitive" or (cat == "DataType" and n == "ContentId"))
+                    and (n == "string" or n == "Content" or n == "ContentId")
                     and _type(v) ~= "string"
                 then
                     _err("Expected string, got " .. typeof(v))
@@ -11042,7 +11042,9 @@ get_default_property_value = function(propName, valueType, forClass)
             return 0
         end
     elseif category == "DataType" then
-        if name == "Vector3" then
+        if name == "ContentId" then
+            return ""
+        elseif name == "Vector3" then
             return Vector3.new()
         elseif name == "Vector2" then
             return Vector2.new()
@@ -17876,6 +17878,9 @@ loadstring = function(code, cname)
         end
     end
 
+    if code == "" and st._offline_request then
+        st._offline_dynamic_load = true
+    end
     if code:find("%z") then
         return nil, "binary bytecode is not supported"
     end
@@ -19136,7 +19141,7 @@ function catlog.dumpfile(inpath, outpath)
     -- If a loader cannot progress after a logged-but-unsent request, retain
     -- its source instead of passing a short execution trace off as its code.
     -- The diagnostic stays on stdout rather than inside the generated file.
-    if st._offline_request and (st._script_error or not st._dynamic_load_seen)
+    if st._offline_request and (st._script_error or not st._dynamic_load_seen or st._offline_dynamic_load)
         and not st._stellar_interaction and code:find("loadstring", 1, true) then
         local static, folded = catlog._decode_literal_chars(code)
         if not static then static = code end
@@ -19211,5 +19216,11 @@ else
     else
         print("no input file given")
     end
+end
+-- A standalone worker owns its runtime. Once the bounded virtual scheduler,
+-- diagnostics and file writes have finished, native idle jobs must not keep
+-- the CLI alive. Module imports still return the API without exiting.
+if args2[1] then
+    proc.exit(0)
 end
 return catlog

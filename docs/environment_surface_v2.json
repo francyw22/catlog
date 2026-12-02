@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "static-name-surface-inventory",
-  "engine_sha256": "550b09cb1a441db6dca64f9bcdca950ddc48412569eab851153b44498d7dbd7b",
+  "engine_sha256": "90c94a9063df28b5a277d4ee9948f9692022c9b70a2f2b6caa097cccb290b5e3",
   "runtime_conformance_verified": false,
   "warning": "Name matches do not prove implementation, receiver coverage, correct return values, privileges, or live behavior. Missing names may use aliases or other dispatch paths.",
   "summary": {
