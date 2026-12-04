@@ -1,0 +1,7 @@
+assert(type(game) == 'userdata')
+assert(type(utf8.graphemes) == 'function')
+assert(lune == nil and not pcall(require, '@lune/fs'))
+local f = loadstring('return type(utf8.graphemes), type(game), lune')
+local a,b,c = f()
+assert(a == 'function' and b == 'userdata' and c == nil)
+print('sandbox works')

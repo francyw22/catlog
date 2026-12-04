@@ -1,0 +1,6 @@
+local fs=require("@lune/fs")
+local luau=require("@lune/luau")
+local process=require("@lune/process")
+local source=fs.readFile(process.args[1])
+local ok=pcall(luau.compile,source)
+process.exit(if ok then 0 else 2)

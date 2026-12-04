@@ -1,0 +1,14 @@
+{
+  "input": "experimental.lua",
+  "bytes": 278219,
+  "sealed_bytes": 141256,
+  "useful_bytes": 355,
+  "padding_bytes": 140901,
+  "transport_checks_verified": true,
+  "stateful_custom_envelope_decoded": true,
+  "original_source_read": false,
+  "compiler_modules_imported": false,
+  "exact_source_recovered_claim": false,
+  "scope": "Known generated 7.15 format; fused operations, routes and embedded keys recoverable. Not a blind or general decompiler.",
+  "equivalent_straightline_source_emitted": true
+}

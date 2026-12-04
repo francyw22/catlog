@@ -1,0 +1,50 @@
+{
+  "input_sha256": "b763ce64cbbf9c588b88d2978e0cb04f601e1f84e4ee41a8ac8bf40a7eb4a753",
+  "input_only_sample_and_immediate_sample_extractor": true,
+  "compiler_or_original_source_read": false,
+  "production_modified": false,
+  "pc": 14,
+  "opcode": 220,
+  "operation": "add_const",
+  "operand_changed": "C",
+  "old_constant_index": 4,
+  "new_constant_index": 3,
+  "old_value": 5.0,
+  "new_value": 7.0,
+  "original_useful_bytes_changed_before_checksum_repairs": 1,
+  "only_instruction_operand_changed_before_checksum_repairs": true,
+  "transport_roundtrip_identical": true,
+  "verifier_and_handlers_edited": false,
+  "variants": {
+    "unrepaired": {
+      "path": "unrepaired.lua",
+      "bytes": 278219,
+      "sha256": "8abdbb5bcdbeb017c781311462fad4cd8acddcc32ee8dc79f78610b48d5bfa9f",
+      "program_checksum_repaired": false,
+      "envelope_checksums_repaired": false
+    },
+    "outer_only": {
+      "path": "outer_only.lua",
+      "bytes": 278215,
+      "sha256": "e7c53c28c4ffe80e510067e1d3ddaee8dbf6a838e2f06e3ff0bed59d6acaab7e",
+      "program_checksum_repaired": false,
+      "envelope_checksums_repaired": true
+    },
+    "fully_repaired": {
+      "path": "fully_repaired.lua",
+      "bytes": 278219,
+      "sha256": "9550a0ff4b736c60210b3519ee22fca12729d480c00f946c77539defadbf7afe",
+      "program_checksum_repaired": true,
+      "envelope_checksums_repaired": true
+    },
+    "invalid_register_repaired": {
+      "path": "invalid_register_repaired.lua",
+      "sha256": "bb88947069dd2ba2392565fd6a2057f0a9be96a90a5ab16107f208480daca4aa",
+      "program_checksum_repaired": true,
+      "envelope_checksums_repaired": true,
+      "invalid_operand_a": 0
+    }
+  },
+  "runtime_execution_claim": false,
+  "scope": "reviewed root-only Catmio fixture; no arbitrary code mutation guarantee"
+}

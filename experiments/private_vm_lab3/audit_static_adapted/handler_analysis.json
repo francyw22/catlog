@@ -1,0 +1,94 @@
+{
+  "173": {
+    "body": "local UlE=OGx(__audit_c);wFD[__audit_a]=wFD[__audit_b]//UlE",
+    "raw_body": "local UlE=OGx(rKM);wFD[RIG]=wFD[io]//UlE",
+    "parameters": [
+      "io",
+      "rKM",
+      "RIG"
+    ],
+    "slot": 239,
+    "kind": "BINARY_RK",
+    "operator": "//"
+  },
+  "49": {
+    "body": "local UlE=OGx(__audit_c);wFD[__audit_a]=wFD[__audit_b]-UlE",
+    "raw_body": "local UlE=OGx(Cj);wFD[Tv]=wFD[lXZM]-UlE",
+    "parameters": [
+      "lXZM",
+      "Cj",
+      "Tv"
+    ],
+    "slot": 179,
+    "kind": "BINARY_RK",
+    "operator": "-"
+  },
+  "214": {
+    "body": "rgj=wFD[__audit_a];SYb=true",
+    "raw_body": "rgj=wFD[Cfd];SYb=true",
+    "parameters": [
+      "lySV",
+      "IZpG",
+      "Cfd"
+    ],
+    "slot": 104,
+    "kind": "RETURN"
+  },
+  "220": {
+    "body": "local UlE=OGx(__audit_c);wFD[__audit_a]=wFD[__audit_b]+UlE",
+    "raw_body": "local UlE=OGx(cBl);wFD[iR]=wFD[jkG]+UlE",
+    "parameters": [
+      "jkG",
+      "cBl",
+      "iR"
+    ],
+    "slot": 78,
+    "kind": "BINARY_RK",
+    "operator": "+"
+  },
+  "93": {
+    "body": "local qJu=cCJ[__audit_b];local Sjf={[\"\\110\"]=0};for JgW=1,#qJu do if __audit_c==1 and JgW==#qJu then local Yy=wFD[qJu[JgW]];for sp=1,Yy[\"\\110\"]do Sjf[\"\\110\"]+=1;Sjf[Sjf[\"\\110\"]]=Yy[sp]end else Sjf[\"\\110\"]+=1;Sjf[Sjf[\"\\110\"]]=wFD[qJu[JgW]]end end;wFD[__audit_a]=Sjf",
+    "raw_body": "local qJu=cCJ[hks];local Sjf={[\"\\110\"]=0};for JgW=1,#qJu do if WPh==1 and JgW==#qJu then local Yy=wFD[qJu[JgW]];for sp=1,Yy[\"\\110\"]do Sjf[\"\\110\"]+=1;Sjf[Sjf[\"\\110\"]]=Yy[sp]end else Sjf[\"\\110\"]+=1;Sjf[Sjf[\"\\110\"]]=wFD[qJu[JgW]]end end;wFD[toLV]=Sjf",
+    "parameters": [
+      "hks",
+      "WPh",
+      "toLV"
+    ],
+    "slot": 159,
+    "kind": "PACK"
+  },
+  "15": {
+    "body": "bZrR=(__audit_a-1)*13",
+    "raw_body": "bZrR=(Uv-1)*13",
+    "parameters": [
+      "yWb",
+      "HPj",
+      "Uv"
+    ],
+    "slot": 241,
+    "kind": "JMP"
+  },
+  "87": {
+    "body": "wFD[__audit_a]=OGx(__audit_b)",
+    "raw_body": "wFD[TWP]=OGx(wva)",
+    "parameters": [
+      "wva",
+      "GDA",
+      "TWP"
+    ],
+    "slot": 185,
+    "kind": "CONST"
+  },
+  "61": {
+    "body": "local UlE=OGx(__audit_c);wFD[__audit_a]=wFD[__audit_b]..UlE",
+    "raw_body": "local UlE=OGx(gJu);wFD[hrJ]=wFD[vITv]..UlE",
+    "parameters": [
+      "vITv",
+      "gJu",
+      "hrJ"
+    ],
+    "slot": 127,
+    "kind": "BINARY_RK",
+    "operator": ".."
+  }
+}
