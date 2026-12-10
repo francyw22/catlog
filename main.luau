@@ -995,40 +995,41 @@ end
 local _setfenv = setfenv
 local _getfenv = getfenv
 
--- Real HTTP is intentionally available to submitted scripts. This is not an
--- isolation boundary. The host must not run untrusted code with secrets.
+-- Script HTTP uses a per-job broker, not arbitrary direct network requests.
+-- Only bounded public HTTPS GET downloads are enabled. This is NOT an OS sandbox.
 local function perform_script_http(opts)
     if (proc.env or {}).CATLOG_HTTP ~= "on" then
         return {Body="", StatusCode=0, StatusMessage="HTTP disabled", Headers={}, Success=false}
     end
-    if _type(opts) ~= "table" or _type(opts.Url) ~= "string"
-        or not opts.Url:lower():match("^https?://") then
+    if _type(opts) ~= "table" or _type(opts.Url) ~= "string" then
         return {Body="", StatusCode=0, StatusMessage="Invalid HTTP request", Headers={}, Success=false}
     end
-    -- Best-effort literal URL-path check, not a filesystem boundary.
-    local path = opts.Url:match("^[%a][%w+.-]*://[^/]+(/[^?#]*)") or ""
-    path = path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
-    for part in path:gmatch("[^/]+") do
-        if part:lower() == ".env" or part:lower() == ".main.luau" then
-            return {Body="", StatusCode=0, StatusMessage="Protected filename", Headers={}, Success=false}
-        end
+    local env = proc.env or {}
+    local broker = env.CATLOG_HTTP_BROKER
+    local token = env.CATLOG_HTTP_JOB_TOKEN
+    if _type(broker) ~= "string" or not broker:match("^http://127%.0%.0%.1:%d+/fetch$")
+        or _type(token) ~= "string" then
+        return {Body="", StatusCode=0, StatusMessage="HTTPS broker unavailable", Headers={}, Success=false}
     end
-    local env = _getfenv(0)
-    local previous = env._VERSION
-    env._VERSION = "Lune 0"
+    local runtime_env = _getfenv(0)
+    local previous = runtime_env._VERSION
+    runtime_env._VERSION = "Lune 0"
     local ok, response = _pcall(function()
-        return _require("@lune/net").request({url=opts.Url, method=opts.Method or "GET",
-            headers=opts.Headers or {}, body=opts.Body})
+        local payload = serde.encode("json", {
+            Url=opts.Url, Method=opts.Method or "GET", Body=opts.Body,
+        })
+        local result = _require("@lune/net").request({url=broker, method="POST",
+            headers={["Content-Type"]="application/json", ["X-Catlog-Job"]=token}, body=payload})
+        if result.statusCode ~= 200 then return nil end
+        return serde.decode("json", result.body)
     end)
-    env._VERSION = previous
-    if not ok or (_type(response) ~= "table" and _type(response) ~= "userdata") then
-        return {Body="", StatusCode=0, StatusMessage="HTTP request failed", Headers={}, Success=false}
+    runtime_env._VERSION = previous
+    if not ok or _type(response) ~= "table" then
+        return {Body="", StatusCode=0, StatusMessage="HTTPS download failed", Headers={}, Success=false}
     end
-    local code = response.statusCode or 0
-    return {Body=response.body or "", StatusCode=code,
-        StatusMessage=response.statusMessage or "", Headers=response.headers or {},
-        Success=code >= 200 and code < 300}
+    return response
 end
+
 local dbg = debug or {}
 local _getinfo = dbg.getinfo
 local _traceback = dbg.traceback
@@ -8214,24 +8215,15 @@ methods.RequestAsync = function(self, requestDict)
         Headers = {},
         Body = "{}",
     }
-    if (proc.env or {}).CATLOG_HTTP == "on" and url ~= "" and url:match("^https?://") then
-        local ok, net = _pcall(require, "@lune/net")
-        if ok and net then
-            local method = "GET"
-            if _type(requestDict) == "table" and requestDict.Method then
-                method = requestDict.Method
-            end
-            local req_ok, resp = _pcall(function()
-                return net.request({ url = url, method = method })
-            end)
-            if req_ok and resp then
-                st.propstore[r].Body = resp.body or "{}"
-                st.propstore[r].StatusCode = resp.statusCode or 200
-                st.propstore[r].Success = (resp.statusCode or 200) >= 200
-                    and (resp.statusCode or 200) < 300
-            end
-        end
-    end
+    local response = request({Url=url,
+        Method=_type(requestDict) == "table" and requestDict.Method or "GET",
+        Body=_type(requestDict) == "table" and requestDict.Body or nil,
+        _CatlogWrapped=true})
+    st.propstore[r].Body = response.Body
+    st.propstore[r].StatusCode = response.StatusCode
+    st.propstore[r].StatusMessage = response.StatusMessage
+    st.propstore[r].Success = response.Success
+    st.propstore[r].Headers = response.Headers
     return r
 end
 methods.GetAsync = function(self, url, nocache, headers)
@@ -8244,7 +8236,9 @@ methods.GetAsync = function(self, url, nocache, headers)
     local v = mkvar(r, "getResult")
     out(string.format('local %s = %s:GetAsync("%s")', v, pn, safestr(url)))
     st.reg[r] = v
-    return r
+    local response = request({Url=safestr(url), Method="GET", _CatlogWrapped=true})
+    if response.Success then return response.Body end
+    error("GetAsync failed: " .. _tostring(response.StatusMessage), 2)
 end
 methods.PostAsync = function(self, url, data, contentType, compress, headers)
     local pn = st.reg[self] or "HttpService"
@@ -13732,37 +13726,8 @@ local efuncs = {
     syn = nil,
     http = nil,
     request = function(opts)
-        if (proc.env or {}).CATLOG_HTTP == "on" and _type(opts) == "table" and opts.Url then
-            local ok, net = _pcall(require, "@lune/net")
-            if ok and net then
-                local req_ok, resp = _pcall(function()
-                    return net.request({
-                        url = opts.Url,
-                        method = opts.Method or "GET",
-                        headers = opts.Headers or {},
-                        body = opts.Body,
-                    })
-                end)
-                if req_ok and resp then
-                    return {
-                        Body = resp.body or "",
-                        StatusCode = resp.statusCode or 200,
-                        StatusMessage = resp.statusMessage or "OK",
-                        Headers = resp.headers or {},
-                        Success = (resp.statusCode or 200) >= 200
-                            and (resp.statusCode or 200) < 300,
-                    }
-                end
-            end
-        end
         out(string.format("request(%s)", ser(opts)))
-        return {
-            Body = "{}",
-            StatusCode = 200,
-            StatusMessage = "OK",
-            Headers = {},
-            Success = true,
-        }
+        return perform_script_http(opts)
     end,
     http_request = nil,
     setclipboard = function(data)

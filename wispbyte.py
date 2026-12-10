@@ -50,7 +50,7 @@ def load_file_settings():
         'MAX_OUTPUT_BYTES', 'CONCURRENCY', 'COOLDOWN_SECONDS',
         'SUPPORT_SERVER', 'WEBSITE', 'SOURCE_REPO', 'DOCS_URL', 'EXTRA_LINKS',
         'BOT_NO_RATELIMIT', 'GUILD_ID', 'LOG_LEVEL', 'CATLOG_DAYLIMIT_DB', 'CATLOG_DIAGNOSTICS',
-        'CATMIO_REPEAT_LIMIT',
+        'CATMIO_REPEAT_LIMIT', 'CATLOG_HTTP', 'CATLOG_FETCH', 'CATLOG_FETCH_ALLOW', 'CATLOG_FETCH_BLOCK',
     }
     loaded = {}
     for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
@@ -80,7 +80,7 @@ def startup_diagnostics():
     """Opt-in fixed benign probe. No token inheritance or user file execution."""
     env = configure_environment()
     child_env = {key: env[key] for key in ('PATH', 'PYTHONPATH', 'LUNE_BIN', 'HOOKOP_BIN', 'LUNE_LUAU_JIT', 'LD_LIBRARY_PATH') if key in env}
-    child_env.update({'CATLOG_HTTP': 'off', 'CATMIO_STELLAR_POST': '0', 'PYTHONUNBUFFERED': '1'})
+    child_env.update({'CATLOG_HTTP': 'on', 'CATMIO_STELLAR_POST': '0', 'PYTHONUNBUFFERED': '1'})
     print('[CATLOG-DIAG] Beginning fixed print-only hosting probe; no Discord token sent to this child.', flush=True)
     try:
         subprocess.run([sys.executable, '-u', '-c', DIAGNOSTIC_PROGRAM, str(ROOT)], cwd=str(ROOT), env=child_env, stdin=subprocess.DEVNULL, timeout=90, check=False)
@@ -107,8 +107,8 @@ def configure_environment(env=None):
     result.setdefault('COOLDOWN_SECONDS', '30')
     result.setdefault('PREFIX', '.l')
     result.setdefault('CATLOG_DAYLIMIT_DB', str(ROOT / 'bot_tmp' / 'daylimit.sqlite3'))
-    # Keep these disabled even if an inherited host variable enables them.
-    result['CATLOG_HTTP'] = 'off'
+    # Script HTTPS is brokered by the runner; external publishing and JIT stay off.
+    result.setdefault('CATLOG_HTTP', 'on')
     result['CATMIO_STELLAR_POST'] = '0'
     result['LUNE_LUAU_JIT'] = '0'
     return result
@@ -320,7 +320,8 @@ def main():
     if os.environ.get('CATLOG_DIAGNOSTICS') == '1':
         startup_diagnostics()
     (ROOT / 'bot_tmp').mkdir(exist_ok=True)
-    print('Starting CatLog on the server. Script HTTP and external Stellar posting are OFF.', flush=True)
+    http_state = 'ON (validated public GET only)' if os.environ.get('CATLOG_HTTP') == 'on' else 'OFF'
+    print('Starting CatLog. Script HTTPS: ' + http_state + '; external Stellar posting: OFF.', flush=True)
     print('WARNING: same-account child processes are not an OS sandbox; restrict bot channels to trusted users.', flush=True)
     # Replace this process so panel stop/restart signals reach the bot directly.
     os.execve(sys.executable, [sys.executable, '-u', str(ROOT / 'bot.py'), 'bot'], configure_environment())

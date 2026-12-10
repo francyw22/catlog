@@ -23,11 +23,12 @@ class Tests(unittest.TestCase):
     def test_defaults(self):
         env=helper.configure_environment({'PATH':'/usr/bin'})
         self.assertEqual(env['TIMEOUT'],'60');self.assertEqual(env['CONCURRENCY'],'1')
+        self.assertEqual(env['CATLOG_HTTP'],'on')
         self.assertEqual(env['MAX_DL'],'2097152');self.assertEqual(env['MAX_INPUT_BYTES'],'2097152')
         self.assertTrue(env['HOOKOP_BIN'].endswith('/lute'));self.assertTrue(env['LUNE_BIN'].endswith('/lune'))
-    def test_unsafe_inherited_switches_disabled(self):
+    def test_http_preference_preserved_and_unsafe_switches_disabled(self):
         env=helper.configure_environment({'CATLOG_HTTP':'on','CATMIO_STELLAR_POST':'1','LUNE_LUAU_JIT':'1'})
-        self.assertEqual(env['CATLOG_HTTP'],'off');self.assertEqual(env['CATMIO_STELLAR_POST'],'0');self.assertEqual(env['LUNE_LUAU_JIT'],'0')
+        self.assertEqual(env['CATLOG_HTTP'],'on');self.assertEqual(env['CATMIO_STELLAR_POST'],'0');self.assertEqual(env['LUNE_LUAU_JIT'],'0')
     def test_explicit_timeouts_preserved(self):
         env=helper.configure_environment({'TIMEOUT':'90','MAX_DL':'1048576'})
         self.assertEqual(env['TIMEOUT'],'90');self.assertEqual(env['MAX_DL'],'1048576')

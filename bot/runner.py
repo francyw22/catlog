@@ -204,6 +204,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         return await _run_backend(source, engine=engine, timeout=timeout, max_output=max_output)
     started = time.monotonic()
     workdir = Path(tempfile.mkdtemp(prefix="catlog_job_"))
+    http_broker = None
     try:
         safe_name = _safe_name(name)
         input_path = workdir / safe_name
@@ -244,6 +245,11 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         # native brk produces no stderr. The interpreter is plenty for the
         # engine's static analysis, so we always decide, never inherit.
         env = child_environment(timeout, stellar_post=stellar_post, lute_bin=lute_bin)
+        if env.get('CATLOG_HTTP') == 'on':
+            from catlog.script_http import ScriptHTTPBroker
+            http_broker = await ScriptHTTPBroker(timeout).start()
+            env['CATLOG_HTTP_BROKER'] = http_broker.url
+            env['CATLOG_HTTP_JOB_TOKEN'] = http_broker.token
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(workdir), env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -323,7 +329,11 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         return JobResult(True, "finished", payload, "catlog_result.lua",
                           recovered, time.monotonic() - started)
     finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        try:
+            if http_broker is not None:
+                await http_broker.close()
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
 
 def _safe_name(name: str) -> str:

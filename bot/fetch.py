@@ -220,10 +220,17 @@ def _text_content_type(value: str) -> bool:
     return any(value.startswith(prefix) for prefix in TEXTUAL_TYPES)
 
 
-async def fetch(url: str, *, max_bytes: int = MAX_BYTES, timeout: int = TIMEOUT) -> FetchResult:
+async def fetch(url: str, *, max_bytes: int = MAX_BYTES, timeout: float = TIMEOUT, https_only: bool = False) -> FetchResult:
     """Download ``url`` with every hop validated. Never raises."""
     current = url.strip()
     for _hop in range(MAX_REDIRECTS + 1):
+        if https_only:
+            try:
+                parts = urlsplit(current)
+                if parts.scheme != 'https' or parts.port not in (None, 443):
+                    return FetchResult(False, error='only HTTPS on port 443 is enabled')
+            except ValueError:
+                return FetchResult(False, error='that link is not a valid URL')
         problem = validate_url(current)
         if problem:
             return FetchResult(False, error=problem)

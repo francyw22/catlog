@@ -27,6 +27,9 @@ def child_environment(timeout, *, stellar_post=None, lute_bin=None):
         env["CATMIO_STELLAR_POST"] = "1"
     if lute_bin:
         env["HOOKOP_BIN"] = str(lute_bin)
+    for key in ('CATLOG_FETCH', 'CATLOG_FETCH_ALLOW', 'CATLOG_FETCH_BLOCK'):
+        if key in os.environ:
+            env[key] = os.environ[key]
     if os.environ.get("LD_LIBRARY_PATH"):
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
     return env
