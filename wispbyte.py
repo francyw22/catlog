@@ -277,7 +277,7 @@ def checks(*, credentials=False):
         if not channels or any(not value.isascii() or not value.isdigit() or int(value) <= 0 for value in channels):
             errors.append('Set CHANNEL_ID and/or CHANNEL_IDS to valid numeric channel IDs before starting.')
         if os.environ.get('CATLOG_TRUSTED_INPUTS_ONLY') != '1':
-            errors.append('Read HOSTING.md: this is not an OS sandbox. Restricted trusted-input deployment requires CATLOG_TRUSTED_INPUTS_ONLY=1.')
+            errors.append('This deployment is not an OS sandbox; restrict bot access to trusted users and inputs. Restricted trusted-input deployment requires CATLOG_TRUSTED_INPUTS_ONLY=1.')
     return errors
 
 
