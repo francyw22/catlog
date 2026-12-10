@@ -11,3 +11,9 @@ v1sexy/formatted.lua
 v1sexy/inlined.lua
 v1sexy/localified.lua
 v1sexy/igbro.lua
+
+.git/
+.python-deps/
+.tools/
+.catlog_setup.json
+.catlog-setup-*

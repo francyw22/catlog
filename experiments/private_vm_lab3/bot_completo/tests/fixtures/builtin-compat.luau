@@ -1,7 +1,0 @@
-assert(bit32.bnot(0) == 4294967295, "bit32 unsigned result")
-assert(bit32.rshift(0x80000000, 1) == 1073741824, "bit32 right shift")
-assert(bit32.lshift(1, 32) == 0, "bit32 large shift")
-assert(table.concat({"a", "b", "c", "d"}, "-", 2, 3) == "b-c", "table.concat range")
-assert(not pcall(table.concat, {false}), "table.concat rejects invalid elements")
-assert(not pcall(string.char, 256), "string.char rejects out-of-range values")
-print("builtin compatibility passed")

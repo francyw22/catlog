@@ -1,3 +1,13 @@
+# CatLog
+
+## Despliegue en X Systems / hosting con comando fijo
+
+Selecciona runtime **Python 3.12 o 3.13**, Linux x86_64/glibc, rama **main** y **Main file: `wispbyte.py`**. Ese archivo instala dependencias en el primer arranque y después inicia el bot, sin cambiar el comando del egg.
+
+Configura el token y canal de forma privada en el host, nunca en este repo. Lee **[HOSTING.md](HOSTING.md)** antes de iniciar: solo entradas de confianza, no es un sandbox. El éxito en X Systems aún requiere validación en su consola.
+
+---
+
 # Linux support
 
 This project now includes native Linux x86_64 builds of **Lune** and **Lute** instead of the original Windows `.exe` files.

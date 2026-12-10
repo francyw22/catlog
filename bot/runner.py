@@ -72,30 +72,71 @@ def _lune_bin() -> Path:
     return Path(os.environ.get("LUNE_BIN", str(LUNE)))
 
 
+def _cgroup_pids_limit():
+    """Read a provider-enforced container task limit; never modify cgroups."""
+    for path in ('/sys/fs/cgroup/pids.max', '/sys/fs/cgroup/pids/pids.max'):
+        try:
+            value = Path(path).read_text().strip()
+            if value.isascii() and value.isdigit() and 1 <= int(value) <= 512:
+                return int(value)
+        except OSError:
+            pass
+    return None
+
+
+_LIMIT_POLICY_REPORTED = False
+
+
 def _apply_limits(cpu_cap: int):
-    """preexec_fn: hard resource limits for the engine and everything it spawns.
+    """Retain resource caps without an incompatible UID-scoped NPROC cap.
 
-    Runs between fork and exec in the child, so only async-signal-safe usage
-    belongs here. The address-space cap bounds memory for runaway expansions,
-    the CPU cap kills busy loops the wall-clock timeout would only catch later,
-    and the file-size cap bounds anything the process writes.
-
-    RLIMIT_AS and RLIMIT_NPROC are skipped on Android (Termux): Bionic's
-    allocator reserves address space the cap cannot foresee, and each app uid
-    sees only its own processes. The memory budget is carried by the CPU cap,
-    the file-size cap and the wall-clock timeout there.
+    Linux RLIMIT_NPROC counts tasks for the real UID, not just this job or
+    container. A verified provider cgroup budget <=512 is used instead when
+    available. This does NOT raise inherited limits or change the host cgroup.
+    If no such budget can be verified, keep the original local NPROC=64 cap.
+    All filesystem/network isolation caveats still apply.
     """
+    global _LIMIT_POLICY_REPORTED
     android = Path('/system/bin/sh').is_file()
+    container_pids = None if android else _cgroup_pids_limit()
+    if not _LIMIT_POLICY_REPORTED:
+        LOG.warning('[CATLOG-LIMITS] process_policy=%s container_pids_max=%s address_space_bytes=%s',
+                    'android_original' if android else ('host_cgroup_and_inherited' if container_pids is not None else 'uid_nproc64_fallback'),
+                    container_pids, None if android else 4 * 1024 ** 3)
+        _LIMIT_POLICY_REPORTED = True
     def apply():
         import resource
         if not android:
             resource.setrlimit(resource.RLIMIT_AS, (4 * 1024 ** 3, 4 * 1024 ** 3))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_cap, cpu_cap))
         resource.setrlimit(resource.RLIMIT_FSIZE, (20 * 1024 ** 2, 20 * 1024 ** 2))
-        if not android:
+        if not android and container_pids is None:
             resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
     apply.__wrapped_android__ = android
+    apply.__wrapped_container_pids__ = container_pids
     return apply
+
+
+def _failure_diagnostic(engine, returncode, out=b'', err=b'', *, timed_out=False):
+    """Always report failed native jobs without logging submitted code/secrets."""
+    if not returncode and not timed_out:
+        return ''
+    error_text = err.decode('utf-8', 'replace').lower()
+    if timed_out:
+        kind = 'timeout'
+    elif 'spawn worker thread' in error_text or "can't start new thread" in error_text:
+        kind = 'thread_creation_failed'
+    elif 'memory allocation' in error_text or 'out of memory' in error_text:
+        kind = 'allocation_failure_not_proof_of_oom_kill'
+    else:
+        kind = 'nonzero_exit'
+    try:
+        signame = signal.Signals(-returncode).name if returncode is not None and returncode < 0 else 'none'
+    except ValueError:
+        signame = 'unknown'
+    LOG.warning('[CATLOG-ENGINE] engine=%s exit_code=%s signal=%s failure=%s stdout_bytes=%d stderr_bytes=%d',
+                engine, returncode, signame, kind, len(out), len(err))
+    return f'engine exited with code {returncode} ({kind})'
 
 
 # The engine writes its result inside the job directory, under a name we chose.
@@ -216,11 +257,13 @@ async def _run_job(source: bytes, *, timeout: int = 180,
             except ProcessLookupError:
                 pass
             await proc.wait()
+            _failure_diagnostic(engine, proc.returncode, timed_out=True)
             if isinstance(exc, asyncio.CancelledError):
                 raise
             data = _bounded_output(output_path, max_output)
             return JobResult(False, "the engine ran out of time", data, "result.lua", [],
                              time.monotonic() - started)
+        exit_diagnostic = _failure_diagnostic(engine, proc.returncode, out, err)
         stdout_text = out.decode("utf-8", "replace")
         stderr_text = err.decode("utf-8", "replace")
         status = redact(_status_line(stdout_text + "\n" + stderr_text))
@@ -231,7 +274,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
                              None, "", [], time.monotonic() - started)
         if proc.returncode:
             return JobResult(False,
-                             reason or status or "the engine could not complete the run",
+                             reason or status or exit_diagnostic,
                              data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
         # A script that never compiled is not a dump. Aspect writes the load
         # failure itself into the dump as a `CRASH IN LOADSTR` line (followed
@@ -499,8 +542,10 @@ async def _run_backend(source, *, engine, timeout, max_output):
             except ProcessLookupError:
                 pass
             await proc.wait()
+            _failure_diagnostic(engine, proc.returncode, timed_out=True)
             if isinstance(exc, asyncio.CancelledError): raise
             return JobResult(False, 'the engine ran out of time', None, '', [], time.monotonic()-started)
+        _failure_diagnostic(engine, proc.returncode, out, err)
         log = (out + b'\n' + err).decode('utf-8', 'replace')
         payload = _bounded_output(output, max_output) or None
         if engine == 'generic':

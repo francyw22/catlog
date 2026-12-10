@@ -1,4 +1,0 @@
-EXPERIMENTAL GENERATOR SUBSTITUTION; selected semantic/verifier suites, not full production regression
-.............................................. [ 23%]
-................................................................................................................................................... [100%]
-193 passed, 10 deselected, 239 subtests passed in 102.83s (0:01:42)
