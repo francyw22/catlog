@@ -3319,7 +3319,20 @@ end
 -- A yielding scheduler cannot interrupt a tight Luau loop on runtimes that
 -- lack debug.sethook. Keep an explicitly incomplete checkpoint so the outer
 -- process timeout can recover observations already made.
+local function flush_captured_stages()
+    -- Lune filesystem writes are asynchronous: only the host scheduler may
+    -- perform them, never a manually resumed upload coroutine.
+    local pending = st._pending_stages
+    if not pending or #pending == 0 then return end
+    st._pending_stages = {}
+    for _, item in _ipairs(pending) do
+        local ok = _pcall(fs.writeFile, item.path, item.source)
+        if not ok then _print("STAGE CAPTURE WRITE FAILED") end
+    end
+end
 local function checkpoint_trace(force)
+    if st._executing_script then return end
+    flush_captured_stages()
     if not st._checkpoint_path then return end
     local now = os.clock()
     if not force and st._checkpoint_time and now - st._checkpoint_time < 0.5 then return end
@@ -3429,7 +3442,8 @@ local function out(str, noind)
         -- __index / __newindex and some C callbacks cannot yield. Leave the
         -- checkpoint pending until a yieldable observation or scheduler turn.
         if _cor.isyieldable and _cor.isyieldable() and
-            (not st._checkpoint_time or os.clock() - st._checkpoint_time >= 0.5) then
+            (not st._checkpoint_time or os.clock() - st._checkpoint_time >= 0.5
+                or (st._pending_stages and #st._pending_stages > 0)) then
             _cor.yield("catlog_checkpoint")
         end
     else
@@ -3451,6 +3465,7 @@ local function getout()
 end
 local beautify
 local function saveout(fname)
+    flush_captured_stages()
     local raw = getout()
     if st.verbatim then
         -- verbatim mode: the file is the script's own source, byte for
@@ -17857,12 +17872,13 @@ loadstring = function(code, cname)
     if #code > 0 and #code <= 2 * 1024 * 1024 and st._stage_count < 8
         and st._stage_bytes + #code <= 4 * 1024 * 1024 and not st._stage_seen[code] then
         local number = st._stage_count + 1
-        local saved = _pcall(fs.writeFile, string.format("core/misc/stage_%03d.lua", number), code)
-        if saved then
-            st._stage_seen[code] = true
-            st._stage_count = number
-            st._stage_bytes = st._stage_bytes + #code
-        end
+        st._stage_seen[code] = true
+        st._stage_count = number
+        st._stage_bytes = st._stage_bytes + #code
+        st._pending_stages = st._pending_stages or {}
+        table.insert(st._pending_stages, {
+            path=string.format("core/misc/stage_%03d.lua", number), source=code,
+        })
     end
     local env = st._script_env or st.sandbox or _G
     -- Do not rewrite loops inside dynamically loaded source: that changes
