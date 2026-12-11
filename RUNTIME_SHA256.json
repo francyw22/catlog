@@ -18,5 +18,5 @@
   "catlog/generic/backend.py": "d3760ff8691b6691a75ca2d04cee45661280964dc47db8d2a240eec9fe25e78a",
   "catlog/output.py": "464d8207541290d41234ccf7d8bceea0f39f8a405f92efdc515e10b6dd41a090",
   "catlog/redact.py": "e7fd7380459ca7d53d73d740f1ec077bf447678a7636e328e7184466a1416233",
-  "bot/timing.py": "c39927552f9cfeb0b14b7fb5193015e89b2f211635b7bbb363cafc10ea8c1b2b"
+  "bot/timing.py": "bd688c8cf38b0fede183a79dd8472c2895535655792282ef69aed5d95f89ca9e"
 }

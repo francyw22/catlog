@@ -62,16 +62,16 @@ class DeliveryTimer:
         now = self.ended if self.ended is not None else time.monotonic()
         elapsed = clock(now - self.started)
         if self.ended is not None:
-            remaining = '00:00' if self.success else 'no disponible'
+            remaining = '00:00' if self.success else 'Unavailable'
         elif self.predicted is None:
-            remaining = 'calculando'
+            remaining = 'Calculating…'
         elif self.predicted <= now:
             # Never count to zero while a file still has not been delivered,
             # or invent a new deadline when the sample-based ETA was exceeded.
-            remaining = 'recalculando'
+            remaining = 'Recalculating…'
         else:
             remaining = '~' + clock(max(1, self.predicted - now))
-        return f'⏱ {elapsed} transcurridos · Restante estimado: {remaining}'
+        return f'⏱ Elapsed: {elapsed} · Estimated remaining: {remaining}'
 
     async def _run(self):
         try:

@@ -17,7 +17,7 @@ class CounterTests(unittest.TestCase):
         with patch.object(timing.time, 'monotonic', return_value=100):
             counter=timing.DeliveryTimer(None)
         with patch.object(timing.time, 'monotonic', return_value=112):
-            self.assertEqual(counter.text(), '⏱ 00:12 transcurridos · Restante estimado: calculando')
+            self.assertEqual(counter.text(), '⏱ Elapsed: 00:12 · Estimated remaining: Calculating…')
 
     def test_countdown_uses_duration_history(self):
         timing._SAMPLES.extend([10,20,30])
@@ -34,7 +34,7 @@ class CounterTests(unittest.TestCase):
         with patch.object(timing.time, 'monotonic', return_value=0):
             counter=timing.DeliveryTimer(None)
         with patch.object(timing.time, 'monotonic', return_value=20):
-            self.assertIn('recalculando',counter.text())
+            self.assertIn('Recalculating…',counter.text())
             self.assertNotIn('~00:00',counter.text())
 
     def test_group_completes_only_after_all_files(self):
@@ -46,7 +46,7 @@ class CounterTests(unittest.TestCase):
             self.assertIsNone(counter.ended)
             counter.finish_one()
         with patch.object(timing.time, 'monotonic', return_value=30):
-            self.assertEqual(counter.text(),'⏱ 00:10 transcurridos · Restante estimado: 00:00')
+            self.assertEqual(counter.text(),'⏱ Elapsed: 00:10 · Estimated remaining: 00:00')
         self.assertEqual(list(timing._SAMPLES),[5])
         counter.finish_one()
         self.assertEqual(list(timing._SAMPLES),[5])
@@ -55,7 +55,7 @@ class CounterTests(unittest.TestCase):
         counter=timing.DeliveryTimer(None)
         counter.activate()
         counter.finish_one(False)
-        self.assertIn('no disponible',counter.text())
+        self.assertIn('Unavailable',counter.text())
         self.assertFalse(timing._SAMPLES)
 
     def test_samples_bounded_and_anonymous(self):
