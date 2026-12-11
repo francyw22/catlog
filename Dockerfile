@@ -2,7 +2,6 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Runtime deps: lune (Luau), node (Prometheus deobfuscator), lua (Prometheus obfuscator)
 ARG LUNE_VERSION=0.8.9
 ARG NODE_MAJOR=20
 RUN apt-get update \
@@ -16,23 +15,17 @@ RUN apt-get update \
  && apt-get purge -y gnupg && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/*
 
-# Install lute (hookOp executor)
-# Copy the native Linux Lute binary supplied at the repository root.
 COPY lute ./lute
 RUN chmod +x /app/lute
 
-# Python deps
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Node deps for the Prometheus deobfuscator
 COPY v1sexy/package.json v1sexy/package-lock.json ./v1sexy/
 RUN cd v1sexy && npm ci --omit=dev
 
-# Copy the rest of the project
 COPY . .
 
-# Default env vars (override via docker run -e or docker-compose)
 ENV HOOKOP_BIN=/app/lute CATLOG_HTTP=off LUNE_BIN=/usr/local/bin/lune
 
 RUN useradd --uid 10001 --create-home catlog \

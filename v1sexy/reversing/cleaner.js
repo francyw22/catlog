@@ -1,4 +1,4 @@
-// makes the output cleaner
+ 
 
 const {
     is,
@@ -25,7 +25,7 @@ module.exports = (output, identifiers, dontLocalify = new Set()) => {
         Parameters
     } = identifiers
 
-    const Registry = Object.create(null) // for RegTable
+    const Registry = Object.create(null)  
     let RegId = 0;
 
     const collectNodesInOrder = (root, predicate) => {
@@ -66,11 +66,11 @@ module.exports = (output, identifiers, dontLocalify = new Set()) => {
         }
     }
 
-    /*
-    unpack({
-        select(4, unpack(L))
-    })
-    */
+    
+
+
+
+
 
     const VarargTemplate = {
         type: "CallExpression",
@@ -139,47 +139,47 @@ module.exports = (output, identifiers, dontLocalify = new Set()) => {
         Object.assign(call, args)
     }
 
-    /*for (let func of search(output, "FunctionDeclaration")) {
-        const params = searchIs(func.body, {
-            type: "IndexExpression",
-            base: FunctionParams,
-            index: {
-                type: "NumericLiteral"
-            }
-        })
+    
 
-        let max;
 
-        for (let x of params) {
-            const val = x.index.value
-            if (!max || val > max) max = val
 
-            Clear(x)
-            Object.assign(x, GetId(val))
-        }
 
-        for (let i of searchIs(func.body, SelectTemplate)) {
-            const from = i.arguments[0].value - (max ?? 1)
 
-            if (from == 1) {
-                Clear(i)
-                i.type = "VarargLiteral", i.raw = "...", i.value = "..."
-            } else
-                i.arguments[0].value = from, i.arguments[0].raw = '' + from
-        }
 
-        if (!max) continue
 
-        const args = []
-        for (let i = 0; i < max; i++)
-            args.push(GetId(i + 1))
 
-        func.parameters = [...args, {
-            type: "VarargLiteral",
-            raw: "...",
-            value: "..."
-        }]
-    }*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     for (let func of query(output, "FunctionDeclaration")) {
         const params = query(func.body, {
@@ -188,7 +188,7 @@ module.exports = (output, identifiers, dontLocalify = new Set()) => {
             index: {
                 type: "NumericLiteral"
             }
-        }, { outsideOf: "FunctionDeclaration" }) // so nested funcs dont break
+        }, { outsideOf: "FunctionDeclaration" })  
 
         let max;
 
@@ -243,7 +243,7 @@ module.exports = (output, identifiers, dontLocalify = new Set()) => {
         }
     }
 
-    // Registers
+     
 
     const Registers = collectNodesInOrder(output, (expression) =>
         is(expression, {
@@ -296,7 +296,7 @@ module.exports = (output, identifiers, dontLocalify = new Set()) => {
         }
     }
 
-    // Indexes
+     
 
     indexCleaner(output, Env)
 

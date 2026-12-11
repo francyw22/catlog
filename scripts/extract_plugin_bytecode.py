@@ -75,8 +75,8 @@ def parse(model: bytes) -> list[dict]:
             raise ValueError('truncated or oversized chunk')
         raw = model[offset:offset + size]
         offset += size
-        # Only decode the chunks needed for this inventory. Other chunk types
-        # contain hierarchy, signatures, properties, etc. and are not changed.
+         
+         
         if tag not in (b'INST', b'PROP', b'END\x00'):
             continue
         data = decode_chunk(raw, unpacked) if compressed else raw
@@ -87,7 +87,7 @@ def parse(model: bytes) -> list[dict]:
         if tag == b'INST':
             name, pos = read_string(data, pos)
             if pos >= len(data): raise ValueError('truncated INST header')
-            pos += 1  # service flag
+            pos += 1   
             count, pos = read_u32(data, pos)
             if cid in classes or count > MAX_COUNT:
                 raise ValueError('duplicate class or excessive instance count')
@@ -138,8 +138,8 @@ def extract(path: Path, output: Path) -> dict:
     records = []
     for item in scripts:
         content = item.pop('content')
-        # 0x1d is ProtectedString in the sample; the first byte is the Luau
-        # bytecode version there. Do not infer arbitrary versions are text.
+         
+         
         binary = item['property_type'] == 0x1d
         filename = f"{item['class_id']:03d}-{item['index']:06d}." + ('luau-bytecode' if binary else 'lua')
         (output / filename).write_bytes(content)

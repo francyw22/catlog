@@ -59,7 +59,7 @@ def custom64(data):
 def extract(source,tokens):
     if not all(str(v) in source for v in (1634760805,857760878,2036477234,1797285236)):
         return []
-    # Exact token pattern: samevariable = decoder(samevariable, {bytes}, {bytes}).
+     
     keys=[]
     for i in range(len(tokens)-8):
         ts=tokens
@@ -86,7 +86,7 @@ def extract(source,tokens):
                 p+=1
         if len(arrays)==2 and p<len(ts) and ts[p].text==')': keys.append(tuple(arrays))
         if len(keys)>=2: break
-    # This rolling integrity check is optional; never call it authentication.
+     
     expected=[int(x) for x in re.findall(r'if\s+__rh\s*~=\s*(\d+)\s+then\s+return\s+nil',source)]
     if len(expected)!=1: return []
     results=[]

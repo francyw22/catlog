@@ -25,7 +25,7 @@ def failure_reason(status: str = '', raw: bytes = b'', *, bootstrap_only=False) 
         match = re.search(pattern, status)
         if match:
             return match.group(0)
-    # Inspect only an actual terminal engine comment, not text inside code.
+     
     tail = raw[-512:].splitlines()
     timeout_line = tail[-1].strip() if tail else b''
     match = re.fullmatch(rb'-- timed out after ([0-9]{1,6})s', timeout_line)
@@ -109,8 +109,8 @@ def _statement_end(tokens, end: int, source: str) -> bool:
         return True
     if tokens[end].text == ';':
         return True
-    # Do not remove a declaration whose call is continued by an operator,
-    # indexing, method access, or another argument list on the next line.
+     
+     
     gap = source[tokens[end - 1].end:tokens[end].start]
     return ('\n' in gap and tokens[end].kind == 'name'
             and tokens[end].text not in {'and', 'or'})
@@ -123,9 +123,9 @@ def strip_unused_packed_prefix(raw: bytes) -> tuple[bytes, bool, bool]:
     If a buffer identifier is used anywhere else, retain the declaration.
     Return (remaining trace, prefix removed, remaining code exists).
     """
-    # A removable declaration MUST contain these identifiers. Most clean
-    # traces do not; a bytes search avoids constructing hundreds of thousands
-    # of tokens just to discover that no packed buffer prefix exists.
+     
+     
+     
     if b'buffer' not in raw or b'fromstring' not in raw:
         return raw, False, payload_has_code(raw)
     try:
@@ -162,8 +162,8 @@ def strip_unused_packed_prefix(raw: bytes) -> tuple[bytes, bool, bool]:
         edits.append((group[0].start, tokens[end - 1].end))
         removed_tokens.update(range(cursor, end))
         cursor = end
-        # The standalone, unused traceback following this bootstrap is only
-        # a tracing observation; never remove a value consumed by other code.
+         
+         
         debug = tokens[cursor:cursor + 5]
         if ([t.text for t in debug] == ['debug', '.', 'traceback', '(', ')']
                 and _statement_end(tokens, cursor + 5, source)):

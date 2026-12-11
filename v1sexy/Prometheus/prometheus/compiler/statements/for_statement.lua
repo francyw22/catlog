@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- for_statement.lua
---
--- This Script contains the statement handler for the ForStatement
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local util = require("prometheus.util");
@@ -51,9 +51,9 @@ return function(self, statement, funcDepth)
 
     scope = checkBlock.scope;
 
-    -- x = x + y or x = y + x instead of just x = x + y.
-    --> NEW: In an attempt to thwart deobfuscations, despite this being a simple comparison... Shuffling these causes problems for decompilers.
-    --> NOTE: This isn't unstable code, I've tested it multiple times.
+     
+     
+     
 
     local shuffledRegs = util.shuffle({currentReg, incrementReg});
     self:addStatement(self:setRegister(scope, currentReg, Ast.AddExpression(self:register(scope, shuffledRegs[1]), self:register(scope, shuffledRegs[2]))), {currentReg}, {shuffledRegs[1], shuffledRegs[2]}, false);

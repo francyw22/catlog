@@ -1,11 +1,11 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- presets.lua
---
--- This Script provides the predefined obfuscation presets for Prometheus
+ 
+ 
+ 
+ 
+ 
 
 return {
-	-- Minifies your code. Does not obfuscate it. No performance loss.
+	 
 	["minify"] = {
 		LuaVersion = "Lua51",
 		VarNamePrefix = "",
@@ -15,7 +15,7 @@ return {
 		Steps = {},
 	},
 
-	-- Weak obfuscation. Very readable, low performance loss.
+	 
 	["weak"] = {
 		LuaVersion = "Lua51",
 		VarNamePrefix = "",
@@ -54,7 +54,7 @@ return {
 		},
 	},
 
-	-- Medium obfuscation. Moderate obfuscation, moderate performance loss.
+	 
 	["medium"] = {
 		LuaVersion = "Lua51",
 		VarNamePrefix = "",
@@ -62,7 +62,7 @@ return {
 		PrettyPrint = false,
 		Seed = 0,
 		Steps = {
-			--{ Name = "EncryptStrings", Settings = {} },
+			 
 			{
 				Name = "AntiTamper",
 				Settings = {
@@ -115,7 +115,7 @@ return {
 		},
 	},
 
-	-- Strong obfuscation, high performance loss.
+	 
 	["strong"] = {
 		LuaVersion = "Lua51",
 		VarNamePrefix = "",

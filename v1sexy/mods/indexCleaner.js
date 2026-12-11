@@ -7,7 +7,7 @@ const {
 const query = require("../mods/query");
 
 module.exports = (output, Env) => {
-    for (let idx of query(output, "IndexExpression"/*, { dontTouch: new Set() }*/)) {
+    for (let idx of query(output, "IndexExpression" )) {
 			const key = idx.index,
 				oldbase = idx.base,
 				isEnv = oldbase.type == "Identifier" && (oldbase.name == Env.name || oldbase.name == "Env");

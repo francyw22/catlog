@@ -66,10 +66,10 @@ class Config:
     cooldown_seconds: int
     log_level: str
     extra_links: tuple[str, ...] = field(default_factory=tuple)
-    # Users listed here skip the cooldown and the one-job-at-a-time guard
-    # (they still share the global concurrency cap). Read from
-    # BOT_NO_RATELIMIT (comma-separated Discord user ids); the repository
-    # owner is always included so the bot can never lock them out of it.
+     
+     
+     
+     
     no_ratelimit_ids: frozenset[int] = field(default_factory=frozenset)
     channel_ids: frozenset[int] = field(default_factory=frozenset)
 
@@ -93,8 +93,8 @@ class Config:
             website=os.environ.get("WEBSITE", "").strip(),
             source_repo=os.environ.get("SOURCE_REPO", "").strip(),
             docs_url=os.environ.get("DOCS_URL", "").strip(),
-            # Byte limits accept MiB-scale values (Discord attachments are up to
-            # 25 MB); each has its own range so the defaults themselves validate.
+             
+             
             max_input_bytes=_int("MAX_INPUT_BYTES", 4 * _MIB, 1024, 64 * _MIB),
             max_output_bytes=_int("MAX_OUTPUT_BYTES", 8 * _MIB, 1024, 64 * _MIB),
             job_timeout=_int("JOB_TIMEOUT", 180, 10, 1800),

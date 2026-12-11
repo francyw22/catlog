@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- AntiTamper.lua
---
--- This Script provides an Obfuscation Step, that breaks the script, when someone tries to tamper with it.
+ 
+ 
+ 
+ 
+ 
 
 local Step = require("prometheus.step")
 local RandomStrings = require("prometheus.randomStrings")
@@ -62,10 +62,10 @@ local function generateSanityCheck()
 		else
 			addCode("        elseif i == %d then\n", i)
 
-			--[[
-                Basically, even iterations are used to assign a new sanity check value,
-                and odd iterations are used to validate the previous sanity check value.
-            ]]
+			
+
+
+
 			if i % 2 == 0 then
 				generateAssignment(i)
 			else

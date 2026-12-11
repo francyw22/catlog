@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import discord
 
-BRAND = 0x5865F2          # discord blurple
+BRAND = 0x5865F2           
 OK = 0x2ECC71
 WARN = 0xE67E22
 BAD = 0xE74C3C

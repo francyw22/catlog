@@ -66,7 +66,7 @@ def decode(source: str):
         register_builtins=False,
         max_memory=384 * 1024 * 1024,
     )
-    # No host libraries or Python objects are available to the trusted template.
+     
     lua.execute(
         b"os=nil;io=nil;package=nil;require=nil;dofile=nil;loadfile=nil;python=nil"
     )

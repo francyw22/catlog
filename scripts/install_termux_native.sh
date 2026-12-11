@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Experimental native Android ARM64 setup. Does not install or use Debian/proot.
-# The pinned Lune binary is a THIRD-PARTY fork, not an official Lune release.
+ 
+ 
 set -eu
 
 if [ "${1:-}" != "--accept-third-party-lune" ]; then
@@ -34,7 +34,7 @@ tmp=$(mktemp -d "${TMPDIR:-$PREFIX_/tmp}/catlog-native.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 curl -fL --retry 2 "$URL" -o "$tmp/lune.tar.gz"
 printf '%s  %s\n' "$SHA" "$tmp/lune.tar.gz" | sha256sum -c -
-# Extract the one expected path only, not arbitrary archive paths.
+ 
 tar -xzf "$tmp/lune.tar.gz" -C "$tmp" lune
 chmod 700 "$tmp/lune"
 export LD_LIBRARY_PATH="$PREFIX_/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

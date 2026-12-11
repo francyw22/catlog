@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- enums.lua
---
--- This Script provides some enums used by the Obfuscator.
+ 
+ 
+ 
+ 
+ 
 
 local Enums = {};
 

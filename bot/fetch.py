@@ -42,10 +42,10 @@ MAX_REDIRECTS = 3
 TIMEOUT = 25
 USER_AGENT = "CatLog/1.0 (+script fetcher)"
 
-# Services whose whole purpose is to tell you the caller's IP (or geolocate it,
-# or log it). Fetching one turns `.get` into "what is my server's address, and
-# where is it". The list cannot be complete - anyone can run their own - which
-# is why it is combined with the allowlist and the documentation below.
+ 
+ 
+ 
+ 
 ECHO_HOSTS = {
     "ipinfo.io", "ipify.org", "ifconfig.me", "ifconfig.co", "icanhazip.com",
     "ip-api.com", "ipapi.co", "ipwho.is", "ipwhois.app", "myip.com", "myip.io",
@@ -56,7 +56,7 @@ ECHO_HOSTS = {
     "geoip.co", "ipgeolocation.io", "db-ip.com", "ipinfo.co", "seeip.org",
     "ident.me", "v4.ident.me", "monip.org", "ipfingerprints.com",
 }
-ECHO_PATHS = ("/ip", "/json", "/geoip", "/cdn-cgi/trace")   # only for the hosts above
+ECHO_PATHS = ("/ip", "/json", "/geoip", "/cdn-cgi/trace")    
 
 BLOCKED_NAMES = {"localhost", "localhost.localdomain", "ip6-localhost", "metadata",
                  "metadata.google.internal", "instance-data"}
@@ -70,8 +70,8 @@ URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')]+", re.I)
 class FetchResult:
     ok: bool
     data: bytes | None = None
-    url: str = ""                 # the URL that finally answered
-    error: str = ""               # a fixed sentence, safe to show a user
+    url: str = ""                  
+    error: str = ""                
     status: int = 0
 
 
@@ -93,9 +93,9 @@ def _matches(host: str, entries: list[str]) -> bool:
     return False
 
 
-# Consume an entire Markdown link so a URL used as its label is not a
-# second download, nor preferred over its actual destination. Bare IPv6
-# literals keep their brackets for the normal SSRF validator.
+ 
+ 
+ 
 _LINKS = re.compile(
     r'\[[^\]\n]*\]\(\s*(?P<target>https?://[^\s<>"\')]+)(?:\s+"[^"\n]*")?\s*\)'
     r'|(?P<bare>https?://[^\s<>"\')]+)', re.I)
@@ -158,7 +158,7 @@ def validate_url(url: str) -> str:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return ""                                    # a name: checked when resolved
+        return ""                                     
     if _bad_ip(ip):
         return "that link points to a private address, which this bot will not fetch"
     return ""

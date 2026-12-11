@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- colors.lua
---
--- This Script provides a simple method for syntax highlighting of Lua code
+ 
+ 
+ 
+ 
+ 
 
 local keys = {
 	reset = 0,

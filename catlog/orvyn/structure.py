@@ -99,7 +99,7 @@ def structure(fid, fn, all_lowered):
                         natural.add(p)
                         todo.append(p)
             loops.setdefault(v, set()).update(natural)
-    # Every node must reach the synthetic return for ordinary postdominance.
+     
     reverse = graph.reverse(copy=True)
     if EXIT not in graph:
         raise StructureError("no return")

@@ -1,11 +1,11 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- ConstantArray.lua
---
--- This Script provides a Simple Obfuscation Step that wraps the entire Script into a function
+ 
+ 
+ 
+ 
+ 
 
--- TODO: Wrapper Functions
--- TODO: Proxy Object for indexing: e.g: ARR[X] becomes ARR + X
+ 
+ 
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");
@@ -642,9 +642,9 @@ function ConstantArray:apply(ast, pipeline)
 	self.constants = {};
 	self.lookup = {};
 
-	-- Extract Constants
+	 
 	visitast(ast, nil, function(node, data)
-		-- Apply only to some nodes
+		 
 		if math.random() <= self.Treshold then
 			node.__apply_constant_array = true;
 			if node.kind == AstKind.StringExpression then
@@ -659,7 +659,7 @@ function ConstantArray:apply(ast, pipeline)
 		end
 	end);
 
-	-- Shuffle Array
+	 
 	if self.Shuffle then
 		self.constants = util.shuffle(self.constants);
 		self.lookup = {};
@@ -668,12 +668,12 @@ function ConstantArray:apply(ast, pipeline)
 		end
 	end
 
-	-- Set Wrapper Function Offset
+	 
 	self.wrapperOffset = math.random(-self.MaxWrapperOffset, self.MaxWrapperOffset);
 	self.wrapperId = self.rootScope:addVariable();
 
 	visitast(ast, function(node, data)
-		-- Add Local Wrapper Functions
+		 
 		if self.LocalWrapperCount > 0 and node.kind == AstKind.Block and node.isFunctionBlock and math.random() <= self.LocalWrapperTreshold then
 			local id = node.scope:addVariable()
 			data.functionData.local_wrappers = {
@@ -703,7 +703,7 @@ function ConstantArray:apply(ast, pipeline)
 			data.functionData.__used = true;
 		end
 	end, function(node, data)
-		-- Actually insert Statements to get the Constant Values
+		 
 		if node.__apply_constant_array then
 			if node.kind == AstKind.StringExpression then
 				return self:getConstant(node.value, data);
@@ -715,7 +715,7 @@ function ConstantArray:apply(ast, pipeline)
 			node.__apply_constant_array = nil;
 		end
 
-		-- Insert Local Wrapper Declarations
+		 
 		if self.LocalWrapperCount > 0 and node.kind == AstKind.Block and node.isFunctionBlock and data.functionData.local_wrappers and data.functionData.__used then
 			data.functionData.__used = nil;
 			local elems = {};
@@ -740,7 +740,7 @@ function ConstantArray:apply(ast, pipeline)
 
 				local addSubArg;
 
-				-- Create add and Subtract code
+				 
 				if offset < 0 then
 					addSubArg = Ast.SubExpression(Ast.VariableExpression(funcScope, arg), Ast.NumberExpression(-offset));
 				else
@@ -777,23 +777,23 @@ function ConstantArray:apply(ast, pipeline)
 	self:addDecodeCode(ast);
 
 	local steps = util.shuffle({
-		-- Add Wrapper Function Code
+		 
 		function()
 			local funcScope = Scope:new(self.rootScope);
-			-- Add Reference to Array
+			 
 			funcScope:addReferenceToHigherScope(self.rootScope, self.arrId);
 
 			local arg = funcScope:addVariable();
 			local addSubArg;
 
-			-- Create add and Subtract code
+			 
 			if self.wrapperOffset < 0 then
 				addSubArg = Ast.SubExpression(Ast.VariableExpression(funcScope, arg), Ast.NumberExpression(-self.wrapperOffset));
 			else
 				addSubArg = Ast.AddExpression(Ast.VariableExpression(funcScope, arg), Ast.NumberExpression(self.wrapperOffset));
 			end
 
-			-- Create and Add the Function Declaration
+			 
 			table.insert(ast.body.statements, 1, Ast.LocalFunctionDeclaration(self.rootScope, self.wrapperId, {
 				Ast.VariableExpression(funcScope, arg)
 			}, Ast.Block({
@@ -805,12 +805,12 @@ function ConstantArray:apply(ast, pipeline)
 				});
 			}, funcScope)));
 
-			-- Resulting Code:
-			-- function xy(a)
-			-- 		return ARR[a - 10]
-			-- end
+			 
+			 
+			 
+			 
 		end,
-		-- Rotate Array and Add unrotate code
+		 
 		function()
 			if self.Rotate and #self.constants > 1 then
 				local shift = math.random(1, #self.constants - 1);
@@ -825,7 +825,7 @@ function ConstantArray:apply(ast, pipeline)
 		f();
 	end
 
-	-- Add the Array Declaration
+	 
 	table.insert(ast.body.statements, 1, Ast.LocalVariableDeclaration(self.rootScope, {self.arrId}, {self:createArray()}));
 
 	self.rootScope = nil;

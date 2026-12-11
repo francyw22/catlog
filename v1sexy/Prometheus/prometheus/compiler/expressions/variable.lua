@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- variable.lua
---
--- This Script contains the expression handler for the VariableExpression
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 

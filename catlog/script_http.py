@@ -87,9 +87,9 @@ class ScriptHTTPBroker:
                 return self.response(message='Job HTTP budget exhausted')
             self.requests += 1
             try:
-                # Existing fetcher checks every DNS result, pins the connection,
-                # blocks private destinations and revalidates every redirect.
-                # Arbitrary script headers, cookies and request bodies are NOT sent.
+                 
+                 
+                 
                 result = await asyncio.wait_for(
                     fetch(url, max_bytes=budget, timeout=min(10, remaining), https_only=True),
                     timeout=min(10, remaining))

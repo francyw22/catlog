@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- statements.lua
---
--- This Script contains the statement handlers: exports handler table keyed by AstKind.
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local AstKind = Ast.AstKind;
@@ -29,7 +29,7 @@ handlers[AstKind.ForInStatement] = requireStatement("for_in_statement");
 handlers[AstKind.BreakStatement] = requireStatement("break_statement");
 handlers[AstKind.ContinueStatement] = requireStatement("continue_statement");
 
--- Compound statements share one handler
+ 
 local compoundHandler = requireStatement("compound");
 handlers[AstKind.CompoundAddStatement] = compoundHandler;
 handlers[AstKind.CompoundSubStatement] = compoundHandler;

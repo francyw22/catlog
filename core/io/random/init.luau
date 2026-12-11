@@ -1,7 +1,7 @@
--- PCG XSH-RR with independent state. Multiplication uses 16-bit limbs so the
--- intermediate arithmetic remains exact on Luau doubles. Compatible with the
--- Luau math.random PCG seeding/mapping for 32-bit intervals; not certified as
--- identical to every Roblox Random implementation or every 64-bit interval.
+ 
+ 
+ 
+ 
 local b = bit32
 local BASE = 4294967296
 local MULT_LO = 0x4c957f2d
@@ -28,7 +28,7 @@ local function step(state)
     local newLo = prodLo + INCREMENT
     state.lo = newLo % BASE
     state.hi = (carry + a + c + math.floor(newLo / BASE)) % BASE
-    -- ((old >> 18) xor old) >> 27, retaining its low 32 bits.
+     
     local shiftedLo = b.bor(b.rshift(lo, 18), b.lshift(hi, 14))
     local shiftedHi = b.rshift(hi, 18)
     local xorLo, xorHi = b.bxor(shiftedLo, lo), b.bxor(shiftedHi, hi)
@@ -70,7 +70,7 @@ function methods:NextInteger(min, max)
     local state = get(self)
     if range <= BASE then
         local draw = step(state)
-        -- range == 2^32 cannot be represented as a 32-bit multiplier.
+         
         if range == BASE then return min + draw end
         local _, high = mul32(draw, range)
         return min + high

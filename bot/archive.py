@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from catlog.file_policy import protected_name
 
-PER_FILE = 2 * 1024 * 1024          # 2 MB of text is already a huge script
+PER_FILE = 2 * 1024 * 1024           
 TOTAL = 6 * 1024 * 1024
 MAX_FILES = 40
 SCRIPT_SUFFIXES = (".lua", ".luau", ".txt")
@@ -33,7 +33,7 @@ SCRIPT_SUFFIXES = (".lua", ".luau", ".txt")
 
 @dataclass
 class Entry:
-    name: str                       # safe, normalised, no directories outside
+    name: str                        
     text: str
     size: int
 
@@ -73,14 +73,14 @@ def _safe_member(name: str) -> str | None:
     """Normalise a member name, or None if it tries to leave the archive."""
     if not name or "\x00" in name:
         return None
-    cleaned = name.replace("\\", "/")          # backslash is a separator on Windows
+    cleaned = name.replace("\\", "/")           
     if cleaned.startswith("/") or cleaned.startswith("~"):
         return None
     parts = []
     for part in cleaned.split("/"):
         if part in ("", "."):
             continue
-        if part == ".." or part.endswith(":"):  # traversal or drive letter
+        if part == ".." or part.endswith(":"):   
             return None
         parts.append(part)
     if not parts:
@@ -138,7 +138,7 @@ def read_zip(data: bytes) -> Archive:
                 archive.skipped.append("archive has more entries than the scan limit; the rest were not examined")
 
     main = archive.pick_main()
-    if main is not None:                       # entry point first, deterministic order
+    if main is not None:                        
         archive.entries.sort(key=lambda e: (e.name != main.name, e.name))
     else:
         archive.entries.sort(key=lambda e: e.name)

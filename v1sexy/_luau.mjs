@@ -1,6 +1,6 @@
 const { LuauState, Mutable } = await import("luau-web");
 
-const Mutated = Mutable([10, 20, 30]); // array, not object
+const Mutated = Mutable([10, 20, 30]);  
 
 const State = await LuauState.createAsync({
     print: (...args) => console.log(...args)

@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- emit.lua
---
--- This Script contains the container function body emission for the compiler.
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local Scope = require("prometheus.scope");
@@ -54,7 +54,7 @@ return function(Compiler)
             return false;
         end
 
-        -- Avoid merging vararg/call assignments because they can affect multi-return behavior.
+         
         local function hasUnsafeRhs(rhsList)
             for _, rhsExpr in ipairs(rhsList) do
                 if type(rhsExpr) ~= "table" then
@@ -76,8 +76,8 @@ return function(Compiler)
         local bReads = type(statB.reads) == "table" and statB.reads or {};
         local bWrites = type(statB.writes) == "table" and statB.writes or {};
 
-        -- Allow merging even if one statement has no writes (e.g., x = o(x) style assignments)
-        -- Only require that at least one of them has writes
+         
+         
         if not hasAnyEntries(aWrites) and not hasAnyEntries(bWrites) then
             return false;
         end
@@ -208,15 +208,15 @@ return function(Compiler)
 
         table.sort(blocks, function(a, b) return a.id < b.id end);
 
-        -- Build a strict threshold condition between adjacent block IDs.
-        -- Using a midpoint avoids exact-id comparisons while preserving dispatch.
+         
+         
         local function buildBlockThresholdCondition(scope, leftId, rightId, useAndOr)
             local bound = math.floor((leftId + rightId) / 2);
             local posExpr = self:pos(scope);
             local boundExpr = Ast.NumberExpression(bound);
 
             if useAndOr then
-                -- Kept for compatibility with caller variations.
+                 
                 return Ast.LessThanExpression(posExpr, boundExpr);
             else
                 local variant = math.random(1, 2);
@@ -228,9 +228,9 @@ return function(Compiler)
             end
         end
 
-        -- Build an elseif chain for a range of blocks
+         
         local function buildElseifChain(tb, l, r, pScope)
-            -- Handle invalid range by returning an empty block
+             
             if r < l then
                 local emptyScope = Scope:new(pScope);
                 return Ast.Block({}, emptyScope);
@@ -238,23 +238,23 @@ return function(Compiler)
 
             local len = r - l + 1;
 
-            -- For single block
+             
             if len == 1 then
                 tb[l].block.scope:setParent(pScope);
                 return tb[l].block;
             end
 
-            -- For small ranges, use elseif chain
+             
             if len <= 4 then
                 local ifScope = Scope:new(pScope);
                 local elseifs = {};
 
-                -- First block uses the first midpoint threshold
+                 
                 tb[l].block.scope:setParent(ifScope);
                 local firstCondition = buildBlockThresholdCondition(ifScope, tb[l].id, tb[l + 1].id, false);
                 local firstBlock = tb[l].block;
 
-                -- Middle blocks use their upper midpoint threshold
+                 
                 for i = l + 1, r - 1 do
                     tb[i].block.scope:setParent(ifScope);
                     local condition = buildBlockThresholdCondition(ifScope, tb[i].id, tb[i + 1].id, false);
@@ -264,7 +264,7 @@ return function(Compiler)
                     });
                 end
 
-                -- Last block becomes else
+                 
                 tb[r].block.scope:setParent(ifScope);
                 local elseBlock = tb[r].block;
 
@@ -273,33 +273,33 @@ return function(Compiler)
                 }, ifScope);
             end
 
-            -- For larger ranges, use binary split with and/or chaining
+             
             local mid = l + math.ceil(len / 2);
             local leftMaxId = tb[mid - 1].id;
             local rightMinId = tb[mid].id;
-            -- Float-safe split: any bound strictly between adjacent IDs works.
-            -- Midpoint avoids integer-only math.random(min, max) behavior.
+             
+             
             local bound = math.floor((leftMaxId + rightMinId) / 2);
             local ifScope = Scope:new(pScope);
 
             local lBlock = buildElseifChain(tb, l, mid - 1, ifScope);
             local rBlock = buildElseifChain(tb, mid, r, ifScope);
 
-            -- Randomly choose between different condition styles
+             
             local condStyle = math.random(1, 3);
             local condition;
             local trueBlock, falseBlock;
 
             if condStyle == 1 then
-                -- pos < bound
+                 
                 condition = Ast.LessThanExpression(self:pos(ifScope), Ast.NumberExpression(bound));
                 trueBlock, falseBlock = lBlock, rBlock;
             elseif condStyle == 2 then
-                -- bound > pos
+                 
                 condition = Ast.GreaterThanExpression(Ast.NumberExpression(bound), self:pos(ifScope));
                 trueBlock, falseBlock = lBlock, rBlock;
             else
-                -- Equivalent split using strict > with branches reversed.
+                 
                 condition = Ast.GreaterThanExpression(self:pos(ifScope), Ast.NumberExpression(bound));
                 trueBlock, falseBlock = rBlock, lBlock;
             end
@@ -311,7 +311,7 @@ return function(Compiler)
 
         local whileBody = buildElseifChain(blocks, 1, #blocks, self.containerFuncScope);
         if self.whileScope then
-            -- Ensure whileScope is properly connected
+             
             self.whileScope:setParent(self.containerFuncScope);
         end
 

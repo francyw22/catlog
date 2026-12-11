@@ -13,12 +13,12 @@ const walk = (node, fn) => {
     }
 }
 
-const IS_REGISTER = /^[rv]\d+$/ // r1 or r2 or v1 or v2, ...
+const IS_REGISTER = /^[rv]\d+$/  
 
 const renameUses = (node, env, skipSet = new Set()) => {
     walk(node, n => {
         if (n.type === "Identifier" && !skipSet.has(n) && n.name in env)
-            n.name = env[n.name] // env[n.name] must exist as we checked that in 'n.name in env'
+            n.name = env[n.name]  
     })
 }
 

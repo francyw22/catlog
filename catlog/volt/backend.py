@@ -116,7 +116,7 @@ def literal(value):
         return str(int(value))
     if not isinstance(value, bytes):
         raise InvalidVolt('Unsupported lookup value type')
-    # Fixed-width decimal escapes cannot consume digits from the next byte.
+     
     return '"' + ''.join(chr(b) if 32 <= b < 127 and b not in (34, 92)
                          else '\\%03d' % b for b in value) + '"'
 
@@ -124,9 +124,9 @@ def literal(value):
 def unpack(source):
     profile, literals = identify(source)
     outer = outer_strings(literals)
-    # Outer names select host Lua primitives inside the installed decoder.
-    # Authenticate AND pin them: a valid re-encryption must not redirect a
-    # primitive lookup to loadstring or another attacker-chosen callable.
+     
+     
+     
     if set(outer) != {int(k) for k in profile['outer_string_sha256']} or not all(
             hashlib.sha256(outer[int(k)]).hexdigest() == expected
             for k, expected in profile['outer_string_sha256'].items()):
@@ -135,7 +135,7 @@ def unpack(source):
     if len(raw_bw) != 742:
         raise InvalidVolt('Invalid numeric parameter table')
     bw = [int.from_bytes(raw_bw[i:i+7], 'little') for i in range(0, len(raw_bw), 7)]
-    # The installed inner decoder is audited for these crypto parameters.
+     
     if hashlib.sha256(raw_bw).hexdigest() != profile['numeric_parameters_sha256']:
         raise UnsupportedVolt('Numeric decoder parameters require a new audited profile')
     template = (HERE/'strings.lua').read_bytes()
@@ -170,8 +170,8 @@ def unpack(source):
                     lookups[args] = decoder(*args)
                 output.append(literal(lookups[args]))
         rendered = ''.join(output)
-        # A decoded literal can be the base of an index expression. Lua/Luau
-        # require parentheses there: ("")["char"], not ""["char"].
+         
+         
         tokens = tokenize(rendered)
         for i in range(len(tokens)-2, -1, -1):
             token = tokens[i]

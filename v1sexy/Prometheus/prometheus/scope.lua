@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- scope.lua
---
--- This Script provides a class for the Scope of a Lua Script
+ 
+ 
+ 
+ 
+ 
 
 local logger = require("logger");
 local config = require("config");
@@ -19,7 +19,7 @@ local function generateWarning(token, message)
 	return "Warning at Position " .. tostring(token.line) .. ":" .. tostring(token.linePos) .. ", " .. message;
 end
 
--- Create a new Local Scope
+ 
 function Scope:new(parentScope, name)
 	local scope = {
 		isGlobal = false,
@@ -40,7 +40,7 @@ function Scope:new(parentScope, name)
 	return scope;
 end
 
--- Create a new Global Scope
+ 
 function Scope:newGlobal()
 	local scope = {
 		isGlobal = true,
@@ -60,7 +60,7 @@ function Scope:newGlobal()
 	return scope;
 end
 
--- Returns the Parent Scope
+ 
 function Scope:getParent(parentScope)
 	return self.parentScope;
 end
@@ -73,7 +73,7 @@ function Scope:setParent(parentScope)
 end
 
 local next_name_i = 1;
--- Adds a Variable to the scope and returns the variable id, if no name is passed then a name is generated
+ 
 function Scope:addVariable(name, token)
 	if (not name) then
 		name = string.format("%s%i", config.IdentPrefix, next_name_i);
@@ -87,7 +87,7 @@ function Scope:addVariable(name, token)
 			logger:error(string.format("A variable with the name \"%s\" was already defined, you should have no variables starting with \"%s\"", name, config.IdentPrefix));
 		end
 
-		--return self.variablesLookup[name];
+		 
 	end
 
 	table.insert(self.variables, name);
@@ -114,7 +114,7 @@ function Scope:addDisabledVariable(name, token)
 			logger:warn(string.format("a variable with the name \"%s\" was already defined", name));
 		end
 
-		--return self.variablesLookup[name];
+		 
 	end
 
 	table.insert(self.variables, name);
@@ -132,7 +132,7 @@ function Scope:addIfNotExists(id)
 	return id;
 end
 
--- Returns wether the variable is defined in this Scope
+ 
 function Scope:hasVariable(name)
 	if(self.isGlobal) then
 		if self.variablesLookup[name] == nil then
@@ -143,7 +143,7 @@ function Scope:hasVariable(name)
 	return self.variablesLookup[name] ~= nil;
 end
 
--- Get List of all Variables defined in this Scope
+ 
 function Scope:getVariables()
 	return self.variables;
 end
@@ -164,7 +164,7 @@ function Scope:addReference(id)
 	self.referenceCounts[id] = (self.referenceCounts[id] or 0) + 1;
 end
 
--- Resolve the scope of a variable by name
+ 
 function Scope:resolve(name)
 	if(self:hasVariable(name)) then
 		return self, self.variablesLookup[name];
@@ -185,12 +185,12 @@ function Scope:resolveGlobal(name)
 	return scope, id;
 end
 
--- Returns the name of an Variable by id - this is used for unparsing
+ 
 function Scope:getVariableName(id)
 	return self.variables[id];
 end
 
--- Remove A Variable from this Scope
+ 
 function Scope:removeVariable(id)
 	local name = self.variables[id];
 	self.variables[id] = nil;
@@ -198,9 +198,9 @@ function Scope:removeVariable(id)
 	self.skipIdLookup[id] = true;
 end
 
--- Add a Children Scope
+ 
 function Scope:addChild(scope)
-	-- This will add all References from that Scope to higher Scopes. Note that the higher scopes may only be global
+	 
 	for scope, ids in pairs(scope.variablesFromHigherScopes) do
 		for id, count in pairs(ids) do
 			if count and count > 0 then
@@ -219,7 +219,7 @@ end
 function Scope:removeChild(child)
 	for i, v in ipairs(self.children) do
 		if(v == child) then
-			-- This will add all References from that Scope to higher Scopes. Note that the higher scopes may only be global
+			 
 			for scope, ids in pairs(v.variablesFromHigherScopes) do
 				for id, count in pairs(ids) do
 					if count and count > 0 then
@@ -285,10 +285,10 @@ function Scope:removeReferenceToHigherScope(scope, id, n, b)
 	end
 end
 
--- Rename Variables from that scope downwards
--- this function needs a settings object with the following properties
--- Keywords => forbidden Variable Names
--- generateName(id, scope, originalName) => function to generate unique variable name based on the id and scope
+ 
+ 
+ 
+ 
 function Scope:renameVariables(settings)
 	if(not self.isGlobal) then
 		local prefix = settings.prefix or "";

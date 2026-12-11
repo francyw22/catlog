@@ -1,14 +1,14 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- unparser.lua
--- Overview:
--- This Script provides a class for lua code generation from an ast
--- This UnParser is Capable of generating LuaU and Lua5.1
---
--- Note that a LuaU ast can only be unparsed as LuaU if it contains any continue statements
---
--- Settings Object:
--- luaVersion : The LuaVersion of the Script
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
 
 local config = require("config");
 local Ast = require("prometheus.ast");
@@ -110,7 +110,7 @@ function Unparser:unparse(ast)
 	return self:unparseBlock(ast.body);
 end
 
--- Helper to join parts table (optimized string building)
+ 
 local function joinParts(parts)
 	return table.concat(parts)
 end
@@ -126,8 +126,8 @@ function Unparser:unparseBlock(block, tabbing)
 		if(statement.kind ~= AstKind.NopStatement) then
 			local statementCode = self:unparseStatement(statement, tabbing);
 			if(not self.prettyPrint and #parts > 0 and string.sub(statementCode, 1, 1) == "(") then
-				-- This is so that the following works:
-				-- print("Test");(function() print("Test2") end)();
+				 
+				 
 				statementCode = ";" .. statementCode;
 			end
 			local ws = self:whitespaceIfNeeded2(#parts > 0 and parts[#parts] or "", self:whitespaceIfNeeded(statementCode, self:newline(true)));
@@ -147,7 +147,7 @@ end
 function Unparser:unparseStatement(statement, tabbing)
 	tabbing = tabbing and tabbing + 1 or 0;
 	local parts = {};
-	local function push(...) -- Helper to add multiple strings efficiently
+	local function push(...)  
 		for i = 1, select('#', ...) do
 			parts[#parts + 1] = select(i, ...)
 		end
@@ -156,18 +156,18 @@ function Unparser:unparseStatement(statement, tabbing)
 	if(statement.kind == AstKind.ContinueStatement) then
 		push("continue");
 
-	-- Break Statement
+	 
 	elseif(statement.kind == AstKind.BreakStatement) then
 		push("break");
 
-	-- Do Statement
+	 
 	elseif(statement.kind == AstKind.DoStatement) then
 		local bodyCode = self:unparseBlock(statement.body, tabbing);
 		push("do", self:whitespaceIfNeeded(bodyCode, self:newline(true)),
 			bodyCode, self:newline(false),
 			self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- While Statement
+	 
 	elseif(statement.kind == AstKind.WhileStatement) then
 		local expressionCode = self:unparseExpression(statement.condition, tabbing);
 		local bodyCode = self:unparseBlock(statement.body, tabbing);
@@ -176,7 +176,7 @@ function Unparser:unparseStatement(statement, tabbing)
 			bodyCode, self:newline(false),
 			self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- Repeat Until Statement
+	 
 	elseif(statement.kind == AstKind.RepeatStatement) then
 		local expressionCode = self:unparseExpression(statement.condition, tabbing);
 		local bodyCode = self:unparseBlock(statement.body, tabbing);
@@ -185,7 +185,7 @@ function Unparser:unparseStatement(statement, tabbing)
 			self:whitespaceIfNeeded2(bodyCode, self:newline() .. self:tabs(tabbing, true)), "until",
 			self:whitespaceIfNeeded(expressionCode), expressionCode);
 
-	-- For Statement
+	 
 	elseif(statement.kind == AstKind.ForStatement) then
 		local bodyCode = self:unparseBlock(statement.body, tabbing);
 		push("for", self:whitespace(), statement.scope:getVariableName(statement.id), self:optionalWhitespace(), "=");
@@ -197,7 +197,7 @@ function Unparser:unparseStatement(statement, tabbing)
 			bodyCode, self:newline(false),
 			self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- For In Statement
+	 
 	elseif(statement.kind == AstKind.ForInStatement) then
 		push("for", self:whitespace());
 		for i, id in ipairs(statement.ids) do
@@ -218,7 +218,7 @@ function Unparser:unparseStatement(statement, tabbing)
 			bodyCode, self:newline(false),
 			self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- If Statement
+	 
 	elseif(statement.kind == AstKind.IfStatement) then
 		local exprcode = self:unparseExpression(statement.condition, tabbing);
 		local bodyCode = self:unparseBlock(statement.body, tabbing);
@@ -243,7 +243,7 @@ function Unparser:unparseStatement(statement, tabbing)
 
 		push(self:newline(false), self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- Function Declaration
+	 
 	elseif(statement.kind == AstKind.FunctionDeclaration) then
 		local funcname = statement.scope:getVariableName(statement.id);
 		for _, index in ipairs(statement.indices) do
@@ -265,7 +265,7 @@ function Unparser:unparseStatement(statement, tabbing)
 		push(self:newline(false), bodyCode, self:newline(false),
 			self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- Local Function Declaration
+	 
 	elseif(statement.kind == AstKind.LocalFunctionDeclaration) then
 		local funcname = statement.scope:getVariableName(statement.id);
 		push("local", self:whitespace(), "function", self:whitespace(), funcname, "(");
@@ -284,7 +284,7 @@ function Unparser:unparseStatement(statement, tabbing)
 		push(self:newline(false), bodyCode, self:newline(false),
 			self:whitespaceIfNeeded2(bodyCode, self:tabs(tabbing, true)), "end");
 
-	-- Local Variable Declaration
+	 
 	elseif(statement.kind == AstKind.LocalVariableDeclaration) then
 		push("local", self:whitespace());
 		for i, id in ipairs(statement.ids) do
@@ -303,7 +303,7 @@ function Unparser:unparseStatement(statement, tabbing)
 			end
 		end
 
-	-- Function Call Statement
+	 
 	elseif(statement.kind == AstKind.FunctionCallStatement) then
 		if not (statement.base.kind == AstKind.IndexExpression or statement.base.kind == AstKind.VariableExpression) then
 			push("(", self:unparseExpression(statement.base, tabbing), ")");
@@ -319,7 +319,7 @@ function Unparser:unparseStatement(statement, tabbing)
 		end
 		push(")");
 
-	-- Pass Self Function Call Statement
+	 
 	elseif(statement.kind == AstKind.PassSelfFunctionCallStatement) then
 		if not (statement.base.kind == AstKind.IndexExpression or statement.base.kind == AstKind.VariableExpression) then
 			push("(", self:unparseExpression(statement.base, tabbing), ")");
@@ -350,7 +350,7 @@ function Unparser:unparseStatement(statement, tabbing)
 			push(self:unparseExpression(expr, tabbing + 1));
 		end
 
-	-- Return Statement
+	 
 	elseif(statement.kind == AstKind.ReturnStatement) then
 		push("return");
 		if(#statement.args > 0) then
@@ -531,7 +531,7 @@ function Unparser:unparseExpression(expression, tabbing)
 		return lhs .. self:optionalWhitespace() .. op .. self:optionalWhitespace() .. rhs;
 	end
 
-	-- Unary Expressions
+	 
 	k = AstKind.NotExpression;
 	if(expression.kind == k) then
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
@@ -573,12 +573,12 @@ function Unparser:unparseExpression(expression, tabbing)
 			base = "(" .. base .. ")";
 		end
 
-		-- Identifier Indexing e.g: x.y instead of x["y"];
+		 
 		if(expression.index.kind == AstKind.StringExpression and self:isValidIdentifier(expression.index.value)) then
 			return base .. "." .. expression.index.value;
 		end
 
-		-- Index never needs parens
+		 
 		local index = self:unparseExpression(expression.index, tabbing);
 		return base .. "[" .. index .. "]";
 	end

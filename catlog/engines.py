@@ -15,7 +15,7 @@ def detect(source: str) -> str:
         and "h[105]" in head
     ):
         return "orvyn"
-    # Static family recognition selects a decoder, not a success assertion.
+     
     if (all(str(v) in source for v in (1634760805, 857760878, 2036477234, 1797285236))
             and 'b64dec' in source and '69621' in source and '2246822519' in source):
         return 'generic'

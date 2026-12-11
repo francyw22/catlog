@@ -7,8 +7,8 @@ def read_regular(path, maximum):
     if not isinstance(maximum, int) or maximum < 0:
         raise ValueError('invalid byte budget')
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-    # Platforms without O_NOFOLLOW still refuse visible symlinks. This fallback
-    # is not an atomic symlink guarantee; Linux hosting uses O_NOFOLLOW.
+     
+     
     if not hasattr(os, 'O_NOFOLLOW') and os.path.islink(path):
         return None
     try:

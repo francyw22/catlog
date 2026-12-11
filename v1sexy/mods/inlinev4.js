@@ -1,92 +1,92 @@
-/* CRUICAL ISSUE
 
-when using thoseWhoKnow(), make sure the input values WASNT clone(values) because otherwise it's just gonna make every single existing value unchangable
-and that's just broken, we want stuff that changed not existed, so use assigned?
-use thoseWhoKnowButSet
-*/
 
-/* ISSUE 2
-when in functions or something that has clone(values) in the previous scope as values, stuff like Env are going to get inlined when they shouldn't because they're in outer,
-(they're going to have inlineThing() called on them), but it shouldn't even get called as these aren't actual `values` of the original scope
-*/
 
-/* ISSUE 3
-for something like:
-m = 'hi'
-print(m)
-q = false
-if q then
-   while true do
-        m = "x"
-        print(m)
-   end
-end
-it would NOT inline the first `m` because `dontChange` added m like wayyyy later (before m was even processed!) so fix it.
-*/
 
-/* ISSUE 4
-J = 123
-R = J
-R = nil
 
-gets treated as:
-inlineThing(R) when R = J (because it's re-assigned)
-inlineThing(J) (but it's already too late, R is gone, which was the only use of J)
-inlineThing(R) (when r = nil)
-*/
 
-/* ISSUE 5
-In prometheus, when you see this output:
-r = true
-while r do
-    ...
-end
-if r gets re-assigned in the loop, it doesnt matter!
-why? because the way a while loops works is it keeps going back to the block containing r = true
-after executing the body in it
-so we can just safely NOT add `r` to the dontChange list
-*/
 
-/* ISSUE 6
-Everytime you pass clone(values) onto something, it's REALLY REALLY bad.
-Why?
-Because, first of all:
-it's going to try to inline all of these values, and even if it does, it did that for nothing, since it's just a clone and nothing in it is going to matter.
-so that's a waste of memory & performance, idk how to fix tho
-Second of all, say for example:
-V = 1;
-print(V)
-X = function()
-    for i = 1, 2 do
-        V = i
-    end
-end
-it becomes
-print(V)
-X = function()
-    for i = 1, 2 do
-        V = i
-    end
-end
-because the function thinks `V` is one of it's own values, which it should ONLY be able to read, not give to other stuff as 'outer'.
-that sounds wrong
 
-const assigned = new Set()
-const newUses = makeEmptyCopy()
 
-const newValues = clone(values)
-const newOuter = new Set(Object.keys(values))
 
-inline(
-    stat.body,
-    newValues,
-    newUses,
-    nest + 1,
-    assigned,
-    newOuter
-)
 
-*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const { is, print, Clear, clone, isWeird, fixString } = require("./helper");
 
@@ -96,7 +96,7 @@ const DEBUG = process.argv[1].includes("inline") && process.argv[2];
 
 let settings = {
     simplifyCalls: false,
-    simpleInlining: false, // if this is false, this will aggressively inline things.
+    simpleInlining: false,  
     RegTable: null,
     Unpack: "unpack",
 };
@@ -188,10 +188,10 @@ const debug = DEBUG
     }
     : () => { };
 
-/**
- * @typedef {Object<any,any>} AstObject
- * @property {string} type
- */
+
+
+
+
 
 const assignPattern = {
     init: [],
@@ -199,9 +199,9 @@ const assignPattern = {
 };
 
 const dontInline = new Set([
-    //"FunctionDeclaration",
+     
     "TableConstructorExpression",
-    //, "CallExpression"
+     
 ]);
 const simple = new Set([
     "NumericLiteral",
@@ -213,24 +213,24 @@ const simple = new Set([
 ]);
 
 const dontChangeList = new Set();
-const dontTouch = new Set(); // dontChange but for the actual AST objects
+const dontTouch = new Set();  
 
 const minors = new Set();
 const wasInlined = new Set();
 const nonerz = new Set(["CallExpression", "NamecallExpression"]);
-const tableAssigns = new Set(); // for inliner handling a[1] = true print(a[1])
+const tableAssigns = new Set();  
 
 const usedInDifferentScopesList = new Set();
 const globalDifferentScopes = new Set();
 const definedInScopeGlobal = {};
 
-const isSimple = (a) => simple.has(a?.type); // won't matter if we inline this or not
+const isSimple = (a) => simple.has(a?.type);  
 const isUnusedRemovableTable = (a) => {
     if (a?.type != "TableConstructorExpression") return false;
 
     const fields = a.fields ?? [];
     if (fields.length == 0 || !fields.find((a) => a.value && !isSimple(a.value)))
-        // the table is full of non isSimple values
+         
         return true;
 
     return (
@@ -239,37 +239,37 @@ const isUnusedRemovableTable = (a) => {
         fields[0].value?.type == "VarargLiteral"
     );
 };
-const needsInline = (a) => !dontInline.has(a.type); // inlining this won't ruin performance or break behavior (maybe it will but not that important)
+const needsInline = (a) => !dontInline.has(a.type);  
 
-/**
-    @param {Array<AstObject>} ast
-    @param {Record<string, AstObject>} [values]
-    @param {Record<string, Object<AstObject>>} [uses]
-    @param {number} [nest]
-    @param {} [newAssign]
-*/
+
+
+
+
+
+
+
 const inline = (
-    ast, // the ast
-    values = {}, // values of variables
+    ast,  
+    values = {},  
     uses = {},
-    nest = 0, // nest (not needed)
-    newAssign, // the set that includes the changed variables (we modify this)
-    outer = new Set(), // variables that exist out of the current scope
+    nest = 0,  
+    newAssign,  
+    outer = new Set(),  
     ...extra
 ) => {
-    if (!Array.isArray(ast)) return; // print("AST is not an array!!", ast);
+    if (!Array.isArray(ast)) return;  
 
-    //const dontChange = dontChangeS ?? dontChangeList
+     
 
-    /** @type {Set} */
+     
     const dontChange = extra[0] ?? dontChangeList;
-    /** @type {Set} */
+     
     const usedInDifferentScopes = extra[1] ?? usedInDifferentScopesList;
     const definedInScope = extra[2] ?? definedInScopeGlobal;
 
     const assignedInThisScope = new Set();
 
-    /** @type {Record<string, Record<number, AstObject>>} Identifier = { Field: Value } */
+     
     const tableAssigns = {}
 
     const Debug = (...a) => debug(nest, ...a);
@@ -279,9 +279,9 @@ const inline = (
     };
 
     const clearStat = (Variable, why) => {
-        //if (why) {
+         
         Debug("Cleared data", Variable, why ?? "no reason given");
-        //}
+         
         delete values[Variable];
         delete uses[Variable];
     };
@@ -308,7 +308,7 @@ const inline = (
     };
 
     const countUse = (val, ...a) => {
-        //(val.type == "Identifier" ? countVarUse : countUses)(val, ...a)
+         
         if (val.type == "Identifier") countVarUse(val);
         else countUses(val, undefined, undefined, ...a);
     };
@@ -330,7 +330,7 @@ const inline = (
 
         if (vars.length > 1)
             for (let i = vars.length - 1; i >= 0; i--) {
-                // so things like a, a = 1, 2 get properly handled as `a = 2`
+                 
                 const v = vars[i];
                 if (v.name == variable) {
                     found = true;
@@ -349,9 +349,9 @@ const inline = (
         return [val, idx];
     };
 
-    /**
-     * inlines `variable` into it's uses regardless of any conditions
-     */
+    
+
+
     const inlineStat = (variable, oldUses, valueStat, y) => {
         oldUses ??= uses[variable];
         valueStat ??= values[variable];
@@ -369,47 +369,47 @@ const inline = (
         replaceAll(oldUses, val);
         clearStat(variable, "inlineStat called");
 
-        //print(require("./beautifier")(ast))
+         
     };
 
     const removeFromValue = (value, idx) => {
-        // this presumes any 'CallExpression' or such returns 1 value to simplify things.
-        //delete value.init[idx]
-        //delete value.variables[idx]
+         
+         
+         
 
         const init = value.init[idx],
             variable = value.variables[idx];
 
         value.init = value.init.filter((a) => a != init);
         if (!value.init.length) {
-            // it's already empty, we can clear.
+             
             return Clear(value);
         }
         value.variables = value.variables.filter((a) => a != variable);
     };
 
     const handleFunc = (init) => {
-        /*const newValues = clone(values),
-            newUses = makeEmptyCopy()//clone(uses);
-        for (let param of init.parameters)
-            if (param.type == "Identifier") {
-                delete newValues[param.name];
-                delete newUses[param.name];
-            }
+        
 
-        inline(
-            init.body, // ast
-            newValues, // values
-            newUses, // uses
-            nest + 1, // nest
-            null, // newAssign
-            new Set(), // outer
-            new Set(), // usedInDifferentScopes
-            new Set(), // ???
-            //definedInScope// definedInScope
-        );
 
-        mergeUses(newUses)*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         handleBody(init, init.parameters, true)
     };
 
@@ -417,7 +417,7 @@ const inline = (
         if (thing.type == "Identifier") {
             const variable = thing.name;
             const value = values[variable];
-            //if (value) return getValue(getInit(value, variable)[0]);
+             
             if (value) return getInit(value, variable)[0];
         }
         return thing;
@@ -440,7 +440,7 @@ const inline = (
                                 addToDiddyList(name, "CallExpression init");
                             }
                         }
-                        return; // unsafe to inline
+                        return;  
                     }
                     break;
                 }
@@ -465,14 +465,14 @@ const inline = (
             i++;
 
             if (variable.type == "MemberExpression" || variable.type == "IndexExpression") {
-                // both of these have .base
-                // memberexpression has .identifier and .indexer
-                // indexexpression has .index
+                 
+                 
+                 
 
                 const base = variable.base
 
-                if (base?.type == "Identifier") { // use ? just to be sure? idk
-                    let list = tableAssigns[base.name]// ?? {}
+                if (base?.type == "Identifier") {  
+                    let list = tableAssigns[base.name] 
                     const key = variable.type == "MemberExpression" ? variable.identifier : variable.index
 
                     if (isSimple(key) && key.type != "Identifier") {
@@ -482,14 +482,14 @@ const inline = (
                         }
 
                         const idx = key.value ?? key.name;
-                        if (idx || idx == null) // to prevent re-assigns, because i dont wanna deal with them..
+                        if (idx || idx == null)  
                             list[idx] = null
                         else
                             list[idx] = inits[i]
                     }
                 }
 
-                //countUses(variable, undefined, undefined, new Set([base]))
+                 
 
                 countUse(variable)
 
@@ -510,20 +510,20 @@ const inline = (
             const kapara = values[name],
                 oldUses = uses[name];
             if (kapara) {
-                // already existed before
-                Debug("Reassign", name, "reassigned to", inits[i]); //, inits[i])
+                 
+                Debug("Reassign", name, "reassigned to", inits[i]);  
                 inlineThing(kapara, oldUses, name, !outer.has(name));
-                // since it's been reassigned, we can delete it from previous ignoring sets
+                 
                 dontChange.delete(name);
 
                 delete definedInScope[name];
-                //definedInScope[name] = ast
+                 
             }
-            else definedInScope[name] = ast; // it's been reassigned, clear the definedInScope thing cuz we don't know anything about it
+            else definedInScope[name] = ast;  
 
             values[name] = stat;
             if (!oldUses || kapara)
-                // if it had no previous uses (first assign) or it DID (not first assign) but it had a value (not no value)
+                 
                 uses[name] = [];
         }
     };
@@ -544,17 +544,17 @@ const inline = (
             const name = init.name;
 
             if (init.type == "Identifier" && uses[name]?.length == 1) {
-                // solves issue #4
+                 
                 if (dontChange.has(name)) {
                     Debug(
                         "Not inlining",
                         `issue #4 (${variable} = ${name} and ${name} has 1 use), however '${name}' is in dontChange.`,
                     );
                     if (!reassigned) clearStat(name, "issue #4 but dontchange");
-                    // we can still inline this anyways due to it being simple lol
+                     
 
                     return inlineThing(value, list, variable, reassigned, iReallyDc, true);
-                    // the variable is simple (because we know it's an identifier) so we can skip most checks and go to the core inlining part
+                     
                 }
                 Debug(
                     "test",
@@ -565,44 +565,44 @@ const inline = (
                 const valueOfInit = val?.type ? getInit(val, name)[0] : null;
 
                 if (query(valueOfInit, value.variables[idx]).length) {
-                    /*
-                        this fixes:
-                        V, Z, A = P[1], P[2], P[3];
-                        P = V;
-                        A = P(Z, A);
+                    
 
-                        becoming
-                        P = P[1]
-                        A = P(P[2], P[3])
 
-                        which is incorrect because it should've at least became
-                        A = P[1](P[2], P[3])
 
-                        ! so for now just don't inline it until we find a better way
-                    */
+
+
+
+
+
+
+
+
+
+
+
 
                     Debug("Not inlining", variable, "issue #4 cycle");
                     return;
                 }
 
-                // if it's a simple literal u can change the value to the identifier's value, so for example:
-                // A = 1
-                // B = A
-                // print(B)
+                 
+                 
+                 
+                 
 
-                // can be inlined directly to
+                 
 
-                // B = 1
-                // print(B)
+                 
+                 
 
-                // i'm not sure why i thought it NEEDS to be a simple literal to be able to inline?
-                // there's already checks for that
+                 
+                 
 
-                //if (!isSimple(valueOfInit))
+                 
 
                 if (reassigned) return;
 
-                //  return;
+                 
                 value.init[idx] = valueOfInit;
                 return true;
             }
@@ -614,9 +614,9 @@ const inline = (
                 !reassigned &&
                 !(length == 0 && isUnusedRemovableTable(init))
             ) {
-                // uh so && !reassigned is because if it's a re-assign we know we're FORCED to inline it :(
+                 
                 Debug("dont change", variable, init.type);
-                return; // dontChange.delete(variable)
+                return;  
             }
 
             if (iReallyDc) {
@@ -643,15 +643,15 @@ const inline = (
 
                     return Debug("transform", variable, "CallExpression->CallStatement");
                 }
-                //else if (init.type == "TableConstructorExpression") {
-                //  print("Yoo",init.fields)
-                // if ALL the init's fields are simple literals u can remove..?
-                // the reason this isn't implemented yet is because there can be
-                // tables like:
-                // UserIds = { 1, 2, 3, ... }
-                // Games = { "HelloWorld" }
-                // But never used, however they are important.
-                //}
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
                 else if (isUnusedRemovableTable(init)) {
                     inlineStat(variable, list, value, [idx, init]);
                     Debug("transform", variable, "Dropped unused table");
@@ -669,15 +669,15 @@ const inline = (
                 );
             }
 
-            //if (!canInline && isDifferentScope(variable))// && !reassigned)
-            // if it's not allowed to inline (table or function for example) and it was used in a scope other than this, making it potentially different in those scopes
-            //    return Debug("Can't inline", variable, init.type, length);
-            //print(canInline)
+             
+             
+             
+             
 
             if (!canInline) {
                 if (isDifferentScope(variable) || (list.length == 1 && globalDifferentScopes.has(list[0])))
                     return Debug("Can't inline", variable, init.type, length);
-                //Debug("test", "bro what",variable,list[0])
+                 
             }
         }
 
@@ -689,7 +689,7 @@ const inline = (
 
         if (
             outer.has(variable) &&
-            !newAssign.has(variable) // it's a variable outside of this scope AND it wasn't re-assigned
+            !newAssign.has(variable)  
         )
             return Debug("Not inlining", variable, "is in outer vars");
 
@@ -721,20 +721,20 @@ const inline = (
     };
 
     const thoseWhoChangedButSet = (vals, innerValues) => {
-        // those who know but for sets
+         
         if (innerValues) {
             for (let v of vals) {
                 if (innerValues[v]?.length)
-                    // if it still exists and didnt get inlined
-                    //dontChange.add(v)
-                    //addToDiddyList(v, "thoseWhoChanged (is in innerValues)");
+                     
+                     
+                     
                     clearStat(v, "thoseWhoChanged (is in innerValues)");
             }
             return;
         }
 
-        for (let v of vals) // every value that has changed, which means it's value is uncertain
-            //dontChange.add(v)
+        for (let v of vals)  
+             
             addToDiddyList(v, "thoseWhoChanged (plain add)");
     };
 
@@ -746,19 +746,19 @@ const inline = (
         if (exclude) {
             for (let v in uses)
                 if (!exclude.has(v))
-                    //Object.assign(uses[v], n[v] ?? [])
+                     
                     mergeInto(uses[v], from[v] ?? []);
             return;
         }
 
         for (let v in uses)
-            //Object.assign(uses[v], n[v] ?? [])
+             
             mergeInto(uses[v], from[v] ?? []);
     };
 
-    /**
-     * Creates a copy of the current `values` to turn into an empty uses dict.
-     */
+    
+
+
 
     const makeEmptyCopy = () => {
         const yap = {};
@@ -766,9 +766,9 @@ const inline = (
         return yap;
     };
 
-    /**
-     * Counts everything inside `stat` that isn't .body
-     */
+    
+
+
     const countStatUses = (stat) => {
         for (let i in stat) {
             if (i == "body") continue;
@@ -788,7 +788,7 @@ const inline = (
 
         const newValues = clone(values);
         const newOuter = new Set(assignedInThisScope);
-        const newDontChange = new Set(dontChange); // inherit but don't pollute parent
+        const newDontChange = new Set(dontChange);  
 
         for (let i of ignore) {
             if (typeof i != "string")
@@ -808,7 +808,7 @@ const inline = (
             nest + 1,
             assigned,
             newOuter,
-            newDontChange, // scoped dontChange
+            newDontChange,  
         );
 
         Debug("test", "exited", stat.type);
@@ -831,7 +831,7 @@ const inline = (
         if (!stat) continue;
 
         if (stat.type == "CompoundAssignmentStatement") {
-            // x += 1 -> x = x + 1
+             
             const { variable, op, value } = stat;
             Clear(stat);
 
@@ -846,7 +846,7 @@ const inline = (
                 },
             ];
 
-            dontTouch.add(stat.variables[0]); // fixes x = x + 1 becoming 0 = 0 + 1
+            dontTouch.add(stat.variables[0]);  
             dontTouch.add(stat.init[0]);
 
             handlePass(stat.init, stat);
@@ -880,7 +880,7 @@ const inline = (
 
                     handleBody(stat);
 
-                    if (!dontChangeV1) dontChange.delete(cond.name); // solves issue #5
+                    if (!dontChangeV1) dontChange.delete(cond.name);  
 
                     continue;
                 }

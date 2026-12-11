@@ -37,7 +37,7 @@ def structure(blocks):
     emit(1,exitnode,0)
     assert set(emitted)==reachable-{exitnode}
     body='\n'.join(out)
-    # Lua 5.1 getfenv and Luau getfenv both select the current environment.
+     
     body=body.replace('_ENV[','environment[')
     regs=sorted(set(map(int,re.findall(r'\br(\d+)\b',body))))
     source=BANNER+'\nlocal environment = getfenv()\nlocal '+', '.join('r'+str(i) for i in regs)+'\n'+body+'\n'

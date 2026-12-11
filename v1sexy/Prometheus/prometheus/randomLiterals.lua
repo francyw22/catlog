@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- randomLiterals.lua
---
--- This Script provides a library for creating random literals
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local RandomStrings = require("prometheus.randomStrings");

@@ -1,9 +1,9 @@
--- MD5, SHA-1, SHA-256 and Blake2b in Luau; Blake3 uses Lune serde.
--- Used by EncodingService:ComputeStringHash / ComputeBufferHash so hash
--- fixtures match the canonical digests (e.g. sha256("hello") =
--- 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824).
--- Bitwise ops go through bit32: infix << >> ~ parse as type-parameter
--- syntax under lune's Luau config, so we stay library-only.
+ 
+ 
+ 
+ 
+ 
+ 
 
 local Hash = {}
 local serde = require("@lune/serde")
@@ -40,7 +40,7 @@ local function le32(n)
 	)
 end
 
--- ============================ MD5 ============================
+ 
 local md5_s = {
 	7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
 	5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
@@ -102,7 +102,7 @@ function Hash.md5(msg)
 	return le32(a0) .. le32(b0) .. le32(c0) .. le32(d0)
 end
 
--- ============================ SHA-1 ============================
+ 
 function Hash.sha1(msg)
 	local len = #msg
 	local h0, h1, h2, h3, h4 = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0
@@ -141,7 +141,7 @@ function Hash.sha1(msg)
 				k = 0xCA62C1D6
 			end
 			local temp = (rotl(a, 5) + f + e + k + w[i]) % TWO32
-			-- RFC 3174 order: e=d; d=c; c=rol(b,30); b=a; a=temp
+			 
 			e = d
 			d = c
 			c = rotl(b, 30)
@@ -157,7 +157,7 @@ function Hash.sha1(msg)
 	return be32(h0) .. be32(h1) .. be32(h2) .. be32(h3) .. be32(h4)
 end
 
--- ============================ SHA-256 ============================
+ 
 local sha256_k = {
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
 	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -228,8 +228,8 @@ function Hash.sha256(msg)
 	return table.concat(out)
 end
 
--- ============================ Blake2b ============================
--- 64-bit lanes as (hi, lo) pairs of 32-bit words to keep arithmetic exact.
+ 
+ 
 local blake2b_iv = {
 	{ 0x6A09E667, 0xF3BCC908 }, { 0xBB67AE85, 0x84CAA73B },
 	{ 0x3C6EF372, 0xFE94F82B }, { 0xA54FF53A, 0x5F1D36F1 },
@@ -250,7 +250,7 @@ local blake2b_sigma = {
 }
 
 local function pair(n)
-	-- split a < 2^53 number into {hi, lo} 32-bit words
+	 
 	local lo = n % TWO32
 	local hi = (n - lo) / TWO32
 	return { hi % TWO32, lo }
@@ -284,7 +284,7 @@ local function rotr64(p, n)
 		return { p[2], p[1] }
 	end
 	if n32 < 32 then
-		-- (hi:lo) >> n : parts
+		 
 		local lo_new = bor(rshift(p[2], n32), lshift(p[1], 32 - n32))
 		local hi_new = bor(rshift(p[1], n32), lshift(p[2], 32 - n32))
 		return { hi_new % TWO32, lo_new % TWO32 }
@@ -303,7 +303,7 @@ function Hash.blake2b(msg, digestLen)
 	for i = 1, 8 do
 		h[i] = { blake2b_iv[i][1], blake2b_iv[i][2] }
 	end
-	-- parameter block: h[1] ^= 0x01010000 ^ outlen ^ keylen(0)
+	 
 	h[1] = xor64(h[1], { 0, bit32.bxor(0x01010000, digestLen) })
 
 	local data = msg
@@ -347,7 +347,7 @@ function Hash.blake2b(msg, digestLen)
 			v[i] = { h[i][1], h[i][2] }
 			v[8 + i] = { blake2b_iv[i][1], blake2b_iv[i][2] }
 		end
-		-- counter: bytes so far (128 per block)
+		 
 		local counterBytes = math.min(128 * block, #data)
 		v[13] = xor64(v[13], pair(counterBytes))
 		if block == nblocks then
@@ -385,11 +385,11 @@ function Hash.blake2b(msg, digestLen)
 	return table.concat(out):sub(1, digestLen)
 end
 
--- ============================ Blake-3 ============================
+ 
 function Hash.blake3(msg, digestLen)
     digestLen = digestLen or 32
-    -- Lune provides the real BLAKE3-256 implementation. Its hash function
-    -- returns hex; EncodingService expects raw bytes. XOF is not exposed.
+     
+     
     if digestLen ~= 32 then error("BLAKE3 supports 32 bytes only", 2) end
     local hex = serde.hash("blake3", msg)
     return (hex:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end))

@@ -8,13 +8,13 @@ const presets = new Set([ "weak", "medium", "strong", "encrypt", "yap" ])
 
 const log = (level, ...data) => {
     switch (level) {
-        case 1: // red
+        case 1:  
             return console.log("\x1b[31m" + ([...data].join(" ")), "\x1b[0m")
-        case 2: // yellow
+        case 2:  
             return console.log("\x1b[33m" + ([...data].join(" ")), "\x1b[0m")
-        case 3: // green
+        case 3:  
             return console.log("\x1b[32m" + ([...data].join(" ")), "\x1b[0m")
-        default: // none of these options
+        default:  
             if (level != 0)
                 return console.log(level, ...data)
 

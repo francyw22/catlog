@@ -1,6 +1,6 @@
--- Partial Roblox DateTime compatibility using Lune's datetime implementation.
--- The API shape is informed by the DateTime documentation shipped with Studio.
--- It is not a native Roblox userdata; formatting supports documented common tokens.
+ 
+ 
+ 
 local datetime = require("@lune/datetime")
 local date = {}
 local methods = {}
@@ -12,7 +12,7 @@ local function make(ms)
         "timestamp must be a finite number")
     ms = math.floor(ms)
     local whole = math.floor(ms / 1000)
-    -- Validate the range using Lune; avoid its negative fractional conversion.
+     
     datetime.fromUnixTimestamp(whole)
     local obj = setmetatable({}, mt)
     store[obj] = ms
@@ -42,7 +42,7 @@ mt.__eq = function(a, b) return store[a] == store[b] end
 mt.__lt = function(a, b) return store[a] < store[b] end
 mt.__le = function(a, b) return store[a] <= store[b] end
 mt.__tostring = function(self) return tostring(store[self]) end
--- CatLog's typeof reads __typeof through getmetatable, so leave it visible.
+ 
 
 function date.now() return make(datetime.now().unixTimestampMillis) end
 function date.fromUnixTimestamp(seconds) return make(seconds * 1000) end
@@ -69,9 +69,9 @@ function methods:ToIsoDate()
     if t.Millisecond == 0 then return prefix .. "Z" end
     return prefix .. string.format(".%03dZ", t.Millisecond)
 end
--- Numeric tokens follow Roblox's Moment-style format. Localized month/weekday
--- names are delegated to Lune/chrono, not hard-coded. Long locale-specific
--- patterns (L/LL/LLL/LLLL) are intentionally rejected for now.
+ 
+ 
+ 
 local function format_datetime(self, format, locale, localTime)
     assert(type(format) == "string" and type(locale) == "string", "format and locale strings expected")
     local fields = data(self, localTime)

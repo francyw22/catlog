@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Start the Discord bot directly from Termux, using the explicitly installed
-# third-party Android Lune build; do not use a stale Debian LUNE_BIN.
+ 
+ 
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 PREFIX_=${PREFIX:-/data/data/com.termux/files/usr}

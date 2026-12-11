@@ -15,16 +15,16 @@ from pathlib import Path
 
 try:
     from . import binpath
-except ImportError:  # existing callers may put catlog/ directly on sys.path
+except ImportError:   
     import binpath
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / 'main.luau'
 APIDUMP = ROOT / 'core' / 'io' / 'apidump.json'
 
-# A fixed benign sample: the preflight asserts its observed line lands in the
-# dump, so a Lune build that crashes on this CPU or a mismatched engine is
-# caught here, at startup, instead of on the first `.l`.
+ 
+ 
+ 
 SAMPLE = 'local p=Instance.new("Part"); p.Name="catlog_preflight"; print(p.Name)\n'
 
 
@@ -43,7 +43,7 @@ def _elf_interpreter(path: str) -> str | None:
         with open(path, 'rb') as f:
             head = f.read(64)
             if len(head) < 64 or head[:4] != b'\x7fELF':
-                return None                      # not ELF
+                return None                       
             phoff = int.from_bytes(head[32:40], 'little')
             phentsize = int.from_bytes(head[54:56], 'little')
             phnum = int.from_bytes(head[56:58], 'little')
@@ -54,7 +54,7 @@ def _elf_interpreter(path: str) -> str | None:
                 ph = f.read(phentsize)
                 if len(ph) < 8:
                     return None
-                if int.from_bytes(ph[:4], 'little') == 3:        # PT_INTERP
+                if int.from_bytes(ph[:4], 'little') == 3:         
                     off = int.from_bytes(ph[8:16], 'little')
                     f.seek(off)
                     return f.read(64).split(b'\x00')[0].decode('ascii', 'replace')
@@ -108,10 +108,10 @@ def problems():
                    and not binpath.arch_problem(compiler))
     if issues:
         return issues
-    # Probe the actual runtime with the real engine on a fixed benign script,
-    # the same way the bot's runner does. This catches a broken dynamic
-    # loader, a Lune build that crashes on this CPU, or a mismatched engine —
-    # not just a missing binary.
+     
+     
+     
+     
     try:
         with tempfile.TemporaryDirectory(prefix='catlog-check-') as tmp:
             work = Path(tmp)
@@ -121,10 +121,10 @@ def problems():
             sample = work / 'check.lua'
             sample.write_text(SAMPLE, encoding='utf-8')
             cmd = [str(lune), 'run', str(ENGINE), 'check.lua', 'result.lua']
-            # The exact environment the bot's runner builds for a real `.l`
-            # job — including the LUNE_LUAU_JIT=0 decision — so a "ready"
-            # preflight is a statement about the real code path, not about a
-            # probe that runs under different conditions.
+             
+             
+             
+             
             proc = subprocess.run(
                 cmd, cwd=str(work),
                 env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
@@ -133,8 +133,8 @@ def problems():
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if proc.returncode:
                 return [_engine_failure(proc)]
-            # Read inside the with: the throwaway directory (and the dump in
-            # it) is deleted the moment it exits.
+             
+             
             try:
                 result = (work / 'result.lua').read_text(encoding='utf-8', errors='replace')
             except OSError:
@@ -145,8 +145,8 @@ def problems():
         return ['the Lune runtime hung during the preflight run; check the binary '
                 'for this host and CPU']
     except (OSError, ValueError) as exc:
-        # exec() itself failing (ENOENT/ENOEXEC) means the binary's loader or
-        # its runtime libraries are missing on this host.
+         
+         
         if getattr(exc, 'errno', None) in (2, 8) and not loader:
             return [_loader_or_exec_failure()]
         return ['the Lune runtime preflight failed; check the Lune binary and its '
@@ -171,17 +171,17 @@ def _engine_failure(proc) -> str:
         return ('the Lune binary could not be executed on this host; '
                 'check its architecture and runtime libraries')
     if proc.stderr.strip():
-        # The binary started and spoke: its own crash reason (first line,
-        # length-capped) beats our generic sentence.
+         
+         
         first = proc.stderr.decode('utf-8', 'replace').strip().splitlines()[0]
         return 'the preflight engine run failed: {}'.format(first[:160])
     if proc.returncode < 0:
-        # A negative status is a signal death. No stderr means this is not
-        # a Rust panic (those always print) but a native trap — SIGTRAP
-        # and friends come from brk/ud2 instructions in native code. The
-        # binary itself already ran --version fine to get here, so "not
-        # built for this host" would be a wrong diagnosis; name the
-        # signal and hand the user the bisector.
+         
+         
+         
+         
+         
+         
         return ('the Lune binary died with signal {} running the engine '
                 '(a native crash — not a script error and not a loader '
                 'problem; run scripts/diagnose_lune.sh to find which '

@@ -31,17 +31,17 @@ LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-# The engine is the repo-root main.luau (the studio-2026 EnvLogger); the old
-# catlog/4sp3ct.luau layout shipped the same engine under a nested path, but
-# main.luau resolves core/io/ relative to the process cwd either way — the
-# job dir still gets the core/ symlink below.
+ 
+ 
+ 
+ 
 ENGINE = ROOT / "main.luau"
 APIDUMP = ROOT / "core" / "io" / "apidump.json"
 LUNE = ROOT / "lune"
 
 
-# Anything that looks like a host detail. A status line is shown to Discord
-# users, so a path, a traceback or an errno must never survive into it.
+ 
+ 
 _LEAK = re.compile(r"(Traceback|File \"|/home/|/usr/|/tmp/|/root/|\\|Errno|"
                    r"[A-Za-z]:\\\\|<module>|line \d+, in )")
 
@@ -49,7 +49,7 @@ _LEAK = re.compile(r"(Traceback|File \"|/home/|/usr/|/tmp/|/root/|\\|Errno|"
 def redact(text: str, *, limit: int = 160) -> str:
     """A status line safe to publish: no paths, no tracebacks, no errno soup."""
     first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
-    first = re.sub(r"^\[\*\]\s*", "", first)        # the engine's own marker
+    first = re.sub(r"^\[\*\]\s*", "", first)         
     if not first or _LEAK.search(first):
         return ""
     return first[:limit]
@@ -108,9 +108,9 @@ def _apply_limits(cpu_cap: int):
     def apply():
         import resource
         def cap(kind, target):
-            # Providers can inherit a lower hard OR soft limit. Never try to
-            # raise either; preexec must not fail merely because our default
-            # budget is higher than the hosting container's permitted budget.
+             
+             
+             
             soft, hard = resource.getrlimit(kind)
             finite = [v for v in (soft, hard, target) if v != resource.RLIM_INFINITY]
             selected = min(finite)
@@ -148,10 +148,10 @@ def _failure_diagnostic(engine, returncode, out=b'', err=b'', *, timed_out=False
     return f'engine exited with code {returncode} ({kind})'
 
 
-# The engine writes its result inside the job directory, under a name we chose.
+ 
 JOB_OUTPUT = "result.lua"
-# The engine's own diagnostic files, inside the job directory. They are read
-# (bounded) and attached only when nothing else survived the run.
+ 
+ 
 _DIAGNOSTICS = ("core/misc/CRASH.txt", "core/misc/debug_load_err.txt")
 
 
@@ -222,18 +222,18 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         output_path = workdir / JOB_OUTPUT
         cmd = (_engine_cmd(safe_name, output_path, timeout) if runtime_bin is None and not extra_args
                else _engine_cmd(safe_name, output_path, timeout, runtime_bin, extra_args))
-        # The engine resolves "core/io/apidump.json" relative to the process
-        # cwd, so the job directory gets the Aspect tree: a read-only symlink
-        # to the checkout's API dump, and a scratch dir for its diagnostics.
+         
+         
+         
         apidump_link = workdir / "core" / "io" / "apidump.json"
         apidump_link.parent.mkdir(parents=True, exist_ok=True)
         apidump_link.symlink_to(APIDUMP)
-        # The engine also requires the pure-Luau hash module (its core/io/hash
-        # require path) — same cwd-relative resolution, same read-only symlink.
+         
+         
         hash_link = workdir / "core" / "io" / "hash"
         if not hash_link.exists():
             hash_link.symlink_to(ROOT / "core" / "io" / "hash")
-        # DateTime compatibility uses a local module; stage it alongside hash.
+         
         datetime_link = workdir / "core" / "io" / "datetime"
         if not datetime_link.exists():
             datetime_link.symlink_to(ROOT / "core" / "io" / "datetime")
@@ -247,13 +247,13 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         if not stellar_link.exists():
             stellar_link.symlink_to(ROOT / "core" / "io" / "stellar")
         (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
-        # PATH is inherited (not secret, and Termux lives at /data/data/...),
-        # everything else is dropped: no tokens, proxies or home paths leak in.
-        # LUNE_LUAU_JIT=0 disables Luau's native codegen: `lune run` turns it
-        # on by default, and on some aarch64 hosts (Termux among them) the
-        # generated code traps with SIGTRAP mid-run — silently, since a
-        # native brk produces no stderr. The interpreter is plenty for the
-        # engine's static analysis, so we always decide, never inherit.
+         
+         
+         
+         
+         
+         
+         
         env = child_environment(timeout, stellar_post=stellar_post, lute_bin=lute_bin)
         if env.get('CATLOG_HTTP') == 'on':
             from catlog.script_http import ScriptHTTPBroker
@@ -288,18 +288,18 @@ async def _run_job(source: bytes, *, timeout: int = 180,
             return finish(False, "output exceeds the configured limit or is not a regular file", None, "")
         if proc.returncode:
             return finish(False, reason or status or exit_diagnostic, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
-        # A script that never compiled is not a dump. Aspect writes the load
-        # failure itself into the dump as a `CRASH IN LOADSTR` line (followed
-        # by a `terminated` note), so the engine's exit code alone cannot tell
-        # a failed load from a real trace.
+         
+         
+         
+         
         if b"CRASH IN LOADSTR" in data:
             return finish(False, "script compilation failed", None, "")
         if re.search(rb"(?m)^\s*-- (?:timed out after|terminated |file size limit)", data):
             return finish(False, "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
-        # A script whose coroutine died on a runtime error is likewise not a
-        # success: the engine exits 0 and can still save a partial trace, so
-        # the exit code can't tell it from a clean run. The reason from the
-        # COROUTINE ERROR line is the user-facing status.
+         
+         
+         
+         
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
         if any(line.startswith("STATIC LOADER ONLY: an HTTP request was not executed;") for line in diagnostics):
             return finish(False, "static loader recovered; an HTTP request was not executed and the result is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
@@ -316,7 +316,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
             return finish(False, reason, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         if len(data) > max_output:
             return finish(False, f"output is larger than the {max_output // (1024 * 1024)} MB limit", None, "")
-        payload = data                        # in memory from here on
+        payload = data                         
         if not payload_has_code(payload):
             return finish(False, reason or "no executable script code was observed; no dump produced", None, "")
         return finish(True, "finished", payload, "catlog_result.lua")
@@ -365,8 +365,8 @@ def _classify_script_error(detail: str) -> str:
 def _failure_reason(stdout: str, stderr: str = "") -> str:
     """Publish only known runtime diagnostics, never arbitrary script or host text."""
     text = stdout + "\n" + stderr
-    # A later main-coroutine failure takes precedence over earlier partial
-    # notices (including unobserved subscribed functions).
+     
+     
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("COROUTINE ERROR:"):
@@ -378,9 +378,9 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
     simulation_reason = ""
     for line in text.splitlines():
         line = line.strip()
-        # Aspect's own runtime diagnostics: a coroutine that raised inside the
-        # sandbox. The line carries the script's error; only known runtime
-        # shapes are published.
+         
+         
+         
         if line.startswith("COROUTINE ERROR:"):
             detail = line[len("COROUTINE ERROR:"):].strip()
             detail = re.sub(r'^runtime error:\s*\[string[^\]]*\]:\d+:\s*', '', detail)
@@ -438,7 +438,7 @@ def _status_line(text: str) -> str:
     for line in text.splitlines():
         if line.startswith("[*] "):
             return line[4:].strip()
-    # Aspect reports a successful dump with this line on stdout.
+     
     for line in text.splitlines():
         if line.startswith("saved to "):
             return "finished: dump saved"
@@ -463,7 +463,7 @@ def engine_problem() -> str | None:
         import lune_setup
         issues = lune_setup.problems()
         return issues[0] if issues else None
-    except Exception:  # The engine reports a sanitized deployment error at execution.
+    except Exception:   
         return "the Lune runtime preflight failed"
 
 
@@ -559,7 +559,7 @@ async def _run_backend(source, *, engine, timeout, max_output):
                     raise ValueError('output hash mismatch')
                 recovered = [('static_report.json', report_blob)]
                 remaining = max_output - len(report_blob) - len(payload or b'')
-                # Prioritize decoded candidates over the (possibly large) inventory.
+                 
                 paths = sorted(directory.glob('candidate_*')) + [directory/'static_strings.json']
                 for path in paths[:49]:
                     if path.is_symlink() or not path.is_file() or not re.fullmatch(
@@ -594,8 +594,8 @@ async def _run_backend(source, *, engine, timeout, max_output):
                     raise ValueError('invalid unpacker report')
                 if (metadata['vm_remaining'] is False
                         and metadata['complete_devirtualization'] is True):
-                    # Only the one hash-locked, audited specimen can be complete.
-                    # This does not upgrade the partial scaffold into a generic VM backend.
+                     
+                     
                     import hashlib
                     from catlog.volt.recovered import INPUT_SHA256, OUTPUT_SHA256, RECOVERY_ID
                     if (metadata.get('profile') != RECOVERY_ID
@@ -697,7 +697,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
                     public_url = audit.get('public_loader_url', '')
                 except (ValueError, TypeError):
                     pass
-            # No Lua interpreter or engine service is started on this path.
+             
             chain = await resolve(source, timeout=max(0, timeout-(time.monotonic()-started)),
                                   max_output=max_output,
                                   http_enabled=child_environment(timeout)['CATLOG_HTTP']=='on',
@@ -718,8 +718,8 @@ async def run_job(source: bytes, *, timeout: int = 180,
     result = await _run_job(source, timeout=max(1, int(remaining)), max_output=max_output, name=name,
                             engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
                             stellar_post=stellar_post, extra_args=extra_args)
-    # A captured loadstring stage may match an audited specimen even when
-    # the submitted outer wrapper does not. Do not execute that stage again.
+     
+     
     if selected == 'envlog':
         for stage_name, blob in result.recovered:
             if not re.fullmatch(r'stage_[0-9]{3}\.lua', stage_name):
@@ -728,10 +728,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
                                                started=started, captured_stage=stage_name)
             if audited is not None and audited.output and (audited.ok or not result.output):
                 return audited
-    # Unsupported audited scaffolds must not be silently rerouted to execution.
-    # Static rescue is restricted to an envlog failure with no surviving trace.
+     
+     
     budget = timeout - (time.monotonic() - started)
-    # Cheap prefilter avoids a second subprocess for plain runtime/syntax errors.
+     
     candidates_likely = bool(re.search(
         rb"\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\{)|(?:loadstring|load)\s*\(\s*['\"\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
         source))

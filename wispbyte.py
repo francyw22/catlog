@@ -69,7 +69,7 @@ def load_file_settings():
             raise RuntimeError('Remove HOOKOP_BIN from .env or use lute for this Linux package')
         if key in permitted:
             loaded[key] = value
-    # Apply nothing until the entire file has passed syntax checks.
+     
     os.environ.update(loaded)
 
 
@@ -107,7 +107,7 @@ def configure_environment(env=None):
     result.setdefault('COOLDOWN_SECONDS', '30')
     result.setdefault('PREFIX', '.l')
     result.setdefault('CATLOG_DAYLIMIT_DB', str(ROOT / 'bot_tmp' / 'daylimit.sqlite3'))
-    # Script HTTPS is brokered by the runner; external publishing and JIT stay off.
+     
     result.setdefault('CATLOG_HTTP', 'on')
     result['CATMIO_STELLAR_POST'] = '0'
     result['LUNE_LUAU_JIT'] = '0'
@@ -137,7 +137,7 @@ def install_node():
     name = f'node-v{NODE_VERSION}-linux-x64'
     url = f'https://nodejs.org/dist/v{NODE_VERSION}/{name}.tar.xz'
     NODE.parent.mkdir(exist_ok=True)
-    # Downloads go to a file and are hashed incrementally, not held in RAM.
+     
     with tempfile.TemporaryDirectory(prefix='node-install-', dir=NODE.parent) as temporary:
         archive = Path(temporary) / 'node.tar.xz'
         digest = hashlib.sha256()
@@ -154,7 +154,7 @@ def install_node():
         staging = Path(temporary) / 'extracted'
         staging.mkdir()
         with tarfile.open(archive, 'r:xz') as tar:
-            # Python 3.12 data filter rejects path traversal and unsafe links.
+             
             tar.extractall(staging, filter='data')
         if NODE.exists():
             shutil.rmtree(NODE)
@@ -171,7 +171,7 @@ def setup():
     for name in ('lune', 'lute'):
         path = ROOT / name
         path.chmod(path.stat().st_mode | 0o111)
-    # Wheels only: no compiler or arbitrary sdist build step required.
+     
     run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir',
          '--only-binary=:all:', '--upgrade', '--target', PYDEPS, '-r', ROOT / 'requirements-wispbyte.txt'])
     install_node()
@@ -217,7 +217,7 @@ def ensure_setup():
         for error in errors:
             print('ERROR:', error, flush=True)
         raise RuntimeError('Post-install dependency checks failed')
-    # Replace a stale symlink itself; do not follow it when writing success.
+     
     with tempfile.NamedTemporaryFile(mode='w', prefix='.catlog-setup-', dir=ROOT, delete=False) as handle:
         temporary = Path(handle.name)
         json.dump({'fingerprint': key}, handle)
@@ -237,7 +237,7 @@ def checks(*, credentials=False):
     for name in ('bot.py', 'router.py', 'main.luau', 'lune', 'lute', 'core/io/apidump.json', 'v1sexy/main.js'):
         if not (ROOT / name).is_file():
             errors.append('Missing runtime file: ' + name)
-    # Verify the native runtimes match the selected repository snapshot.
+     
     manifest_path = ROOT / 'RUNTIME_SHA256.json'
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text())
@@ -323,7 +323,7 @@ def main():
     http_state = 'ON (validated public GET only)' if os.environ.get('CATLOG_HTTP') == 'on' else 'OFF'
     print('Starting CatLog. Script HTTPS: ' + http_state + '; external Stellar posting: OFF.', flush=True)
     print('WARNING: same-account child processes are not an OS sandbox; restrict bot channels to trusted users.', flush=True)
-    # Replace this process so panel stop/restart signals reach the bot directly.
+     
     os.execve(sys.executable, [sys.executable, '-u', str(ROOT / 'bot.py'), 'bot'], configure_environment())
     return 0
 

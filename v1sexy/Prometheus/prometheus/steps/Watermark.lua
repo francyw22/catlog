@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- Watermark.lua
---
--- This Script provides a Step that will add a watermark to the script
+ 
+ 
+ 
+ 
+ 
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");

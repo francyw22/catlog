@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-# Find fenced blocks with or without a language tag or a final newline.
+ 
 FENCE = re.compile(r"```(.*?)(?:```|\Z)", re.S)
 INLINE = re.compile(r"`([^`\n]+)`")
 LANGUAGES = {"lua", "luau", "lua5.1", "lua51"}
@@ -27,12 +27,12 @@ def _fenced_body(raw: str) -> str:
     first, newline, rest = raw.partition("\n")
     if newline and first.strip().lower() in LANGUAGES | {""}:
         return rest.strip("\n")
-    # A language tag can also be followed by code on the same line.
+     
     match = re.match(r"^[ \t]*(lua|luau|lua5\.1|lua51)[ \t]+", raw, re.I)
     return (raw[match.end():] if match else raw).strip("\n")
 
 
-MIN_CODE = 3            # fewer characters than this is not a script
+MIN_CODE = 3             
 
 
 def _looks_like_lua(text: str) -> bool:
@@ -68,7 +68,7 @@ def extract_code(content: str, prefix: str = ".") -> str:
     text = content
     stripped = text.strip()
     if stripped.startswith(prefix):
-        # drop only the command word: ".l", ".get", ".detect"
+         
         parts = stripped.split(None, 1)
         text = parts[1] if len(parts) > 1 else ""
     if not text.strip():
@@ -77,9 +77,9 @@ def extract_code(content: str, prefix: str = ".") -> str:
     blocks = [_fenced_body(raw) for raw in FENCE.findall(text)]
     blocks = [b for b in blocks if b.strip()]
 
-    # a fenced block that was opened but never closed is caught by FENCE's \Z
+     
     if blocks:
-        # the biggest block is the script; a tiny one is usually an example in prose
+         
         blocks.sort(key=len, reverse=True)
         return blocks[0] if len(blocks[0]) >= MIN_CODE else ""
 

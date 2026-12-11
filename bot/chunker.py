@@ -43,13 +43,13 @@ def split_safe(src: str, limit: int) -> list[str]:
     i = 0
     quote = ""
     long_close = ""
-    last_safe = -1  # index just past a newline where a cut is allowed
+    last_safe = -1   
 
     n = len(src)
     while i < n:
-        # The cut check has to happen on every path through the loop, otherwise
-        # a script that is one long string or one long comment (exactly the
-        # shape of a protected script) never reaches it.
+         
+         
+         
         if i - start > limit and last_safe > start:
             chunks.append(src[start:last_safe])
             start = last_safe
@@ -97,7 +97,7 @@ def split_safe(src: str, limit: int) -> list[str]:
                 continue
             if c == quote:
                 state = CODE
-            elif c == "\n":  # unterminated: the source was already broken
+            elif c == "\n":   
                 state = CODE
             i += 1
             continue
@@ -108,7 +108,7 @@ def split_safe(src: str, limit: int) -> list[str]:
             i += 1
             continue
 
-        # LONG / BLOCK_COMMENT
+         
         if src.startswith(long_close, i):
             i += len(long_close)
             state = CODE

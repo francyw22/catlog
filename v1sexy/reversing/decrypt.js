@@ -8,14 +8,14 @@ const simple = new Set(["NumericLiteral", "NilLiteral", "StringLiteral", "CallEx
 const isSimple = (type) => simple.has(type);
 
 module.exports = async (output, extraDos, funcIdentifiers, state) => {
-	// GENIUS IDEA:
-	// All strings in the script are already encrypted,
-	// so if we find ANY call like:
-	// a("string", number)
-	// that's a decryption!
-	// as there cant be normal strings, they're all encrypted :)
+	 
+	 
+	 
+	 
+	 
+	 
 
-	// fix table indexes here aswell
+	 
 
 	const encrypted = []
 
@@ -44,10 +44,10 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 				is(stat.init, [
 					{
 						type: "BinaryExpression",
-						/*right: {
-                        type: "NumericLiteral",
-                        value: 35184372088832
-                    },*/
+						
+
+
+
 						left: {
 							type: "BinaryExpression",
 						},
@@ -55,8 +55,8 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 					},
 				])
 			) {
-				// we can get param_mul_45 & param_add_45 here
-				// (regtable[upvalues[2]] * param_mul_45 + param_add_45) % 35184372088832.0;
+				 
+				 
 
 				const expr = stat.init[0].left;
 				if (expr.operator == "+") {
@@ -116,7 +116,7 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 						],
 					})
 				) {
-					// params 8 .. 45 here
+					 
 					const body = stat.body[0].clauses[0].body;
 					firstFunc(body);
 				} else if (
@@ -132,7 +132,7 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 						],
 					})
 				) {
-					Clear(stat.body[stat.body.length - 1]); // remove the ReturnStatement
+					Clear(stat.body[stat.body.length - 1]);  
 					stat.body = stat.body.filter((a) => a.type);
 					if (isDecryptor(stat)) decryptor = stat.identifier;
 				}
@@ -158,7 +158,7 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 					type: "ElseClause",
 				},
 			],
-		}); // this isnt src code
+		});  
 
 		const elsebody = isWeird ? IfStat.clauses[1].body : func.body;
 
@@ -166,9 +166,9 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 			if (!stat?.type) continue;
 
 			if (stat.type == "ForNumericStatement" || stat.type == "WhileStatement") {
-				// A = string.byte(E, b) + p[A]() + a;
-				// a = A % 256;
-				// G[m] = G[m] .. L[111];
+				 
+				 
+				 
 
 				for (let i = 0; i < stat.body.length; i++) {
 					if (
@@ -177,17 +177,17 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 							init: [
 								{
 									type: "BinaryExpression",
-									//operator: "+"
+									 
 								},
 							],
 						})
 					) {
 						const init = stat.body[i].init[0];
-						//const secretKey = init.operator == "%" ? init.left.right.name : init.right //.name // identifier
-						//print(init, isWeird)
-						//const secretKey = isWeird
-						//	? init.left.right.name
-						//	: init.right.index.left.left.right;
+						 
+						 
+						 
+						 
+						 
 
 						let secretKey;
 
@@ -203,14 +203,14 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 							break;
 						}
 						for (let i = last.length - 1; i > 0; i--) {
-							//print(i, last[i])
+							 
 							if (last[i].variables[0].name == secretKey) {
 								encryptionKeys.secret_key_8 = last[i].init[0].raw;
 								stopE = true;
 								break;
 							}
 						}
-						//ident = stat.body[i].variables[0].name
+						 
 						break;
 					}
 				}
@@ -240,13 +240,13 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 		);
 
 		if (ImportantFunc && step != 2) {
-			// we can find all param_... from here
+			 
 			const body = ImportantFunc.clauses[0].body;
-			//print(beautify(body))
+			 
 			step = firstFunc(body);
 			if (step == 2)
 				Clear(func)
-			//step = firstFunc(body) || step
+			 
 		} else {
 			const isDecrypt = isDecryptor(func);
 
@@ -254,14 +254,14 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 
 			decryptor = func.identifier;
 			Clear(func)
-			//Clear(stat) // u can do ts to remove junk
+			 
 		}
 	}
 
 	let code = []
 
 	if (encryptionKeys.param_add_45 && !encryptionKeys.secret_key_8) {
-		// it's most likely inlined, look for it!
+		 
 		for (let func of query(output, {
 			type: "CallExpression",
 			base: {
@@ -281,7 +281,7 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 
 	if (!encryptionKeys.param_mul_45) throw new Error("Encrypt strings is off");
 
-	//print("Encryption Keys:", encryptionKeys)
+	 
 
 	for (let key in encryptionKeys) {
 		if (!encryptionKeys[key])
@@ -292,22 +292,22 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 
 	if (!decryptor) return console.error("UNABLE TO FIND DECRYPTOR!!");
 
-	/*for (let call of query(output, {
-		type: "CallExpression",
-		arguments: [
-			{
-				type: "StringLiteral",
-			},
-			{
-				type: "NumericLiteral",
-			},
-		],
-	}))
-		encrypted.push(call);
+	
 
-	print("Strings table:",stringsTable)*/
 
-	// (C[Z[1]][C[Z[2]])("a", 123)
+
+
+
+
+
+
+
+
+
+
+
+
+	 
 	for (let idx of query(output, {
 		type: "IndexExpression",
 		index: {
@@ -322,20 +322,20 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 			],
 		},
 	})) {
-		//print("yap",call)
-		//const call = idx.index;
-		//const base = call.base;
+		 
+		 
+		 
 
-		/*if (
-			(base.index.type == "IndexExpression" &&
-				base.index.base.name == funcIdentifiers.upvalues &&
-				base.index.index.type == "NumericLiteral") ||
-			base.index.type == "Identifier"
-		) {
-			//idx.base = stringsTable;
-			//encrypted.push(call);
-			encrypted.push(idx)
-		}*/
+		
+
+
+
+
+
+
+
+
+
 
 		encrypted.push(idx);
 	}
@@ -345,24 +345,24 @@ module.exports = async (output, extraDos, funcIdentifiers, state) => {
 		return output;
 	}
 
-	/*let stringDef = "strings={"
+	
 
-    for (let x of encrypted) {
-        const [enc, seed] = x.arguments //x.index.arguments
-        stringDef += `{${enc.raw},${seed.raw}};`
-    }
 
-    code.push(stringDef + "}")*/
+
+
+
+
+
 
 	const Table = simpleAst.emptyTable();
 
 	for (let x of encrypted) {
-		//const [enc, seed] = x.arguments; //x.index.arguments
+		 
 		const [enc, seed] = x.index.arguments
-		//Table.fields.push({
-		//type: "TableValue",
-		//type: simpleAst.fieldsTable()
-		//})//`{${enc.raw},${seed.raw}};`
+		 
+		 
+		 
+		 
 		Table.fields.push({
 			type: "TableValue",
 			value: simpleAst.fieldsTable([enc, seed]),
@@ -486,14 +486,14 @@ end`;
 		encoded.raw = `"${fixString(val, '"', false)}"`;
 	}
 
-	/*for (let i of query(output, {
-		type: "IndexExpression",
-		base: stringsTable,
-	})) {
-		const idx = i.index;
-		Clear(i);
-		for (let j in idx) i[j] = idx[j];
-	}*/
+	
+
+
+
+
+
+
+
 
 
 	return output;

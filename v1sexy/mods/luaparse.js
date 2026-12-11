@@ -1,4 +1,4 @@
-/* global exports:true, module:true, require:true, define:true, global:true */
+ 
 
 (function(root, name, factory) {
     'use strict';
@@ -12,26 +12,26 @@
         freeGlobal = freeExports && freeModule && typeof global === 'object' && global,
         moduleExports = freeModule && freeModule.exports === freeExports && freeExports;
 
-    /* istanbul ignore else */
+     
     if (freeGlobal && (freeGlobal.global === freeGlobal ||
-            /* istanbul ignore next */
+             
             freeGlobal.window === freeGlobal ||
-            /* istanbul ignore next */
+             
             freeGlobal.self === freeGlobal)) {
         root = freeGlobal;
     }
 
-    /* istanbul ignore if */
+     
     if (typeof define === 'function' &&
-        /* istanbul ignore next */
+         
         typeof define.amd === 'object' &&
-        /* istanbul ignore next */
+         
         define.amd) {
         define(['exports'], factory);
         if (freeExports && moduleExports) factory(freeModule.exports);
-    } else /* istanbul ignore else */
+    } else  
         if (freeExports && freeModule) {
-            /* istanbul ignore else */
+             
             if (moduleExports) factory(freeModule.exports);
             else factory(freeExports);
         }
@@ -74,7 +74,7 @@
                 highMask | 0x80 | ((codepoint >> 6) & 0x3f),
                 highMask | 0x80 | (codepoint & 0x3f)
             );
-        } else /* istanbul ignore else */
+        } else  
             if (codepoint < 0x110000) {
                 return String.fromCharCode(
                     highMask | 0xf0 | (codepoint >> 18),
@@ -151,11 +151,11 @@
         BooleanLiteral = 64,
         NilLiteral = 128,
         VarargLiteral = 256,
-        InterpolatedStringBegin = 512 // `prefix{   (literal text up to first {)
+        InterpolatedStringBegin = 512  
         ,
-        InterpolatedStringMid = 1024 // }middle{   (text between two expressions)
+        InterpolatedStringMid = 1024  
         ,
-        InterpolatedStringEnd = 2048; // }suffix`   (text after last expression)
+        InterpolatedStringEnd = 2048;  
 
     exports.tokenTypes = {
         EOF: EOF,
@@ -524,14 +524,14 @@
     var slice = Array.prototype.slice,
         toString = Object.prototype.toString;
 
-    var indexOf = /* istanbul ignore next */ function(array, element) {
+    var indexOf =   function(array, element) {
         for (var i = 0, length = array.length; i < length; ++i) {
             if (array[i] === element) return i;
         }
         return -1;
     };
 
-    /* istanbul ignore else */
+     
     if (Array.prototype.indexOf)
         indexOf = function(array, element) {
             return array.indexOf(element);
@@ -547,19 +547,19 @@
     function sprintf(format) {
         var args = slice.call(arguments, 1);
         format = format.replace(/%(\d)/g, function(match, index) {
-            return '' + args[index - 1] || /* istanbul ignore next */ '';
+            return '' + args[index - 1] ||   '';
         });
         return format;
     }
 
-    var assign = /* istanbul ignore next */ function(dest) {
+    var assign =   function(dest) {
         var args = slice.call(arguments, 1),
             src, prop;
 
         for (var i = 0, length = args.length; i < length; ++i) {
             src = args[i];
             for (prop in src)
-                /* istanbul ignore else */
+                 
                 if (Object.prototype.hasOwnProperty.call(src, prop)) {
                     dest[prop] = src[prop];
                 }
@@ -568,14 +568,14 @@
         return dest;
     };
 
-    /* istanbul ignore else */
+     
     if (Object.assign)
         assign = Object.assign;
 
     exports.SyntaxError = SyntaxError;
 
     function fixupError(e) {
-        /* istanbul ignore if */
+         
         if (!Object.create)
             return e;
         return Object.create(e, {
@@ -659,15 +659,15 @@
     }
 
     var index, token, previousToken, lookahead, comments, pendingComments, tokenStart, line, lineStart
-        // Interpolated string state
-        , afterInterpClose // signals lex() to resume scanning a backtick string
-        , interpDepth // how many backtick strings deep we are
-        , interpBraceDepth; // { } depth inside the current interpolation expression
+         
+        , afterInterpClose  
+        , interpDepth  
+        , interpBraceDepth;  
 
     exports.lex = lex;
 
     function lex() {
-        // Resume scanning the body of a backtick interpolated string after an expression close
+         
         if (afterInterpClose) {
             afterInterpClose = false;
             tokenStart = index;
@@ -697,10 +697,10 @@
 
         switch (charCode) {
             case 39:
-            case 34: // '"
+            case 34:  
                 return scanStringLiteral();
 
-            case 96: // ` - Luau interpolated string
+            case 96:  
                 if (features.interpolatedStrings) return scanInterpolatedStringLiteral();
                 break;
 
@@ -713,10 +713,10 @@
             case 54:
             case 55:
             case 56:
-            case 57: // 0-9
+            case 57:  
                 return scanNumericLiteral();
 
-            case 46: // .
+            case 46:  
                 if (isDecDigit(next)) return scanNumericLiteral();
                 if (46 === next) {
                     if (46 === input.charCodeAt(index + 2)) return scanVarargLiteral();
@@ -725,39 +725,39 @@
                 }
                 return scanPunctuator('.');
 
-            case 61: // =
+            case 61:  
                 if (61 === next) return scanPunctuator('==');
                 return scanPunctuator('=');
 
-            case 62: // >
+            case 62:  
                 if (features.bitwiseOperators)
                     if (62 === next) return scanPunctuator('>>');
                 if (61 === next) return scanPunctuator('>=');
                 return scanPunctuator('>');
 
-            case 60: // <
+            case 60:  
                 if (features.bitwiseOperators)
                     if (60 === next) return scanPunctuator('<<');
                 if (61 === next) return scanPunctuator('<=');
                 return scanPunctuator('<');
 
-            case 126: // ~
+            case 126:  
                 if (61 === next) return scanPunctuator('~=');
                 if (!features.bitwiseOperators)
                     break;
                 return scanPunctuator('~');
 
-            case 58: // :
+            case 58:  
                 if (features.labels)
                     if (58 === next) return scanPunctuator('::');
                 return scanPunctuator(':');
 
-            case 91: // [
+            case 91:  
                 if (91 === next || 61 === next) return scanLongStringLiteral();
                 return scanPunctuator('[');
 
-            case 47: // /
-                // Check for integer division op (//) and compound assign (//= /=)
+            case 47:  
+                 
                 if (features.integerDivision) {
                     if (47 === next) {
                         if (61 === input.charCodeAt(index + 2)) return scanPunctuator('//=');
@@ -768,49 +768,49 @@
                 return scanPunctuator('/');
 
             case 38:
-            case 124: // & |
+            case 124:  
                 if (!features.bitwiseOperators)
                     break;
 
-                /* fall through */
-            case 42: // *
+                 
+            case 42:  
                 if (61 === next) return scanPunctuator('*=');
                 return scanPunctuator(input.charAt(index));
-            case 94: // ^
+            case 94:  
                 if (61 === next) return scanPunctuator('^=');
                 return scanPunctuator(input.charAt(index));
-            case 37: // %
+            case 37:  
                 if (61 === next) return scanPunctuator('%=');
                 return scanPunctuator(input.charAt(index));
-            case 45: // -
+            case 45:  
                 if (61 === next) return scanPunctuator('-=');
                 return scanPunctuator(input.charAt(index));
-            case 43: // +
+            case 43:  
                 if (61 === next) return scanPunctuator('+=');
                 return scanPunctuator(input.charAt(index));
 
-            case 123: // {  - track brace depth when inside an interpolation expression
+            case 123:  
                 if (interpDepth > 0) interpBraceDepth++;
                 return scanPunctuator(input.charAt(index));
 
-            case 125: // }  - may close an interpolation expression
+            case 125:  
                 if (interpDepth > 0) {
                     if (interpBraceDepth > 0) {
                         interpBraceDepth--;
                     } else {
-                        // This } closes the current interpolation expression.
-                        // Signal the NEXT lex() call to resume scanning the string body.
+                         
+                         
                         afterInterpClose = true;
                     }
                 }
                 return scanPunctuator(input.charAt(index));
 
-            case 44: // ,
+            case 44:  
             case 93:
             case 40:
             case 41:
             case 59:
-            case 35: // ] ( ) ; #
+            case 35:  
                 return scanPunctuator(input.charAt(index));
         }
 
@@ -907,7 +907,7 @@
                 string += input.slice(stringStart, index - 1);
                 raise(null, errors.unfinishedString, input.slice(tokenStart, index - 1));
             }
-            if (92 === charCode) { // backslash
+            if (92 === charCode) {  
                 if (!encodingMode.discardStrings) {
                     var beforeEscape = input.slice(stringStart, index - 1);
                     string += encodingMode.fixup(beforeEscape);
@@ -951,20 +951,20 @@
         };
     }
 
-    // Scan the opening of a backtick interpolated string: `literal text {
-    // If no `{` is found before the closing `, returns a plain StringLiteral.
+     
+     
     function scanInterpolatedStringLiteral() {
         var beginLine = line,
             beginLineStart = lineStart;
-        index++; // consume opening `
+        index++;  
         return scanInterpolatedStringBody(beginLine, beginLineStart, true);
     }
 
-    // Scan a segment of a backtick string body.  Called:
-    //   - from scanInterpolatedStringLiteral() for the first segment
-    //   - directly from lex() (via afterInterpClose) for middle/end segments
-    // beginLine/beginLineStart are only provided on first call; subsequent calls
-    // use the current line position.
+     
+     
+     
+     
+     
     function scanInterpolatedStringBody(beginLine, beginLineStart, isFirst) {
         var segStart = index,
             content = '';
@@ -981,12 +981,12 @@
                 raise(null, errors.unfinishedInterpolatedString, input.slice(tokenStart, index));
             }
 
-            if (charCode === 96) { // closing `
-                // End of interpolated string (or plain string if no { found)
+            if (charCode === 96) {  
+                 
                 content += encodingMode.fixup(input.slice(segStart, index));
-                index++; // consume `
+                index++;  
                 if (isFirst) {
-                    // No interpolation at all - emit as a plain StringLiteral
+                     
                     return {
                         type: StringLiteral,
                         value: content,
@@ -997,7 +997,7 @@
                         range: [tokenStart, index]
                     };
                 } else {
-                    // Final segment after the last expression
+                     
                     interpDepth--;
                     return {
                         type: InterpolatedStringEnd,
@@ -1011,12 +1011,12 @@
                 }
             }
 
-            if (charCode === 123) { // { starts an expression
-                // AFTER:
+            if (charCode === 123) {  
+                 
                 content += encodingMode.fixup(input.slice(segStart, index));
-                index++; // consume {
+                index++;  
                 if (isFirst) interpDepth++;
-                // interpBraceDepth is 0 - we're entering a fresh expression
+                 
                 interpBraceDepth = 0;
                 return {
                     type: isFirst ? InterpolatedStringBegin : InterpolatedStringMid,
@@ -1029,10 +1029,10 @@
                 };
             }
 
-            if (charCode === 92) { // backslash escape
-                // AFTER:
+            if (charCode === 92) {  
+                 
                 content += encodingMode.fixup(input.slice(segStart, index));
-                index++; // consume `
+                index++;  
                 var esc = readEscapeSequence();
                 content += esc;
                 segStart = index;
@@ -1300,7 +1300,7 @@
 
     function scanComment() {
         tokenStart = index;
-        index += 2; // --
+        index += 2;  
 
         var character = input.charAt(index),
             content = '',
@@ -1340,9 +1340,9 @@
             if (options.ranges) {
                 node.range = [tokenStart, index];
             }
-            // Always store the raw start offset so drainPendingComments can
-            // compare against the current token's position, even when
-            // options.ranges is false.
+             
+             
+             
             node._start = tokenStart;
             if (options.onCreateNode) options.onCreateNode(node);
             comments.push(node);
@@ -1356,7 +1356,7 @@
             terminator = false,
             character, stringStart, firstLine = line;
 
-        ++index; // [
+        ++index;  
 
         while ('=' === input.charAt(index + level)) ++level;
         if ('[' !== input.charAt(index + level)) return false;
@@ -1714,7 +1714,7 @@
 
     LoopFlowContext.prototype.addGoto =
         LoopFlowContext.prototype.addLabel =
-        /* istanbul ignore next */
+         
         function() {
             throw new Error('This should never happen');
         };
@@ -1742,13 +1742,13 @@
         return finishNode(ast.chunk(body));
     }
 
-    // Drain comments that were lexed before the current token's source position
-    // into the block.  Comments scanned ahead as lookahead (i.e. those whose
-    // source position is >= the current token) are left in the queue for the
-    // enclosing block to pick up.
+     
+     
+     
+     
     function drainPendingComments(block) {
-        // EOF has range [length, length]; use Infinity so all remaining
-        // comments (including those after the last real statement) are flushed.
+         
+         
         var currentPos = (token.type === EOF) ? Infinity : token.range[0];
         while (pendingComments.length > 0 && pendingComments[0]._start < currentPos) {
             block.push(pendingComments.shift());
@@ -1760,14 +1760,14 @@
             statement;
 
         while (!isBlockFollow(token)) {
-            // Flush any comments lexed since the last statement into the block body.
+             
             drainPendingComments(block);
 
             if (isBlockFollow(token)) break;
 
             if ('return' === token.value || (!features.relaxedBreak && 'break' === token.value)) {
                 block.push(parseStatement(flowContext));
-                consume(';'); // consume optional trailing semicolon before exiting (Lua 5.1 break/return)
+                consume(';');  
                 break;
             }
             statement = parseStatement(flowContext);
@@ -1775,7 +1775,7 @@
             if (statement) block.push(statement);
         }
 
-        // Flush any trailing comments at the end of the block (e.g. before 'end' / EOF).
+         
         drainPendingComments(block);
 
         return block;
@@ -1842,7 +1842,7 @@
             return parseGotoStatement(flowContext);
         }
 
-        // Luau: contextual `continue` (not a reserved keyword, treated like contextual goto)
+         
         if (features.continueStatement &&
             token.type === Identifier && token.value === 'continue') {
             next();
@@ -2162,7 +2162,7 @@
             return unexpected(token);
         }
 
-        // Compound assignment operators
+         
         var compoundOps = ['+=', '-=', '*=', '/=', '//=', '%=', '^=', '..='];
         var compoundOp = null;
         for (var _ci = 0; _ci < compoundOps.length; _ci++) {
@@ -2175,9 +2175,9 @@
         if (compoundOp !== null) {
             if (targets.length !== 1)
                 raise(token, 'compound assignment requires exactly one target');
-            next(); // consume compound op token
+            next();  
             var compoundValue = parseExpectedExpression(flowContext);
-            var binaryOp = compoundOp.slice(0, -1); // strip trailing '='
+            var binaryOp = compoundOp.slice(0, -1);  
             pushLocation(startMarker);
             return finishNode(ast.compoundAssignmentStatement(targets[0], binaryOp, compoundValue));
         }
@@ -2331,39 +2331,39 @@
         if (1 === length) {
             switch (charCode) {
                 case 94:
-                    return 12; // ^
+                    return 12;  
                 case 42:
                 case 47:
                 case 37:
-                    return 10; // * / %
+                    return 10;  
                 case 43:
                 case 45:
-                    return 9; // + -
+                    return 9;  
                 case 38:
-                    return 6; // &
+                    return 6;  
                 case 126:
-                    return 5; // ~
+                    return 5;  
                 case 124:
-                    return 4; // |
+                    return 4;  
                 case 60:
                 case 62:
-                    return 3; // < >
+                    return 3;  
             }
         } else if (2 === length) {
             switch (charCode) {
                 case 47:
-                    return 10; // //
+                    return 10;  
                 case 46:
-                    return 8; // ..
+                    return 8;  
                 case 60:
                 case 62:
-                    if ('<<' === operator || '>>' === operator) return 7; // << >>
-                    return 3; // <= >=
+                    if ('<<' === operator || '>>' === operator) return 7;  
+                    return 3;  
                 case 61:
                 case 126:
-                    return 3; // == ~=
+                    return 3;  
                 case 111:
-                    return 1; // or
+                    return 1;  
             }
         } else if (97 === charCode && 'and' === operator) return 2;
         return 0;
@@ -2440,7 +2440,7 @@
                     pushLocation(marker);
                     return parseCallExpression(base, flowContext);
                 case '(':
-                case '{': // args
+                case '{':  
                     pushLocation(marker);
                     return parseCallExpression(base, flowContext);
             }
@@ -2535,16 +2535,16 @@
             if (options.scope) createScope();
             return parseFunctionDeclaration(null);
         } else if (features.ifExpressions && Keyword === type && 'if' === value) {
-            // Luau if expression:  if cond then expr [elseif cond then expr]* else expr
+             
             pushLocation(marker);
             next();
             return parseIfExpression(flowContext);
         } else if (type === InterpolatedStringBegin) {
-            // Luau interpolated string: `text {expr} text`
+             
             console.log("yo", value, marker)
             pushLocation(marker);
             var prefixValue = value;
-            next(); // consume InterpolatedStringBegin
+            next();  
             return parseInterpolatedStringExpression(flowContext, prefixValue);
         } else if (consume('{')) {
             pushLocation(marker);
@@ -2552,8 +2552,8 @@
         }
     }
 
-    // Luau if expression - called after the 'if' keyword has been consumed.
-    //   if cond then expr [elseif cond then expr]* else expr
+     
+     
     function parseIfExpression(flowContext) {
         var condition = parseExpectedExpression(flowContext);
         expect('then');
@@ -2577,40 +2577,40 @@
         return finishNode(ast.ifExpression(condition, thenExpr, elseifClauses, elseExpr));
     }
 
-    // Luau interpolated string - called after InterpolatedStringBegin is consumed.
-    // Assembles alternating string literals and expressions into an InterpolatedStringExpression.
+     
+     
     function parseInterpolatedStringExpression(flowContext, prefixValue) {
         var parts = [];
 
-        // Add the literal prefix (may be empty string)
+         
         console.log(prefixValue)
         parts.push(finishNode(ast.literal(StringLiteral, prefixValue, '')));
 
         for (;;) {
-            // Parse the interpolated expression
+             
             var expr = parseExpectedExpression(flowContext);
             parts.push(expr);
 
-            // The current token should be the } that closes the expression.
-            // afterInterpClose was set by the lexer when it scanned this },
-            // so the lookahead already holds the next string segment token.
+             
+             
+             
             if (token.value !== '}') raise(token, errors.expected, '}', tokenValue(token));
-            next(); // token becomes InterpolatedStringMid or InterpolatedStringEnd
+            next();  
 
             var segType = token.type;
             var segValue = token.value;
 
             if (segType === InterpolatedStringEnd) {
-                // Add the trailing literal (may be empty) and finish
+                 
                 if (trackLocations) locations.push(createLocationMarker());
-                next(); // consume InterpolatedStringEnd; advance to whatever follows `
+                next();  
                 parts.push(finishNode(ast.literal(StringLiteral, segValue, '')));
                 break;
             } else if (segType === InterpolatedStringMid) {
                 if (trackLocations) locations.push(createLocationMarker());
-                next(); // consume InterpolatedStringMid; advance to next expression's first token
+                next();  
                 parts.push(finishNode(ast.literal(StringLiteral, segValue, '')));
-                // loop continues to parse next expression
+                 
             } else {
                 raiseUnexpectedToken('interpolated string continuation', token);
             }
@@ -2662,7 +2662,7 @@
             bitwiseOperators: true,
             integerDivision: true,
             relaxedBreak: true,
-            // Luau-specific
+             
             ifExpressions: true,
             interpolatedStrings: true,
             continueStatement: true
@@ -2737,7 +2737,7 @@
         var chunk = parseChunk();
         if (options.scope) chunk.globals = globals;
 
-        /* istanbul ignore if */
+         
         if (locations.length > 0)
             throw new Error('Location tracking failed. This is most likely a bug in luaparse');
 

@@ -14,7 +14,7 @@ local Consonants = {
 	n = true, p = true, q = true, r = true, s = true,
 	t = true, v = true, w = true, x = true, y = true, z = true
 }
-local bad = {y=true,v=true,x=true,w=true,z=true,q=true,_=true,j=true} --> Rarely used characters in english words
+local bad = {y=true,v=true,x=true,w=true,z=true,q=true,_=true,j=true}  
 for key in bad do bad[string.upper(key)] = true end
 
 local luaKeywords = {
@@ -22,7 +22,7 @@ local luaKeywords = {
 }
 for _, v in {0, {}, "", function()end,false,newproxy()} do luaKeywords[typeof(v)] = true end
 for i in getmetatable(getfenv().getfenv()).__index do luaKeywords[i] = true end
--- ^ The tables above are for O(1) lookup
+ 
 for i = 1, 10 do bad[tostring(i - 1)] = true end
 
 local IsLowerCase = function(byte : number) return byte >= 97 and byte <= 122 end
@@ -32,65 +32,65 @@ local DoIgnore = function() return false end
 
 local max, min = math.max, math.min
 
-local function IsGarbage(txt : string, isFinal: string) : (boolean, boolean?) --> Returns whether the string is just garbage or it might be english words.
+local function IsGarbage(txt : string, isFinal: string) : (boolean, boolean?)  
     local Len = #txt
     local Lowered = txt:lower()
 
-    if txt:sub(1, 5) == "https" then return false, true end --> Allow HTTP urls
+    if txt:sub(1, 5) == "https" then return false, true end  
 
-    if txt:find(NonEnglishPattern) then return true end --> Weird strings
+    if txt:find(NonEnglishPattern) then return true end  
     if Len <= 4 or (Len > 1000) then return true, true end
-    if Len % 4 == 0 and Lowered:sub(-1) == "=" then return true, true end -- base 64
+    if Len % 4 == 0 and Lowered:sub(-1) == "=" then return true, true end  
 
-    if Strings[txt] then return false, true end --> Saved result
+    if Strings[txt] then return false, true end  
     if luaKeywords[txt] then return true end
     if Dictionary[Lowered] then return false, true end
     if isFinal and not IsBetween(Len, 12, 14) then return false, true end
 
-    --[[local Words = 0;
+    
 
-    for Word in txt:gmatch("[^ %-—,\n]+") do --> Split by em dash, spaces, dashes & commas.
-        if Dictionary[Word:lower()] then
-            Words += 1
-            continue
-        end
 
-        local Cluster, MaxCluster = 0, 3;
-        local Index, Last = 0, 0
 
-        for _, Letter in Word:split("") do
-            local Byte = string.byte(Letter);
 
-            if not Consonants[Letter] or Last == Byte or (isFinal and IsUpperCase(Byte) and IsLowerCase(Last)) then --> Capitalization matters
-                Cluster = 0
-                continue
-            end
 
-            Index, Last = Index + 1, Byte
 
-            Cluster += 1
-            if Cluster >= MaxCluster then
-                local NextLetter = Word:sub(Index + 1, Index + 1)
 
-                if not Consonants[NextLetter] or NextLetter == Letter then
-                    Cluster = 0
-                else
-                    return #Word ~= Cluster
-                end --> If the next letter is a vowel, let it go, otherwise, if the word itself is the length of the cluster (like sub), return true.
-            end
-        end
 
-        Words += 1
-    end]]
 
-    --local Words = #txt:split(" ");
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+     
 
     local Words = 0;
     local FromDict = true
 
     for _, Word in txt:gsub("[ %-,]", " "):split(" ") do --! THE MOST EXPENSIVE, SINCE IT CONTAINS EVERYTHING.
         local LoweredWord = Word:lower()
-        if Dictionary[LoweredWord]--[[ or Dictionary[LoweredWord:sub(1, -4)]] then --> sprintING -> sprint
+        if Dictionary[LoweredWord]  then  
             Words += 1
             continue
         end
@@ -100,39 +100,39 @@ local function IsGarbage(txt : string, isFinal: string) : (boolean, boolean?) --
         local Cluster, MaxCluster = 0, 3;
         local Index, Last = 0, 0
 
-        --[[for _, Letter in Word:split("") do --! VERY EXPENSIVE
-            local Byte = string.byte(Letter);
+        
 
-            if not Consonants[Letter] or Last == Byte or (isFinal and IsUpperCase(Byte) and IsLowerCase(Last)) then --> Capitalization matters
-                Cluster = 0
-                continue
-            end
 
-            Index, Last = Index + 1, Byte
 
-            Cluster += 1
-            if Cluster >= MaxCluster then --! not expensive
-                local NextLetter = Word:sub(Index + 1, Index + 1)
 
-                if not Consonants[NextLetter] or NextLetter == Letter then
-                    Cluster = 0
-                else
-                    return #Word ~= Cluster
-                end --> If the next letter is a vowel, let it go, otherwise, if the word itself is the length of the cluster (like sub), return true.
-            end
-        end]]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
         for i = 1, #Word do --! VERY EXPENSIVE
             local Letter = Word:sub(i, i);
-            --local Byte = Letter:byte();
+             
 
-            --if not Consonants[Letter] or Last == Byte or (isFinal and IsUpperCase(Byte) and IsLowerCase(Last)) then --> Capitalization matters
-            if not Consonants[Letter] or Last == Letter then --> ^^ well too bad idc
+             
+            if not Consonants[Letter] or Last == Letter then  
                 Cluster = 0
                 continue
             end
 
-            Index, Last = Index + 1, Letter--Byte
+            Index, Last = Index + 1, Letter 
 
             Cluster += 1
             if Cluster >= MaxCluster then --! not expensive
@@ -142,7 +142,7 @@ local function IsGarbage(txt : string, isFinal: string) : (boolean, boolean?) --
                     Cluster = 0
                 else
                     return #Word ~= Cluster
-                end --> If the next letter is a vowel, let it go, otherwise, if the word itself is the length of the cluster (like sub), return true.
+                end  
             end
         end
 
@@ -154,18 +154,18 @@ local function IsGarbage(txt : string, isFinal: string) : (boolean, boolean?) --
     if Words == 1 then
     	local lower, points, capitals, lowercases = txt:lower(), 0, 0, 0
         local len = #lower
-        if len > 20 then return true, true end --> why would a single word be over 20 characters..?
+        if len > 20 then return true, true end  
 
     	for i = 1, len do
-            local char = txt:sub(i, i)--:byte()
+            local char = txt:sub(i, i) 
 
-            if IsUpperCase(char:byte()) then capitals += 1 else lowercases += 1 end --> char:byte() is faster than byte(char)
+            if IsUpperCase(char:byte()) then capitals += 1 else lowercases += 1 end  
 
-    		points += bad[char] and -5 or 1 --> if a rarely used letter, -5, otherwise + 1
+    		points += bad[char] and -5 or 1  
 	    end
         
         local diff = max(capitals, lowercases) - min(lowercases, capitals)
-        if diff > 0 and (diff > 6 or diff <= 3) then return true end -- too big of a ratio
+        if diff > 0 and (diff > 6 or diff <= 3) then return true end  
         if capitals == len or lowercases == len then return true, true end
         
 	    return points <= 0

@@ -35,9 +35,9 @@ def _hash(data):
 def _unwrap(raw):
     current = raw
     for _ in range(MAX_DEPTH):
-        # A chunk beginning with a declaration/statement cannot be a whole
-        # literal compiler invocation. Avoid tokenizing it twice; the final
-        # source-candidate check still validates its lexical structure.
+         
+         
+         
         if re.match(rb'\s*(?:local|function|if|for|while|repeat|do|print|warn|game|workspace|getgenv)\b', current):
             break
         tokens = tokenize(current.decode('utf-8-sig'))

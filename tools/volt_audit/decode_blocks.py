@@ -68,7 +68,7 @@ def decode_all():
   for edge,target in enumerate(targets):
    assert str(target) in blocks,(pc,target)
    todo.append((target,nextseed(d,target,edge)))
- # Additional blocks can be statically unreachable from the entry.
+  
  return decoded
 
 def const_key(d,wi):

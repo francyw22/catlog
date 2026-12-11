@@ -1,11 +1,11 @@
 local DateTime = {}
 DateTime.__index = DateTime
 
--- Constants
+ 
 local DAYS = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 local DAYS_LEAP = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
--- Helpers
+ 
 local function IsLeap(y)
 	return y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)
 end
@@ -50,7 +50,7 @@ local function DateToUnix(y, mon, d, h, m, s)
 	return days * 86400 + h * 3600 + m * 60 + s
 end
 
--- Constructors
+ 
 function DateTime.Now()
 	return setmetatable({_ts = os.time()}, DateTime)
 end
@@ -92,7 +92,7 @@ end
 
 DateTime.fromIsoDate = DateTime.FromIsoDate
 
--- Methods
+ 
 function DateTime:ToUniversalTime()
 	local y, mon, d, h, m, s = UnixToDate(math.floor(self._ts))
 	return {
@@ -133,7 +133,7 @@ function DateTime:__tostring()
 	return self:ToIsoDate()
 end
 
--- Properties
+ 
 function DateTime:GetUnixTimestamp()
 	return self._ts
 end
@@ -142,7 +142,7 @@ function DateTime:GetUnixTimestampMillis()
 	return self._ts * 1000
 end
 
--- Operators
+ 
 function DateTime:__sub(other)
 	return getmetatable(other) == DateTime 
 		and self._ts - other._ts 

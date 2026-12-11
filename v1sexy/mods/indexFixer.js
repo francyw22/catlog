@@ -126,8 +126,8 @@ const visitExpression = (node, scope, candidates, parent = null, key = null) => 
                 flushCandidates(candidates);
                 replaceNode(node, binding.values[index.value - 1]);
                 binding.replacedAny = true;
-                // Keep walking the replacement so nested function bodies inside
-                // inlined expression trees still get analyzed.
+                 
+                 
                 visitChildren(node, scope, candidates);
                 flushCandidates(candidates, candidateStart);
                 return;

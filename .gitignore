@@ -1,7 +1,5 @@
-# secrets
 .env
 
-# runtime junk
 __pycache__/
 *.pyc
 .cache/
@@ -10,11 +8,9 @@ bot_tmp/
 out.lua
 *.dump.lua
 
-# engine runtime diagnostics (rewritten on every run; dir is kept via .gitkeep)
 core/misc/CRASH.txt
 core/misc/debug_load_err.txt
 
-# node
 v1sexy/node_modules/
 v1sexy/out/
 v1sexy/formatted.lua
@@ -22,7 +18,6 @@ v1sexy/inlined.lua
 v1sexy/localified.lua
 v1sexy/igbro.lua
 
-# Managed-host local install and private panel data
 .python-deps/
 .tools/
 .catlog_setup.json

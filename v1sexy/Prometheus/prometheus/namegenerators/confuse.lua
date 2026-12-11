@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- namegenerators/confuse.lua
---
--- This Script provides a function for generation of confusing variable names
+ 
+ 
+ 
+ 
+ 
 
 local util = require("prometheus.util");
 

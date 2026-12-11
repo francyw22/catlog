@@ -1,5 +1,5 @@
--- Optional Stellar submission transport. Nothing is sent unless enabled by
--- the host. Scripts may submit only to this exact URL, with no custom headers.
+ 
+ 
 local serde = require('@lune/serde')
 local stellar = {}
 local ENDPOINT = 'https://trystellar.wtf/api/submit'
@@ -9,9 +9,9 @@ local function failure(message, code)
     return {Body = '', StatusCode = code or 0, StatusMessage = message, Headers = {}, Success = false}
 end
 
--- This UNC emits each failure once in the check list and repeats it in a
--- footer. Stellar counts the footer as additional checks; omit ONLY repeated
--- indented failure rows immediately following that known footer heading.
+ 
+ 
+ 
 local function normalizePayload(body)
     local ok, payload = pcall(serde.decode, 'json', body)
     if not ok or type(payload) ~= 'table' or type(payload.content) ~= 'string' then
@@ -20,7 +20,7 @@ local function normalizePayload(body)
     local lines, inFooter = {}, false
     for line in (payload.content .. '\n'):gmatch('(.-)\n') do
         if inFooter and line:match('^%s+%[dtc%] %d%d%d%d ') then
-            -- duplicate of the check already present in the results list
+             
         else
             inFooter = line:match('^loser you failed %d+ checks$') ~= nil
             table.insert(lines, line)
@@ -35,7 +35,7 @@ end
 function stellar.submit(opts, enabled, loadNet)
     if type(opts) ~= 'table' or opts.Url ~= ENDPOINT or
         type(opts.Method) ~= 'string' or opts.Method:upper() ~= 'POST' then
-        return nil -- other requests retain their existing mock behavior
+        return nil  
     end
     if not enabled then return failure('Stellar submission disabled') end
     if type(opts.Body) ~= 'string' or #opts.Body > MAX_BODY then

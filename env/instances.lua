@@ -38,11 +38,11 @@ local function getInstances(apiDump)
     end
     
     for _, class in pairs(apiDump.Classes) do
-        --[[if class.Tags then
-            for _, tag in pairs(class.Tags) do
-                if tag == "NotCreatable" or tag == "Service" then continue end
-            end
-        end]]
+        
+
+
+
+
         
         local methods, properties, events, callbacks = collectMembers(class.Name)
         instances[class.Name] = {methods = methods, properties = properties, events = events, callbacks = callbacks, tags = class.Tags}

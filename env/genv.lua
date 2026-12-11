@@ -1,10 +1,10 @@
 --!nolint
---[[
-    This module is for exporting exploit functions onto the environment, including things like:
-    iscclosure, islclosure, Drawing library & other things.
 
-    ONLY ADD EXPLOIT FUNCTIONS HERE, TO KEEP CODE CLEAN.
-]]
+
+
+
+
+
 
 local TypesLib = require("../mods/types")
 local AstLib = require("../mods/ast")
@@ -57,7 +57,7 @@ local Metatables: {
 
 local IdentityLevel = 3
 
---> Locals:
+ 
 
 local AllowedMethods = {
     GET = true,
@@ -69,7 +69,7 @@ local AllowedMethods = {
     HEAD = true
 }
 
---> helper funcs:
+ 
 
 local function typeof(x : any) : ( string, any )
     local int = GetInternalValue(x)
@@ -82,7 +82,7 @@ end
 
 local function checktype(obj : any, expected : string, msg : string) : any
     local type, int = typeof(obj)
-    if Variables[int] and type == "table" then --> FindFirstChild(unknown_value)
+    if Variables[int] and type == "table" then  
         return int;
     else
         assert(type == expected, `{msg}, {expected} expected got {type}`)
@@ -174,7 +174,7 @@ function exploits:createFunction(func, name : string, ... : ( string ))
         self.funcs[v] = function(...)
             local var, Statement = AppendCall(v, ...)
             local values;
-            -- wtf?
+             
             if cfg.allyougot then
                 values = pack(func(Statement, v, ...))
             else
@@ -269,7 +269,7 @@ exploits:createFunction(function(funcName : string, time : number)
         v()
     end
 
-    assert(coroutine.isyieldable(), "attempt to yield across metamethod/C-call boundary") -- i meow alot
+    assert(coroutine.isyieldable(), "attempt to yield across metamethod/C-call boundary")  
 
     time = time or 0.03
 
@@ -285,8 +285,8 @@ exploits:createFunction(function(stat : AstExpression, funcName : string, ... : 
     end
     insert(Globals.Logs, {
         message = stringed:sub(1, -2),
-        timestamp = os.clock() + Globals.Delay, --> nice
-        --messageType = Enum.MessageInfo.axb --> not nice
+        timestamp = os.clock() + Globals.Delay,  
+         
     })
     return nil;
 end, "print", "warn", {
@@ -295,11 +295,11 @@ end, "print", "warn", {
 
 exploits:createFunction(function(funcName : string, obj : any)
     if typeof(obj) == "Instance" then
-        --> return the faked mt..
+         
         local Spoofed = Metatables[obj]
-        if Spoofed then return Spoofed end --> Prevent duplicates.
+        if Spoofed then return Spoofed end  
 
-        local metatable = getmetatable(obj) --> the actual metatable used in logging
+        local metatable = getmetatable(obj)  
         Metatables[obj] = metatable
 
         return metatable;
@@ -311,7 +311,7 @@ exploits:createFunction(function(stat : AstExpression, funcName : string, obj : 
     checktype(mt, "table", "invalid argument #1 to '" .. funcName .. "'")
 
     if typeof(obj) == "Instance" then
-        --> return the faked mt..
+         
         local metatable = getmetatable(obj);
         for i, v in next, mt do
             local old = metatable[i]
@@ -363,7 +363,7 @@ exploits:createFunction(function(stat : AstExpression, funcName : string, data :
     return {
         StatusCode = 200,
         StatusMessage = "OK",
-        Body = TypeSpy(Var) --> fix?
+        Body = TypeSpy(Var)  
     }
 end, "request", "http_request", {
     allyougot = true,
@@ -407,7 +407,7 @@ exploits.libs.task = {
 
             Globals.Delay += time
             if not Waited and time <= 1 then Waited = true return task.wait(time) end
-            return time + (math.random(1e5, 1e6) / 1e7)--time + math.random(), os.time() - Globals.StartedRunning
+            return time + (math.random(1e5, 1e6) / 1e7) 
         end
         return (math.random(1e5, 1e6) / 1e7)
     end,
@@ -422,7 +422,7 @@ exploits.libs.task = {
                 callback,
                 {
                     delay = Globals.Delay + time,
-                    --bypass_beautify = true
+                     
                 }
             )
         )
@@ -438,7 +438,7 @@ exploits.libs.task = {
                 {
                     params = { ... },
                     delay = 0,
-                    --bypass_beautify = true
+                     
                 }
             ),
             ...
@@ -463,7 +463,7 @@ exploits.libs.task = {
     end,
 }
 
---/ base64
+ 
 
 exploits.libs.base64 = {
     encode = function(data : string)
@@ -553,7 +553,7 @@ exploits.funcs.loadstring = function(src)
             end
 
             local Start = src:sub(1, 8)
-            if Start == "return f" or Start == "return(f" or Start == "return({" or #src > 10_000 then -- Ignore moonsec / obfuscation garbage
+            if Start == "return f" or Start == "return(f" or Start == "return({" or #src > 10_000 then  
                 local Value = loadstring(src)
                 if not Value then return nil, "Cannot require a non-RobloxScript module from a RobloxScript" end
 
@@ -565,7 +565,7 @@ exploits.funcs.loadstring = function(src)
     end
 
     if
-        (Type == "table" and not Variables[src]) or Type == "number"-- or (Type == "string" and src:sub(1, 9) == "function:")
+        (Type == "table" and not Variables[src]) or Type == "number" 
     then
         error(`invalid argument #1 to 'loadstring', string expected got '{Type}'`)
     end
@@ -573,7 +573,7 @@ exploits.funcs.loadstring = function(src)
     local Returned = AppendCall("loadstring", _src)
 
     if UseMe ~= "string" then
-        -- unavailable function?
+         
         if UseMe == "table" then
             return Function(function(...)
                 return Spy(AppendCall(Returned, ...))
@@ -597,7 +597,7 @@ exploits.funcs.loadstring = function(src)
             true
         )
 
-        local Results = pack(pcall(fenv.setfenv(Value, Env), ...)) -- using fenv. to ignore the stupid error
+        local Results = pack(pcall(fenv.setfenv(Value, Env), ...))  
 
         local Vars = {}
         local Spied = {}

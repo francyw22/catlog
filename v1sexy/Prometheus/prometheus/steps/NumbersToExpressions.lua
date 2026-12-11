@@ -1,10 +1,10 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- NumbersToExpressions.lua
---
--- This Script provides an Obfuscation Step, that converts Number Literals to expressions.
--- This step can now also convert numbers to different representations!
--- Supported representations: hex, binary, scientific, normal. Please note that binary is only supported in Lua 5.2 and above.
+ 
+ 
+ 
+ 
+ 
+ 
+ 
 
 unpack = unpack or table.unpack
 
@@ -64,7 +64,7 @@ end
 
 function NumbersToExpressions:init(_)
 	self.ExpressionGenerators = {
-		function(val, depth) -- Addition
+		function(val, depth)  
 			local val2 = math.random(-2 ^ 20, 2 ^ 20)
 			local diff = val - val2
 			if tonumber(tostring(diff)) + tonumber(tostring(val2)) ~= val then
@@ -77,7 +77,7 @@ function NumbersToExpressions:init(_)
 			)
 		end,
 
-		function(val, depth) -- Subtraction
+		function(val, depth)  
 			local val2 = math.random(-2 ^ 20, 2 ^ 20)
 			local diff = val + val2
 			if tonumber(tostring(diff)) - tonumber(tostring(val2)) ~= val then
@@ -90,7 +90,7 @@ function NumbersToExpressions:init(_)
 			)
 		end,
 
-		function(val, depth) -- Modulo
+		function(val, depth)  
 			local lhs, rhs = generateModuloExpression(val)
 			if tonumber(tostring(lhs)) % tonumber(tostring(rhs)) ~= val then
 				return false

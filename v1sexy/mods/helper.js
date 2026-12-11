@@ -133,7 +133,7 @@ const searchOr = (node, ...search) => {
         if (Array.isArray(value))
             for (const item of value)
                 for (let i of searchOr(item, ...search))
-                    results.push(i) // ✅ collect results
+                    results.push(i)  
         else if (value && typeof value === "object")
             for (let i of searchOr(value, ...search))
                 results.push(i)
@@ -311,7 +311,7 @@ const solveMath = (leftExpr, operator, rightExpr) => {
             normOp = flipOp(normOp)
         }
 
-        // algebra tips and tricks 101
+         
         if (normLeft?.type == "BinaryExpression" && isNumericTree(normRight)) {
             const innerOp = normLeft.operator
 
@@ -368,7 +368,7 @@ const solveMath = (leftExpr, operator, rightExpr) => {
         return r;
     }
     else {
-        // x - x = 0, x / x = 1
+         
 
         if (astEqual(leftExpr, rightExpr)) {
             if (operator == "-") return { type: "NumericLiteral", value: 0, raw: "0" }
@@ -390,9 +390,9 @@ const solveMath = (leftExpr, operator, rightExpr) => {
                 return leftExpr
         }
 
-        // Constant folding across same-group operators:
-        //   (V op1 N1) op2 N2  →  V + delta   or   V * factor
-        //   (N1 op1 V) op2 N2  →  same
+         
+         
+         
         if (leftExpr?.type == "BinaryExpression" && isNumericTree(rightExpr)) {
             const innerOp = leftExpr.operator
             const outerOp = operator
@@ -431,7 +431,7 @@ const solveMath = (leftExpr, operator, rightExpr) => {
         right = simplifyChild(rightExpr)
 
         if (left == null || right == null) return
-        if (left === leftExpr && right === rightExpr) return // nothing simplified, don't loop
+        if (left === leftExpr && right === rightExpr) return  
 
         return solveMath(left, operator, right)
     }
@@ -523,7 +523,7 @@ const unescapeLuau = (str) => {
 			result += str[i++];
 			continue;
 		}
-		i++; // skip backslash
+		i++;  
 		if (i >= str.length) break;
 		const c = str[i];
 		switch (c) {
@@ -567,7 +567,7 @@ const unescapeLuau = (str) => {
 				result += '"';
 				i++;
 				break;
-			// \<newline> — line break continuation (consume the newline)
+			 
 			case "\r":
 				i++;
 				if (str[i] === "\n") i++;
@@ -575,34 +575,34 @@ const unescapeLuau = (str) => {
 			case "\n":
 				i++;
 				break;
-			// \xXX — two-digit hex
+			 
 			case "x": {
 				result += String.fromCharCode(parseInt(str.slice(i + 1, i + 3), 16));
 				i += 3;
 				break;
 			}
-			// \u{XXXX} — unicode codepoint
+			 
 			case "u": {
 				const close = str.indexOf("}", i + 2);
 				result += String.fromCodePoint(parseInt(str.slice(i + 2, close), 16));
 				i = close + 1;
 				break;
 			}
-			// \z — skip all following whitespace
+			 
 			case "z": {
 				i++;
 				while (i < str.length && /\s/.test(str[i])) i++;
 				break;
 			}
 			default: {
-				// \ddd — up to 3 decimal digits (0–255)
+				 
 				if (/\d/.test(c)) {
 					let num = "";
 					while (num.length < 3 && i < str.length && /\d/.test(str[i]))
 						num += str[i++];
 					result += String.fromCharCode(parseInt(num, 10));
 				} else {
-					// Unknown escape — preserve as-is
+					 
 					result += "\\" + c;
 					i++;
 				}
@@ -647,13 +647,13 @@ function fixString(input, q, decodeEscapes = true) {
             continue;
         }
 
-        // Keep printable ASCII (including punctuation) readable.
+         
         if (cp >= 0x20 && cp <= 0x7e) {
             result += char;
             continue;
         }
 
-        // Lua strings are byte sequences; keep single-byte codepoints stable.
+         
         const bytes = cp <= 0xff ? [cp] : Buffer.from(String.fromCodePoint(cp), "utf8");
         for (const byte of bytes) {
             result += `\\x${byte.toString(16).padStart(2, "0")}`;

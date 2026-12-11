@@ -1,9 +1,9 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- pipeline.lua
---
--- This Script provides a configurable obfuscation pipeline that can obfuscate code using different modules
--- These modules can simply be added to the pipeline.
+ 
+ 
+ 
+ 
+ 
+ 
 
 local Enums = require("prometheus.enums");
 local util = require("prometheus.util");
@@ -16,7 +16,7 @@ local NameGenerators = require("prometheus.namegenerators");
 local Steps = require("prometheus.steps");
 local LuaVersion = Enums.LuaVersion;
 
--- On Windows, os.clock can be used. On other systems, os.time must be used for benchmarking.
+ 
 local isWindows = package and package.config and type(package.config) == "string" and package.config:sub(1,1) == "\\";
 local function gettime()
 	if isWindows then
@@ -30,10 +30,10 @@ local Pipeline = {
 	NameGenerators = NameGenerators;
 	Steps = Steps;
 	DefaultSettings = {
-		LuaVersion = LuaVersion.LuaU; -- The Lua Version to use for the Tokenizer, Parser and Unparser
-		PrettyPrint = false; -- Note that Pretty Print is currently not producing Pretty results
-		Seed = 0; -- The Seed. 0 or below uses the current time as a seed
-		VarNamePrefix = ""; -- The Prefix that every variable will start with
+		LuaVersion = LuaVersion.LuaU;  
+		PrettyPrint = false;  
+		Seed = 0;  
+		VarNamePrefix = "";  
 	}
 }
 
@@ -85,7 +85,7 @@ function Pipeline:fromConfig(config)
 
 	pipeline:setNameGenerator(config.NameGenerator or "MangledShuffled")
 
-	-- Add all Steps defined in Config
+	 
 	local steps = config.Steps or {};
 	for i, step in ipairs(steps) do
 		if type(step.Name) ~= "string" then
@@ -160,11 +160,11 @@ function Pipeline:apply(code, filename)
 	filename = filename or "Anonymous Script";
 	logger:info(string.format("Applying Obfuscation Pipeline to %s ...", filename));
 
-	-- Seed the Random Generator
+	 
 	if(self.Seed > 0) then
 		math.randomseed(self.Seed);
 	else
-		--> don't use openssl because wtf lol? seed isnt THAT important, plus i don't like getting 'openssl' is not recognized as an internal or external command,
+		 
 
 		local seed = os.time()
 			+ math.floor(os.clock() * 1e6)
@@ -190,7 +190,7 @@ function Pipeline:apply(code, filename)
 	local parserTimeDiff = gettime() - parserStartTime;
 	logger:info(string.format("Parsing Done in %.2f seconds", parserTimeDiff));
 
-	-- User Defined Steps
+	 
 	for i, step in ipairs(self.steps) do
 		local stepStartTime = gettime();
 		logger:info(string.format("Applying Step \"%s\" ...", step.Name or "Unnamed"));
@@ -201,7 +201,7 @@ function Pipeline:apply(code, filename)
 		logger:info(string.format("Step \"%s\" Done in %.2f seconds", step.Name or "Unnamed", gettime() - stepStartTime));
 	end
 
-	-- Rename Variables Step
+	 
 	self:renameVariables(ast);
 
 	code = self:unparse(ast);

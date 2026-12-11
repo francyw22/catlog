@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- for_in_statement.lua
---
--- This Script contains the statement handler for the ForInStatement
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 

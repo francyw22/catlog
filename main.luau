@@ -1,4 +1,4 @@
--- ts a file that came from discord.gg/tbjBPTRnph & @feariosz0
+ 
 
 if getfenv and type(getfenv) == "function" then
     local env = getfenv()
@@ -14,8 +14,8 @@ local stdio = require("@lune/stdio")
 local serde = require("@lune/serde")
 local native_roblox = require("@lune/roblox")
 local hash_mod = require("./core/io/hash")
--- Load the network module only when an HTTP helper actually needs it.
--- This avoids initializing Lune's network backend during offline Linux startup.
+ 
+ 
 local nett = function()
     return require("@lune/net")
 end
@@ -53,8 +53,8 @@ for _, class_data in ipairs(api_dump.Classes) do
     end
     class_members[className] = members
 end
--- real enum data from the dump: EnumItem proxies resolve Name/Value and
--- GetEnumItems/FromName answer from the actual Roblox enum tables
+ 
+ 
 local enum_data = {}
 for _, enum_entry in ipairs(api_dump.Enums or {}) do
     local ename = enum_entry.Name
@@ -483,7 +483,7 @@ class_members["PackageLink"]["PackageGuid"] = { Type = "Property", ReadOnly = tr
 class_members["PackageLink"]["PackageIdSerialize"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Primitive", Name = "string" } }
 class_members["PackageLink"]["CanAutoUpdate"] = { Type = "Property", ReadOnly = true, ValueType = { Category = "Class", Name = "boolean {RobloxEngine}" } }
 class_members["StudioService"]["ShowPlaceVersionHistoryDialog"] = { Type = "Function" }
--- Preserve the Studio-derived entry (including NotScriptable) if present.
+ 
 class_members["DataModel"]["ReportInGoogleAnalytics"] = class_members["DataModel"]["ReportInGoogleAnalytics"] or { Type = "Function" }
 class_members["VoiceChatInternal"]["SetSpeakerDevice"] = { Type = "Function" }
 class_members["VoiceChatInternal"]["GetSpeakerDevices"] = { Type = "Function" }
@@ -573,7 +573,7 @@ class_members["AuroraService"]["GetPredictedInstances"] = { Type = "Function" }
 class_members["AuroraService"]["UpdateProperties"] = { Type = "Function" }
 class_members["AuroraService"]["PlayInputRecording"] = { Type = "Function" }
 class_members["AuroraService"]["StartInputRecording"] = { Type = "Function" }
--- END API DUMP V2 ADDITIONS
+ 
 
 local stats_members = class_members["Stats"] or {}
 stats_members.ContactsCount = stats_members.ContactsCount
@@ -916,7 +916,7 @@ end
 local function is_roblox_class(className)
     return class_members[className] ~= nil
 end
--- Roblox bit32 uses unsigned 32-bit semantics; keep it separate from LuaJIT bit.
+ 
 local _native_buffer = buffer
 local _native_vector = vector
 local _native_bit32 = bit32
@@ -955,14 +955,14 @@ local _raw_error = error
 local _xpcall = xpcall
 local _err = error
 local _load = load
--- Lune exposes neither `load` nor `loadstring`; compile through @lune/luau
--- instead. Signature matches Luau's load(source, chunkname, mode, env):
--- returns the compiled chunk, or nil + error string. The 200-local cap is
--- the compiler's own error (same wording Roblox reports), not a synthetic
--- pre-check, so chunks that legitimately compile still pass through.
+ 
+ 
+ 
+ 
+ 
 local _loadstr = loadstring or load
--- Lune 0.10 exposes global loadstring, but that function ignores the
--- environment argument. Prefer luau.load so scripts receive our sandbox.
+ 
+ 
 if _luau and _type(_luau.load) == "function" then
     _loadstr = function(source, chunkname, _mode, env)
         local options = { debugName = chunkname or "=(load)" }
@@ -973,10 +973,10 @@ if _luau and _type(_luau.load) == "function" then
         if ok then
             return result
         end
-        -- luau.load raises a CompileError userdata whose tostring embeds
-        -- the message plus a stack traceback; Luau's load contract says the
-        -- second return is the error *string*. Keep the message part only
-        -- so callers can e:find() on it exactly like on Roblox.
+         
+         
+         
+         
         local msg = _tostring(result)
         local first = msg:match("^[^\n]+")
         if _type(first) == "string" then
@@ -986,17 +986,17 @@ if _luau and _type(_luau.load) == "function" then
     end
 end
 
--- (removed) the old over_local_register_cap pre-check lived here. It
--- counted declared names and rejected the compile at >200, but Luau's
--- own compiler already enforces the real limit and returns the exact
--- error Roblox would; the synthetic one misclassified chunks that
--- compile fine, so loadstring now hands the code straight to _loadstr.
+ 
+ 
+ 
+ 
+ 
 
 local _setfenv = setfenv
 local _getfenv = getfenv
 
--- Script HTTP uses a per-job broker, not arbitrary direct network requests.
--- Only bounded public HTTPS GET downloads are enabled. This is NOT an OS sandbox.
+ 
+ 
 local function perform_script_http(opts)
     if (proc.env or {}).CATLOG_HTTP ~= "on" then
         return {Body="", StatusCode=0, StatusMessage="HTTP disabled", Headers={}, Success=false}
@@ -1168,15 +1168,15 @@ local function is_spied(val)
         end
         return false
     end
-    --[[if check(name) then
-        return true
-    end
-    if check(class) then
-        return true
-    end    
-    if check(reg) then
-        return true
-    end]]
+    
+
+
+
+
+
+
+
+
     return false
 end
 local function add_line_numbers_to_tokens(tokens, code)
@@ -1455,8 +1455,8 @@ local cfg = {
     outfile = "core/io/dumped_output.lua",
     verbose = false,
     trace_cbs = true,
-    -- The launcher can allow more time on slower devices, while still keeping
-    -- an outer wall-clock limit. Standalone runs keep the historical default.
+     
+     
     timeout = math.clamp(tonumber((proc.env or {}).CATMIO_ENGINE_TIMEOUT) or 30, 1, 1800),
     repeat_limit = math.clamp(tonumber((proc.env or {}).CATMIO_REPEAT_LIMIT) or 1024, 128, 1000000),
     mindeobf = 150,
@@ -1465,7 +1465,7 @@ local cfg = {
     cap_vm = true,
     cap_cf = true,
 }
--- Compatibility names kept separately from services declared by the API dump.
+ 
 local all_services = {
     "AuroraScriptService",
     "AuroraService",
@@ -3279,8 +3279,8 @@ local function cleanpath(txt)
             end
         end
     end
-    -- Avoid quadratic backtracking over a large minified loadstring. First
-    -- check for the literal suffix, then match once per whitespace token.
+     
+     
     local function strip_token_pattern(text, marker, pattern)
         if not text:find(marker, 1, true) then return text end
         return (text:gsub('[^%s"]+', function(token)
@@ -3316,12 +3316,12 @@ local function clean_traceback(tb)
     end
     return table.concat(lines, "\n")
 end
--- A yielding scheduler cannot interrupt a tight Luau loop on runtimes that
--- lack debug.sethook. Keep an explicitly incomplete checkpoint so the outer
--- process timeout can recover observations already made.
+ 
+ 
+ 
 local function flush_captured_stages()
-    -- Lune filesystem writes are asynchronous: only the host scheduler may
-    -- perform them, never a manually resumed upload coroutine.
+     
+     
     local pending = st._pending_stages
     if not pending or #pending == 0 then return end
     st._pending_stages = {}
@@ -3355,22 +3355,22 @@ local function out(str, noind)
     if clean == "" then
         return
     end
-    -- is_spied currently always returns false; the old stack walk and
-    -- parsed-block loop could not wrap any line and was purely overhead.
+     
+     
     local pfx = noind and "" or string.rep("    ", st.ind)
     local lines = {}
     for line in clean:gmatch("[^\r\n]+") do
         table.insert(lines, pfx .. line)
     end
     for _, ln in _ipairs(lines) do
-        -- Only compact simple repeated statements, never discard calls.
-        -- The bounded loop replays exactly the observed count; arbitrary Lua
-        -- statements and calls with complex arguments are left untouched.
+         
+         
+         
         local body = ln:match("^%s*(.-)%s*$")
         local is_wait = body:match("^task%.wait%([%d%.%+%-eE]*%)$") ~= nil
-        -- A repeating multi-statement loop may never emit two adjacent equal
-        -- lines. Cap selected observed call statements across the trace too.
-        -- Reaching the cap is a partial observation, never a claimed bypass.
+         
+         
+         
         local callname = #body <= 256 and body:match("^([%a_][%w_%.]*)%(") or nil
         if callname == "print" or callname == "warn" or callname == "rconsoleprint"
             or callname == "consoleprint" or callname == "debug.setupvalue" or is_wait then
@@ -3400,8 +3400,8 @@ local function out(str, noind)
             r = nil
             st._trace_repeat = nil
         end
-        -- A long, uninterrupted wait-only trace is probably a spinning loop.
-        -- Stop honestly and label it incomplete rather than forging a bypass.
+         
+         
         if r and r.wait and r.count > cfg.repeat_limit then
             _print("REPEAT LIMIT REACHED: trace is incomplete")
             error("DUMP_LIMIT_EXCEEDED: repeated task.wait calls")
@@ -3435,12 +3435,12 @@ local function out(str, noind)
         end
         if cfg.verbose and st.rep_count <= 1 then print(ln) end
     end
-    -- Filesystem writes yield in Lune. Checkpoint from the host scheduler,
-    -- never inside a manually resumed script coroutine; otherwise an async
-    -- HTTP wait can cause the script coroutine to resume prematurely.
+     
+     
+     
     if st._executing_script then
-        -- __index / __newindex and some C callbacks cannot yield. Leave the
-        -- checkpoint pending until a yieldable observation or scheduler turn.
+         
+         
         if _cor.isyieldable and _cor.isyieldable() and
             (not st._checkpoint_time or os.clock() - st._checkpoint_time >= 0.5
                 or (st._pending_stages and #st._pending_stages > 0)) then
@@ -3468,9 +3468,9 @@ local function saveout(fname)
     flush_captured_stages()
     local raw = getout()
     if st.verbatim then
-        -- verbatim mode: the file is the script's own source, byte for
-        -- byte. No beautify (it would re-indent), no cleanpath (the
-        -- source never contains host paths).
+         
+         
+         
         local ok = _pcall(function()
             fs.writeFile(fname or cfg.outfile, raw)
         end)
@@ -4026,8 +4026,8 @@ local function mkvar(obj, hint, thint, mname)
     local sfv = hint or _tostring(obj)
     local nm
     if _type(sfv) == "string" then
-        -- first use gets the clean name (Players, HttpService); a numbered
-        -- suffix only appears when the name is taken again (Part, Part_2)
+         
+         
         st.hctr = st.hctr or {}
         st.hctr[sfv] = (st.hctr[sfv] or 0) + 1
         nm = st.hctr[sfv] == 1 and sfv or (sfv .. "_" .. st.hctr[sfv])
@@ -4083,9 +4083,9 @@ local function ser(val, depth, seen, inline)
         elseif val:match("rbxasset://") or val:match("rbxassetid://") then
             table.insert(st.strrefs, { value = val, hint = "asset" })
         end
-        -- %q can emit literal control bytes, physical newlines and non-UTF-8
-        -- bytes. The bot reads UTF-8, so encode unsafe strings using fixed
-        -- three-digit decimal escapes (also unambiguous before a digit).
+         
+         
+         
         if not utf8.len(val) or val:find("[%z\1-\31\127]") then
             return '"' .. val:gsub('[%z\1-\31\127-\255\\"]', function(ch)
                 return string.format("\\%03d", string.byte(ch))
@@ -4109,10 +4109,10 @@ local function ser(val, depth, seen, inline)
     elseif t == "boolean" then
         return _tostring(val)
     elseif t == "function" then
-        -- Formatting a value is never an invocation. In particular,
-        -- assert(loadstring(...)), print(fn) and remote arguments must not
-        -- execute callbacks or compiled chunks merely to guess their bodies.
-        -- Real task/event execution is handled by the explicit schedulers.
+         
+         
+         
+         
         if not st.function_body_unobserved then
             st.function_body_unobserved = true
             _print("FUNCTION BODY NOT OBSERVED: trace is incomplete")
@@ -4690,7 +4690,7 @@ local function wrap_table_func(fname, f)
     end
 end
 htbl.concat = wrap_table_func("concat", function(t, sep, i, j)
-    -- Preserve optional range arguments and propagate invalid-element errors.
+     
     local r = table.concat(t, sep, i, j)
     if _type(r) == "string" then
         local rl = #r
@@ -4864,9 +4864,9 @@ local function get_children_of(parent_proxy, allow_dummy)
             < (st._parent_sequence and st._parent_sequence[b] or math.huge)
     end)
     for _, child in _ipairs(others) do table.insert(children, child) end
-    -- no DummyChild fabrication: a parent with zero children must answer
-    -- an empty list (#GetChildren() == 0). Callers that need a non-empty
-    -- demo tree (game) build it explicitly in methods.GetChildren.
+     
+     
+     
     return children
 end
 local function find_first_child_helper(parent_proxy, name, recursive)
@@ -5198,8 +5198,8 @@ methods.Base64Decode = function(self, buf)
     st.propstore[r]._bufstr = table.concat(result)
     return r
 end
--- Delegate actual zstd frames to Lune when available. Older Lune builds
--- lack zstd and report an error rather than returning uncompressed bytes.
+ 
+ 
 local function require_zstd(algo)
     if typeof(algo) ~= "EnumItem" or algo.EnumType ~= Enum.CompressionAlgorithm or algo.Name ~= "Zstd" then
         _err("unsupported compression algorithm", 2)
@@ -5501,7 +5501,7 @@ methods.GetService = function(self, sname)
     end
     if not service_catalog[ss] then error(ss .. " is not a valid Service name") end
     st.services = st.services or {}
-    -- Workspace is the existing DataModel child, not a new service proxy.
+     
     if self == game and ss == "Workspace" then st.services[ss] = workspace end
     if st.services[ss] then
         local obj = st.services[ss]
@@ -5518,8 +5518,8 @@ methods.GetService = function(self, sname)
     local pn = st.reg[self] or "game"
     out(string.format("local %s = game:GetService(%s)", v, q(ss)))
     if ss == "CoreGui" then
-        -- Representative client UI shells, informed by Studio CoreScripts;
-        -- no widgets, rendering, or claims about a live player's CoreGui.
+         
+         
         local screens = {
             { name = "RobloxGui", order = 0, inset = false, reset = true },
             { name = "PlayerList", order = 1, inset = true, reset = true },
@@ -5905,8 +5905,8 @@ methods.GetActor = function(self)
     return nil
 end
 
--- Path2D geometry helpers: control points live in
--- st.propstore[path].__path2d_points as UDim2 proxy instances.
+ 
+ 
 local function p2d_points(self)
     local ps = st.propstore[self]
     return ps and ps.__path2d_points
@@ -5976,8 +5976,8 @@ methods.GetChildren = function(self)
     st.propstore[self] = st.propstore[self] or {}
     local ch = get_children_of(self, false)
     if #ch == 0 and not (st.reg[self] == "game" or pn == "game") then
-        -- a plain Instance with no children reports zero children;
-        -- DummyChild placeholders would break #GetChildren() == 0
+         
+         
         st.propstore[self].__cc = ch
         st.getchldrn_pending =
             { parent = pn, call = pn .. ":GetChildren()", objects = ch }
@@ -5990,13 +5990,13 @@ methods.GetChildren = function(self)
 end
 
 
--- ================= Path2D (real spline-over-polyline semantics) ======
+ 
 
 
 
--- ================= real model/physics methods =========================
--- Critically damped spring, for scalar and vector inputs. CFrame and other
--- types are not supported by this approximation and fail explicitly.
+ 
+ 
+ 
 methods.SmoothDamp = function(self, current, target, velocity, smoothTime, maxSpeed, dt)
     local kind = typeof(current)
     if kind ~= typeof(target) or kind ~= typeof(velocity) or
@@ -6039,8 +6039,8 @@ methods.GetPivot = function(self)
     if props.PrimaryPart then return props.PrimaryPart.CFrame end
     return props.__model_pivot or CFrame.new()
 end
--- Rigid model translation/rotation for BasePart descendants. Does not model
--- joints, attachments or Model.WorldPivot initialization in every edge case.
+ 
+ 
 methods.PivotTo = function(self, target)
     if typeof(target) ~= "CFrame" then _err("PivotTo expects a CFrame", 2) end
     local old = methods.GetPivot(self)
@@ -6074,8 +6074,8 @@ methods.ScaleTo = function(self, factor)
     st.propstore[self].Scale = factor
     out(string.format("%s:ScaleTo(%s)", st.reg[self] or "Model", ser(factor)))
 end
--- Axis-aligned approximation in world space over nested BaseParts. Roblox
--- can orient a model box around its pivot; that case is not simulated here.
+ 
+ 
 local function model_bounds(self)
     local queue, i = get_children_of(self, false), 1
     local minx, miny, minz, maxx, maxy, maxz
@@ -6160,8 +6160,8 @@ end
 methods.AddSubPose = function(self, child) add_typed_child(self, child, "PoseBase") end
 methods.RemoveSubPose = function(self, child) remove_typed_child(self, child, "PoseBase") end
 methods.GetSubPoses = function(self) return typed_children(self, "PoseBase") end
--- RotationCurve supports constant and linear rotation interpolation only.
--- Cubic tangents intentionally raise rather than returning made-up values.
+ 
+ 
 methods.InsertKey = function(self, key)
     if st.propstore[self].ClassName ~= "RotationCurve" or typeof(key) ~= "RotationCurveKey" then _err("expected RotationCurveKey",2) end
     local keys = st.propstore[self].__curve_keys or {}
@@ -6217,9 +6217,9 @@ methods.GetValueAtTime = function(self, time)
         end
     end
 end
--- Analytic free-fall for independent, unanchored, non-colliding BaseParts
--- in Workspace. Collision resolution, forces, assemblies and humanoids are
--- not simulated. Connected assemblies are deliberately skipped.
+ 
+ 
+ 
 methods._advance_physics = function(dt)
     if dt <= 0 then return end
     local attached = {}
@@ -6256,7 +6256,7 @@ end
 methods.GetTouchingParts = function(self)
     local pn = st.reg[self] or "Part"
     out(string.format("local touching = %s:GetTouchingParts()", pn))
-    -- no physical simulation: a real empty table
+     
     return {}
 end
 methods.GetConnectedParts = function(self, recursive)
@@ -6288,7 +6288,7 @@ end
 
 
 
--- ================= VoiceChat services (real returns) ==================
+ 
 methods.GetVoiceChatApiVersion = function(self)
     local pn = st.reg[self] or "VoiceChatInternal"
     out(string.format("local ver = %s:GetVoiceChatApiVersion()", pn))
@@ -6312,7 +6312,7 @@ end
 methods.GetParticipants = function(self)
     local pn = st.reg[self] or "VoiceChatInternal"
     out(string.format("local parts = %s:GetParticipants()", pn))
-    -- no participants joined: a real empty table
+     
     return {}
 end
 methods.GetMicDevices = function(self)
@@ -6354,7 +6354,7 @@ methods.SetControlPoints = function(self, points)
     for i, p in _ipairs(points or {}) do
         clean[i] = p
     end
-    -- replace wholesale
+     
     for i = #store, 1, -1 do
         store[i] = nil
     end
@@ -6398,7 +6398,7 @@ end
 methods.GetLength = function(self)
     local pn = st.reg[self] or "Path2D"
     out(string.format("local len = %s:GetLength()", pn))
-    -- zero points is legal here: an empty path has length 0
+     
     local pts = p2d_points(self)
     if not pts or #pts < 2 then
         return 0
@@ -6442,8 +6442,8 @@ end
 methods.GetPositionOnCurveArcLength = function(self, s)
     local pn = st.reg[self] or "Path2D"
     out(string.format("local pos = %s:GetPositionOnCurveArcLength(%s)", pn, ser(s)))
-    -- parameter t = s / total length (uniform speed on a polyline with
-    -- equal-length segments; the fixture's segment is uniform anyway)
+     
+     
     local pts = p2d_curve_state(self)
     if #pts < 2 then
         return UDim2.fromOffset(0, 0)
@@ -6484,7 +6484,7 @@ end
 methods.GetBoundingRect = function(self)
     local pn = st.reg[self] or "Path2D"
     out(string.format("local rect = %s:GetBoundingRect()", pn))
-    -- allow the empty path: a single degenerate rect at origin
+     
     local pts = p2d_points(self)
     local minx, miny, maxx, maxy
     for i = 1, (pts and #pts or 0) do
@@ -6495,7 +6495,7 @@ methods.GetBoundingRect = function(self)
         if maxy == nil or y > maxy then maxy = y end
     end
     if minx == nil then minx, miny, maxx, maxy = 0, 0, 0, 0 end
-    -- engine pads the control-point hull by 1 in every direction
+     
     local rect = {}
     local rectmt = {}
     rectmt.__typeof = "Rect"
@@ -6525,8 +6525,8 @@ methods.InsertControlPoint = function(self, idx, point)
     if not i or i < 1 or i > #pts + 1 or i ~= math.floor(i) then
         error("InsertControlPoint: index out of range", 2)
     end
-    -- 1-based slot the new point occupies (InsertControlPoint(1, p) makes
-    -- p the FIRST point)
+     
+     
     table.insert(pts, i, point)
     return nil
 end
@@ -6623,9 +6623,9 @@ methods.RemoveTag = function(self, inst, tag)
     props.tags[name] = nil
     if methods._is_descendant(target, game) then methods._tag_emit("GetInstanceRemovedSignal", target, name) end
 end
--- Instance lifecycle uses the same parent graph for searches, predicates,
--- cloning and destruction. This models an immediate-signal subset, not the
--- deferred signal modes or native lifetime management of the Roblox engine.
+ 
+ 
+ 
 methods._cached_event = function(obj, name, ...)
     local signals = st.signal_cache and st.signal_cache[obj]
     if signals then methods._emit_signal(signals[name], ...) end
@@ -6760,8 +6760,8 @@ methods._destroy_tree = function(self)
     if props.__destroyed or props.__destroying then return end
     props.__destroying = true
     methods._cached_event(self, "Destroying")
-    -- Lock the complete subtree before detaching: callbacks may inspect it,
-    -- but must not reparent a descendant out of an in-progress destruction.
+     
+     
     local nodes = methods._subtree(self)
     for _, node in _ipairs(nodes) do st.propstore[node].__parent_locked = true end
     methods._set_parent(self, nil)
@@ -6774,7 +6774,7 @@ methods._destroy_tree = function(self)
         methods._disconnect_instance(node)
     end
 end
--- Debris uses a bounded engine-owned timer list, not the user task quota.
+ 
 methods._debris_next = function()
     local pending, earliest = st.__debris_pending or {}, nil
     for i = #pending, 1, -1 do
@@ -6837,8 +6837,8 @@ end
 methods.Remove = function(self)
     local pn = st.reg[self] or "obj"
     out(string.format("%s:Remove()", pn))
-    -- Deprecated Remove detaches the tree without locking Parent or
-    -- disconnecting subscriptions, unlike Destroy.
+     
+     
     methods._set_parent(self, nil)
 end
 methods.ClearAllChildren = function(self)
@@ -6847,8 +6847,8 @@ methods.ClearAllChildren = function(self)
     for _, child in _ipairs(get_children_of(self)) do methods._destroy_tree(child) end
     if st.propstore[self] then st.propstore[self].__cc = {} end
 end
--- Functional signals have real subscriptions. Other event families retain the
--- older trace-only approximation; they are not a client event loop.
+ 
+ 
 methods._emit_signal = function(sig, ...)
     local callbacks = sig and st.propstore[sig] and st.propstore[sig].callbacks
     if not callbacks then return end
@@ -7228,7 +7228,7 @@ end
 methods.IsRunMode = function(self)
     local pn = st.reg[self] or "RunService"
     out(string.format("local isRunMode = %s:IsRunMode()", pn))
-    -- live game servers report false (they run, not "run mode")
+     
     return false
 end
 methods.GetAttribute = function(self, an)
@@ -7351,8 +7351,8 @@ methods.GetDescendantsOfClass = function(self, cls)
     }
     return descs
 end
--- Job-local DataStore simulation. Values are isolated copies; no cloud
--- credentials, network requests, persistence, budgets or concurrency claims.
+ 
+ 
 methods._backend_note = function(name)
     st.simulated_backend_apis = st.simulated_backend_apis or {}
     if not st.simulated_backend_apis[name] then
@@ -7609,8 +7609,8 @@ methods.AdvanceToNextPageAsync = function(self)
     props.IsFinished = props.__ds_page_start + props.__ds_page_size > #props.__ds_pages
     out(string.format("%s:AdvanceToNextPageAsync()", st.reg[self] or "dataPages"))
 end
--- MemoryStore is a bounded, job-local simulation. Expiration is lazy and
--- uses virtual time; it does not contact Roblox or implement distributed CAS.
+ 
+ 
 methods._ms_state = function(self)
     local props = st.propstore[self]
     if not props or not props.__ms_records then _err("expected a simulated MemoryStore map", 3) end
@@ -7784,7 +7784,7 @@ methods.GetRangeAsync = function(self, direction, count, lower, upper)
     methods._ms_expire(records)
     local function compareBound(item, bound)
         if bound.key ~= nil then return methods._ms_compare(item, bound) end
-        -- Sort-key-only bounds exclude the entire group of tied sort keys.
+         
         local fake = {key = item.key, sortKey = bound.sortKey}
         return methods._ms_compare(item, fake)
     end
@@ -7832,7 +7832,7 @@ methods.ListItemsAsync = function(self, count)
         local copy = methods._ds_copy(entry.value)
         table.insert(items, {key = key, value = copy})
     end
-    -- Deterministic local order, not an ordering guarantee for live hash maps.
+     
     table.sort(items, function(a,b) return a.key < b.key end)
     local pages = mkpx("MemoryStoreHashMapPages", false)
     local var = mkvar(pages, "memoryPages")
@@ -7841,7 +7841,7 @@ methods.ListItemsAsync = function(self, count)
     out(string.format("local %s = %s:ListItemsAsync(%s)", var, st.reg[self] or "hashMap", ser(count)))
     return pages
 end
--- Local priority queues. Receipts and timers are simulation-only, not backend IDs.
+ 
 methods._mq_state = function(self)
     local props = st.propstore[self]
     if not props or not props.__ms_queue then _err("expected a simulated MemoryStoreQueue", 3) end
@@ -7962,7 +7962,7 @@ methods.ReadAsync = function(self, count, allOrNothing, waitTimeout)
     st.__ms_receipt_sequence = (st.__ms_receipt_sequence or 0) + 1
     local id = "mock-queue-receipt-" .. st.__ms_receipt_sequence
     local batch = {items = {}, expires = (st.virtual_time or 0) + props.__ms_invisibility, var = receiptVar}
-    -- Copy every value before reserving anything: failed reads cannot hide items.
+     
     for i = 1, math.min(count, #candidates) do
         local copied = methods._ds_copy(candidates[i].value)
         result[i] = copied
@@ -7986,7 +7986,7 @@ methods._mq_remove = function(self, id)
         end
     end
 end
--- Team/player queries use the represented Instance graph, never fabricate users.
+ 
 methods._player_list = function(service)
     if not st.propstore[service] or st.propstore[service].ClassName ~= "Players" then _err("expected Players", 3) end
     local result = {}
@@ -8092,7 +8092,7 @@ methods.GetPlayerFromCharacter = function(self, character)
     end
     return nil
 end
--- Deterministic single-job messaging, not delivery to Roblox servers.
+ 
 methods._message_state = function(self, topic)
     local props = st.propstore[self]
     if not props or props.ClassName ~= "MessagingService" then _err("expected MessagingService", 3) end
@@ -8264,8 +8264,8 @@ methods.GenerateGUID = function(self, wrap)
     if wrap == nil then wrap = true end
     if _type(wrap) ~= "boolean" then _err("GenerateGUID expects a boolean", 2) end
     out(string.format("%s:GenerateGUID(%s)", st.reg[self] or "HttpService", ser(wrap)))
-    -- UUID v4 representation using the runtime PRNG, not a cryptographic
-    -- entropy guarantee. Used for inspection, not authentication tokens.
+     
+     
     local nibbles = {}
     for i = 1, 32 do nibbles[i] = string.format("%x", math.random(0, 15)) end
     nibbles[13] = "4"
@@ -8337,7 +8337,7 @@ methods.GetEnums = function(self)
     end
     return items
 end
--- With no simulated keyboard, no keys are pressed. This is not real input.
+ 
 methods.GetKeysPressed = function(self)
     out(string.format("local keys = %s:GetKeysPressed()", st.reg[self] or "UserInputService"))
     return {}
@@ -8358,7 +8358,7 @@ methods.CreatePath = function(self, params)
     st.propstore[obj] = { ClassName = "Path", Name = "Path", Status = Enum.PathStatus.NoPath }
     return obj
 end
--- Binding state only: no keyboard/touch delivery is invented by the logger.
+ 
 methods._cas_state = function(self)
     local props = st.propstore[self]
     if not props or props.ClassName ~= "ContextActionService" then _err("expected ContextActionService", 3) end
@@ -8441,7 +8441,7 @@ end
 methods.GetButton = function(self, name)
     methods._cas_state(self); methods._cas_name(name)
     out(string.format("%s:GetButton(%s)", st.reg[self] or "ContextActionService", q(name)))
-    -- Desktop simulation: UserInputService.TouchEnabled is false.
+     
     return nil
 end
 methods.SetDescription = function(self, name, description)
@@ -8465,8 +8465,8 @@ end
 methods.SetPosition = function(self, name, value)
     return methods._cas_touch_edit(self, "SetPosition", name, value, "UDim2")
 end
--- Pinhole camera model. Screen inset is not simulated; screen and viewport
--- coordinates coincide. Projection/visibility is based on the simulated view.
+ 
+ 
 methods._viewport_projection = function(self, v3)
     if typeof(v3) ~= "Vector3" then _err("expected Vector3", 2) end
     local localPoint = self.CFrame:PointToObjectSpace(v3)
@@ -8516,9 +8516,9 @@ methods.GetSessionId = function(self)
     out(string.format("local GetSessionId = %s:GetSessionId()", pn))
     return "session-id-12345"
 end
--- Box geometry simulation: BasePart shapes are conservatively represented by
--- oriented bounding boxes; Terrain, collision groups and mesh triangles are
--- not simulated. Ray/overlap filters and nearest-hit ordering are respected.
+ 
+ 
+ 
 methods._query_parts = function(root, params)
     local queue = get_children_of(root, false)
     local parts, i = {}, 1
@@ -8800,7 +8800,7 @@ methods.GetFriendsAsync = function(self, userId)
     st.propstore[r] = { ClassName = "FriendPages", IsFinished = true }
     return r
 end
--- Bounded client-profile frame clock. This is not the native Roblox scheduler.
+ 
 methods._rs_state = function(self)
     if not st.propstore[self] or st.propstore[self].ClassName ~= "RunService" then _err("expected RunService", 3) end
     methods._engine_note("RunService virtual frames")
@@ -9104,9 +9104,9 @@ methods.Create = function(self, inst, tweenInfo, goals)
     )
     return r
 end
--- Numeric/vector/color tween approximation driven by the virtual scheduler.
--- CFrame and other unimplemented datatype interpolations are kept unchanged
--- until the endpoint; this is not the Roblox animation engine.
+ 
+ 
+ 
 methods._update_one_tween = function(self, now)
     local store = st.propstore[self]
     if not store or store.PlaybackState ~= Enum.PlaybackState.Playing then return end
@@ -9287,7 +9287,7 @@ methods.Invoke = function(self, ...)
         table.insert(sargs, ser(v))
     end
     out(string.format("local results = %s:Invoke(%s)", pn, table.concat(sargs, ", ")))
-    -- run the real OnInvoke handler, return ALL its values
+     
     local handler = st.propstore[self] and st.propstore[self].OnInvoke
     if _type(handler) == "function" then
         return handler(_unpack(args, 1, #args))
@@ -9349,8 +9349,8 @@ methods.GetCoreGuiEnabled = function(self, ctype)
     end
     return values[ctype.Name] ~= false
 end
--- CollectionService signals and queries share instance tag state. Only
--- tagged descendants of the DataModel participate in GetTagged/signals.
+ 
+ 
 methods._collection_signal = function(self, name, tag)
     if _type(tag) ~= "string" then _err("tag must be a string", 3) end
     local props = st.propstore[self]
@@ -9428,8 +9428,8 @@ methods.GetGuiInset = function(self)
     local offset = Vector2.new(0, 0)
     return inset, offset
 end
--- Approximate the viewport as a single usable rectangle in this headless
--- mock. Studio documents a Rect return; actual insets depend on the device.
+ 
+ 
 methods.GetInsetArea = function(self, screenInsets)
     local pn = st.reg[self] or "GuiService"
     local view = st.propstore[workspace] and st.propstore[workspace].CurrentCamera
@@ -9475,7 +9475,7 @@ end
 methods.GetMass = function(self)
     local pn = st.reg[self] or "Part"
     out(string.format("local mass = %s:GetMass()", pn))
-    -- mass = volume * density; default Part 4 x 1.2 x 2 @ 0.7 = 6.72
+     
     local sz = st.propstore[self] and st.propstore[self].Size
     local size = sz or Vector3.new(4, 1.2, 2)
     local ss = _type(size) == "table" and rawget(size, "__stored") or {}
@@ -9501,7 +9501,7 @@ methods.GetValue = function(self, alpha, style, dir)
     end
     out(string.format("local value = %s:GetValue(%s, Enum.EasingStyle.%s, Enum.EasingDirection.%s)",
         pn, ser(a), style_name, dir_name))
-    -- Piecewise bounce-out; the mirrored form supplies In and InOut.
+     
     local function bounce_out(x)
         local n, d = 7.5625, 2.75
         if x < 1 / d then return n * x * x end
@@ -9510,7 +9510,7 @@ methods.GetValue = function(self, alpha, style, dir)
         x = x - 2.625 / d
         return n * x * x + 0.984375
     end
-    -- Easing approximations for the simulated TweenService.
+     
     local function ease_in(style, x)
         if style == "Linear" then return x end
         if style == "Quad" then return x * x end
@@ -9600,7 +9600,7 @@ methods.GetServerTimeNow = function(self)
     return os.clock()
 end
 
--- Job-local collision-group metadata. No broadphase, contacts, or server authority.
+ 
 methods._engine_note = function(name)
     st.__engine_simulations = st.__engine_simulations or {}
     if not st.__engine_simulations[name] then
@@ -9774,15 +9774,15 @@ methods.GetLastInputType = function(self)
     out(string.format("local lastInput = %s:GetLastInputType()", pn))
     return Enum.UserInputType.None
 end
--- RenderDoc is a host/native operation, not something the Luau mock can do.
--- Record the attempt, then explicitly report that no capture was made.
+ 
+ 
 methods.RenderdocTriggerCapture = function(self)
     local pn = st.reg[self] or "RenderingTest"
     out(string.format("%s:RenderdocTriggerCapture()", pn))
     _err("RenderDoc capture is unavailable in CatLog's simulated environment")
 end
--- Audio graph simulation. No audio is rendered or captured. Pin names below
--- follow the documented classes; unknown classes are rejected explicitly.
+ 
+ 
 do
 local audio_many_pins = { "Left", "Right", "Center", "SurroundLeft", "SurroundRight",
     "BackLeft", "BackRight", "Sub", "TopLeft", "TopRight", "TopBackLeft", "TopBackRight" }
@@ -9824,8 +9824,8 @@ end
 methods._audio_wire_connected = function(wire)
     local props = st.propstore[wire]
     if not audio_wire_valid(props) then return false end
-    -- Detect cycles in the simulated topology, never report a cyclic connection
-    -- as connected. Roblox may resolve simultaneous cycles differently.
+     
+     
     local target, source = props.TargetInstance, props.SourceInstance
     local queue, seen = {target}, { [target] = true }
     local i = 1
@@ -9869,14 +9869,14 @@ methods.GetUserIdAccessList = function(self)
     return table.clone(st.propstore[self]._userIdAccessList or {})
 end
 methods.GetSpectrum = function(self)
-    -- A disconnected analyzer has no incoming audio in this simulated runtime.
-    -- Connected signal processing is not implemented, so do not invent bins.
+     
+     
     if #methods.GetConnectedWires(self, "Input") ~= 0 then
         _err("audio spectrum unavailable for connected simulated audio", 2)
     end
     return {}
 end
--- A limited rich-text projection, not a full rendering or localization engine.
+ 
 methods._content_text = function(text, rich)
     if not rich then return text end
     local supported = { b=true, i=true, u=true, s=true, font=true, stroke=true,
@@ -9891,14 +9891,14 @@ methods._content_text = function(text, rich)
     local entities = { lt="<", gt=">", quot='"', apos="'", amp="&" }
     return (text:gsub("&([%a]+);", function(entity) return entities[entity] or ("&"..entity..";") end))
 end
-end -- audio and rich-text helper scope
+end  
 for _, f in _pairs(methods) do
     reg_c_func(f)
 end
 local method_cache = {}
 local function wrap_method(mname)
-    -- Roblox methods are functions, not callable tables. Cache a real Luau
-    -- function per method and dispatch on the receiver at call time.
+     
+     
     if method_cache[mname] then return method_cache[mname] end
     local ms = safestr(mname)
     local f = function(self, ...)
@@ -9906,8 +9906,8 @@ local function wrap_method(mname)
             _err("Expected an Instance when calling " .. ms, 2)
         end
         if methods[mname] then return methods[mname](self, ...) end
-        -- Unknown methods remain trace-only approximations, not functional
-        -- implementations of the underlying Roblox engine or its privileges.
+         
+         
         local className = st.propstore[self] and st.propstore[self].ClassName or "Instance"
         local apiName = className .. ":" .. ms
         st.unsupported_mock_apis = st.unsupported_mock_apis or {}
@@ -9993,7 +9993,7 @@ mkpx = function(hint, isroot, parent)
             return group and group.id or 0
         end
         local child = find_first_child_helper(px, k, false)
-        -- Engine members take precedence over children with the same name.
+         
         if child and not (is_roblox_class(className) and find_member(className, k)) then
             return child
         end
@@ -10042,8 +10042,8 @@ mkpx = function(hint, isroot, parent)
         if methods[k] then
             return wrap_method(k)
         end
-        -- Class metadata must take precedence over same-named defaults of
-        -- unrelated classes (e.g. GuiObject.Size vs BasePart.Size).
+         
+         
         if member and member.Type == "Property" and member.ValueType then
             local vt = member.ValueType
             if ((k == "Position" or k == "Size") and vt.Name == "UDim2")
@@ -10057,8 +10057,8 @@ mkpx = function(hint, isroot, parent)
         end
         if member and member.Type == "Event" then
             if className == "RunService" and methods._rs_event(k) then methods._rs_state(px) end
-            -- A property access should return the same signal for this instance,
-            -- without copying signal objects to clones or other instances.
+             
+             
             st.signal_cache = st.signal_cache or {}
             local signals = st.signal_cache[px]
             if not signals then
@@ -10105,13 +10105,13 @@ mkpx = function(hint, isroot, parent)
         if k == "EnableVoiceVolumeControls" then
             return st.propstore[px] and st.propstore[px].EnableVoiceVolumeControls or true
         end
-        -- real per-class property defaults (Roblox documented values)
+         
         if k == "Length" and className == "RotationCurve" then
             return #(st.propstore[px].__curve_keys or {})
         end
         if k == "AbsoluteSize" and methods.IsA(px, "GuiObject") then
-            -- Basic layout: UDim2 scales/offsets relative to parent GUI or
-            -- simulated viewport. Constraints and automatic sizing omitted.
+             
+             
             local size = px.Size
             local parent = st.parentmap[px]
             local available = Vector2.new(0, 0)
@@ -10187,12 +10187,12 @@ mkpx = function(hint, isroot, parent)
                 or CFrame.new(0, 0, 0)
         end
         if k == "Size" then
-            -- real Roblox Part default: 4 x 1.2 x 2 studs
+             
             return st.propstore[px] and st.propstore[px].Size
                 or Vector3.new(4, 1.2, 2)
         end
         if k == "Color" then
-            -- Medium stone grey (163, 162, 165)
+             
             return Color3.new(163 / 255, 162 / 255, 165 / 255)
         end
         if k == "BrickColor" then
@@ -10489,8 +10489,8 @@ mkpx = function(hint, isroot, parent)
                     _err("Expected string, got " .. typeof(v))
                 end
             end
-            -- Enforce the documented value categories for these specific
-            -- properties; the general property checker is still incomplete.
+             
+             
             if className == "RenderingTest" then
                 local expected = ({ CFrame = "CFrame", Position = "Vector3",
                     FieldOfView = "number", QualityLevel = "number" })[k]
@@ -10515,7 +10515,7 @@ mkpx = function(hint, isroot, parent)
         if k == "Parent" and v ~= nil and not isproxy(v) then
             _err("Unable to cast value to Object")
         end
-        -- GuiService.SelectedObject only accepts GuiObject or nil, not arbitrary Parts from workspace
+         
         if k == "SelectedObject" then
             local cn = st.propstore[px] and st.propstore[px].ClassName
             if cn == "GuiService" then
@@ -10579,8 +10579,8 @@ mkpx = function(hint, isroot, parent)
             v = math.clamp(v, 0, 1)
         end
         st.propstore[px][k] = v
-        -- RenderingTest exposes both CFrame and Position. Keep the simulated
-        -- position in step with CFrame writes; this does not render anything.
+         
+         
         if className == "RenderingTest" and k == "CFrame" and typeof(v) == "CFrame" then
             st.propstore[px].Position = Vector3.new(v.X, v.Y, v.Z)
         end
@@ -10970,7 +10970,7 @@ end
 get_default_property_value = function(propName, valueType, forClass)
     local category = valueType.Category
     local name = valueType.Name
-    -- class-scoped defaults (real Roblox values)
+     
     if forClass == "Path2D" and propName == "Color3" then
         return Color3.new(0, 0, 0)
     end
@@ -10980,7 +10980,7 @@ get_default_property_value = function(propName, valueType, forClass)
     if forClass == "Path2D" and (propName == "Thickness" or propName == "ZIndex") then
         return 1
     end
-    -- real Roblox Part defaults
+     
     if forClass == "Part" and propName == "Size" then
         return Vector3.new(4, 1.2, 2)
     end
@@ -11074,8 +11074,8 @@ get_default_property_value = function(propName, valueType, forClass)
     end
     return nil
 end
--- shared per-type metatables: Luau fires __eq only when both operands
--- carry the SAME metatable object, so type instances must reuse one mt
+ 
+ 
 local type_mt_cache = {}
 local function mktypecon(name)
     local ctor = {}
@@ -11123,12 +11123,12 @@ local function mktypecon(name)
         stored = fill_stored(stored)
         local px, pmeta = mktblpx()
         rawset(px, "__stored", stored)
-        -- per-instance trace representation, readable by the shared
-        -- metatable path and by __tostring when the mt is shared below
+         
+         
         rawset(px, "__pxrep", srep)
         pmeta.__typeof = name
-        -- receiver-driven: shared mt below means these must resolve the
-        -- instance's own srep/stored, not a closure's
+         
+         
         pmeta.__tostring = function(self)
             local rep = rawget(self, "__pxrep")
             if _type(rep) == "string" then
@@ -11178,8 +11178,8 @@ local function mktypecon(name)
             if k == "Scale" or k == "Offset" then
                 return 0
             end
-            -- Min/Max fall through to the real method wrappers below
-            -- (Vector3:Min/Max are functions, not number properties)
+             
+             
             if k == "Time" then
                 return 1
             end
@@ -11314,8 +11314,8 @@ local function mktypecon(name)
             local mw, mmt = mktblpx()
             mmt.__call = function(_, ...)
                 local args = { ... }
-                -- shared metatable: the receiver is ANY instance of this
-                -- type (same mt), not just the closure's px
+                 
+                 
                 local first = args[1]
                 if
                     first == mw
@@ -11462,7 +11462,7 @@ local function mktypecon(name)
                         (method == "ClosestPoint" or method == "closestPoint")
                         and args[1]
                     then
-                        -- project (point - origin) onto direction, clamp >= 0
+                         
                         local origin = tstored.Origin
                         local direction = tstored.Direction
                         local oss = _type(origin) == "table"
@@ -11551,7 +11551,7 @@ local function mktypecon(name)
                     end
                 end
                 if name == "CFrame" then
-                    -- real CFrame algebra: R = rotate, T = translate
+                     
                     local function rot_of(s)
                         return s.Rot or {1,0,0, 0,1,0, 0,0,1}
                     end
@@ -11707,8 +11707,8 @@ local function mktypecon(name)
             return function(a, b)
                 local sa = st.reg[a] or ser(a)
                 local sb = st.reg[b] or ser(b)
-                -- scalar operands reach rawget as numbers/strings; only
-                -- table proxies carry __stored
+                 
+                 
                 local ast = _type(a) == "table" and rawget(a, "__stored") or nil
                 local bst = _type(b) == "table" and rawget(b, "__stored") or nil
                 local rst = {}
@@ -11998,12 +11998,12 @@ local function mktypecon(name)
             end
             return rawequal(a, b)
         end
-        -- SHARE the metatable across every instance of this type: Luau
-        -- only fires __eq when both operands' metatables are the SAME
-        -- object, so per-instance metatables made Vector2.new(4,6) ==
-        -- Vector2.new(4,6) false. Per-instance state (__stored, __pxrep)
-        -- lives in the proxy itself, and __index/__tostring read it from
-        -- the receiver, so sharing the mt is behavior-neutral.
+         
+         
+         
+         
+         
+         
         local shared_mt = type_mt_cache[name]
         if shared_mt == nil then
             type_mt_cache[name] = pmeta
@@ -12088,8 +12088,8 @@ local function mktypecon(name)
                         stored[item.Name] = true
                     end
                 elseif name == "Color3" then
-                    -- full precision (no 5-decimal quantization): equality
-                    -- against Color3.fromRGB channels must be exact
+                     
+                     
                     local function c(v)
                         local n = _tonumber(v) or 0
                         n = math.max(0, math.min(1, n))
@@ -12108,7 +12108,7 @@ local function mktypecon(name)
                         stored.Z = _tonumber(args[3]) or 0
                     end
                     stored.Position = Vector3.new(stored.X, stored.Y, stored.Z)
-                    -- The 12-number overload supplies the rotation matrix row-major.
+                     
                     if #args == 12 then
                         stored.Rot = {}
                         for i = 1, 9 do stored.Rot[i] = _tonumber(args[i + 3]) or 0 end
@@ -12413,7 +12413,7 @@ local function mktypecon(name)
                 local len = math.sqrt(dx*dx + dy*dy + dz*dz)
                 if len > 1e-12 then
                     dx, dy, dz = dx/len, dy/len, dz/len
-                    -- right = forward cross up, back = -forward
+                     
                     local rx, ry, rz = dy*up.Z-dz*up.Y, dz*up.X-dx*up.Z, dx*up.Y-dy*up.X
                     local rlen = math.sqrt(rx*rx + ry*ry + rz*rz)
                     if rlen > 1e-12 then
@@ -12911,8 +12911,8 @@ UDim = mktypecon("UDim")
 UDim2 = mktypecon("UDim2")
 
 
--- Path2DControlPoint: UDim2 Position/LeftTangent/RightTangent value type.
--- Constructors: new() | new(position) | new(position, left, right).
+ 
+ 
 do
     local rawnew = function(pos, left, right)
         local function as_udim2(v)
@@ -12980,7 +12980,7 @@ Rect = mktypecon("Rect")
 Region3 = mktypecon("Region3")
 NumberRange = mktypecon("NumberRange")
 
--- numrange real tostring: Roblox prints "min max " (trailing space)
+ 
 do
     local nrctor = NumberRange
     local raw_new = nrctor.new
@@ -12996,11 +12996,11 @@ do
         end
         return inst
     end
-end  -- numrange real tostring
+end   
 
 NumberSequence = mktypecon("NumberSequence")
 
--- numseq real tostring: Roblox prints "t v e" triplets per keypoint
+ 
 do
     local nsctor = NumberSequence
     local raw_new = nsctor.new
@@ -13010,11 +13010,11 @@ do
         local inst
         local triplets
         if b == nil and c == nil then
-            -- NumberSequence.new(value): keypoints (0, v, 0) and (1, v, 0)
+             
             triplets = { { 0, t0, 0 }, { 1, t0, 0 } }
             inst = raw_new(a)
         elseif d == nil and e == nil and f == nil then
-            -- new(time, value) or new(time, value, envelope)
+             
             local env = _tonumber(c) or 0
             triplets = { { _tonumber(a) or 0, _tonumber(b) or 0, env } }
             inst = raw_new(a, b, c)
@@ -13040,7 +13040,7 @@ do
         end
         return inst
     end
-end  -- numseq real tostring
+end   
 
 NumberSequenceKeypoint = mktypecon("NumberSequenceKeypoint")
 ColorSequenceKeypoint = mktypecon("ColorSequenceKeypoint")
@@ -13164,7 +13164,7 @@ end
 _G.Faces = Faces
 _G.Axes = Axes
 _G.PathWaypoint = PathWaypoint
--- Random uses independent PCG state; it is a simulation, not native Roblox.
+ 
 Random = require("./core/io/random").bindVector3(Vector3)
 local enum_cache = {}
 Enum = mkpx("Enum", true)
@@ -13352,7 +13352,7 @@ for _, serviceName in ipairs(all_services) do
         restricted_services[serviceName] = true
     end
 end
--- The API dump marks abstract or engine-owned classes NotCreatable.
+ 
 for _, class in _ipairs(api_dump.Classes) do
     for _, tag in _ipairs(class.Tags or {}) do
         if tag == "NotCreatable" then restricted_services[class.Name] = true end
@@ -13374,7 +13374,7 @@ Instance = {
         elseif cs == "Camera" then
             st.propstore[obj].NearPlaneZ = -0.1
         elseif cs == "Humanoid" then
-            -- Lune's native Roblox model defaults to R6.
+             
             st.propstore[obj].RigType = Enum.HumanoidRigType.R6
         elseif cs == "Wire" then
             st.propstore[obj].SourceName, st.propstore[obj].TargetName = "Output", "Input"
@@ -13551,7 +13551,7 @@ local efuncs = {
     ypcall = pcall,
     collectgarbage = function(opt, arg)
         if opt == "count" then
-            -- Match gcinfo's synthetic heap-size result and return arity.
+             
             return 512
         end
         return 0
@@ -13589,20 +13589,20 @@ local efuncs = {
         return st._renv
     end,
     getfenv = function(target)
-        -- Resolve real stack levels rather than silently accepting any number.
-        -- Never return Lune's host environment to the sandboxed script.
+         
+         
         if target == nil then target = 1 end
         if _type(target) == "number" then
             if target ~= target or target < 0 then
                 error("invalid argument #1 to 'getfenv' (level must be non-negative)", 2)
             end
             if target == 0 then return st._script_env or st.sandbox end
-            local env = _getfenv(target + 1) -- account for this wrapper
+            local env = _getfenv(target + 1)  
             if env == st.sandbox or (st._safe_envs and st._safe_envs[env]) then
                 return env
             end
-            -- pcall and other C frames have a host environment in Lune;
-            -- Roblox exposes the script's global environment instead.
+             
+             
             local frame = dbg.info(target + 1, "f")
             if frame and dbg.info(frame, "s") == "[C]" then
                 return st._script_env or st.sandbox
@@ -13613,14 +13613,14 @@ local efuncs = {
             if env == st.sandbox or (st._safe_envs and st._safe_envs[env]) then
                 return env
             end
-            -- Built-ins and engine wrappers must not reveal the host globals.
+             
             return st._script_env or st.sandbox
         end
         error("invalid argument #1 to 'getfenv' (number or function expected)", 2)
     end,
     setfenv = function(fn, env)
-        -- Invalid numeric levels must not mutate the sandbox. Delegate those
-        -- errors to Luau so a protected call observes the native failure.
+         
+         
         if _type(fn) == "number" and (fn ~= fn or fn <= -1 or fn == math.huge) then
             local ok, result = _pcall(_setfenv, fn, env)
             if not ok then _raw_error(result, 0) end
@@ -13816,8 +13816,8 @@ local efuncs = {
         end
     end,
 }
--- The sandbox wrapper represents the native getfenv for the compatibility
--- debug API; it is still a Luau wrapper, not an actual C closure.
+ 
+ 
 reg_c_func(efuncs.getfenv)
 local function getinfo(f, options)
     options = options or "nSslf"
@@ -13971,8 +13971,8 @@ pairs = function(t)
         st.ind = st.ind + 1
         st.pending_iter = (st.pending_iter or 0) + 1
         local i = 0
-        -- zero children is a legal result (#GetChildren() == 0 must hold):
-        -- no DummyChild injection into the returned table
+         
+         
         local obj2 = data.objects
         local done = false
         return function()
@@ -14230,11 +14230,11 @@ type = function(...)
 end
 reg_c_func(type)
 error = function(msg, lvl)
-    -- Faithful to raw Luau: error(nil)/error()/error("") raise with a nil or
-    -- empty message (pcall returns false + nil/""), they do NOT silently
-    -- return; and no message is special-cased into suppression — that
-    -- spoofed tamper-style checks into passing. The dump still records the
-    -- error call, then the real raise happens below.
+     
+     
+     
+     
+     
     if _type(msg) == "string" then
         if not msg:find("arithmetic") then
             out('error("' .. msg .. '")')
@@ -14298,7 +14298,7 @@ end
 _G.typeof = typeof
 reg_c_func(typeof)
 settings = function()
-    -- stable singleton: every call answers the same GlobalSettings
+     
     if st.settings_singleton == nil then
         local s = mkpx("Settings", false)
         local rendering = mkpx("Rendering", false)
@@ -14331,7 +14331,7 @@ settings = function()
 end
 _G.settings = settings
 reg_c_func(settings)
--- live UserSettings global: stable singleton with real GetService chain
+ 
 UserSettings = function()
     if st.usersettings_singleton == nil then
         local us = mkpx("UserSettings", true)
@@ -14487,9 +14487,9 @@ rawequal = function(a, b)
 end
 _G.rawequal = rawequal
 local _pcall_var_count = 0
--- Run the script's real protected calls, but do not invent pcall wrappers
--- in the execution trace. The trace is observational and may not replay the
--- original error-handling semantics after the wrappers are omitted.
+ 
+ 
+ 
 local function begin_protected_trace()
     if st._flush_buffer_trace then st._flush_buffer_trace() end
     local depths = st._trace_protected_depths
@@ -14506,8 +14506,8 @@ local function end_protected_trace(thread, depth, start, results)
     if st._flush_buffer_trace then st._flush_buffer_trace() end
     st._trace_protected_depths[thread] = depth > 0 and depth or nil
     if depth ~= 0 then return end
-    -- A returned proxy may be used later; keeping its declaration visible is
-    -- more important than grouping this particular call into a local scope.
+     
+     
     if results[1] then
         for i = 2, results.n do
             local value = results[i]
@@ -14521,8 +14521,8 @@ local function end_protected_trace(thread, depth, start, results)
             end
         end
     end
-    -- Keep locals from many independent protected calls in separate lexical
-    -- scopes, avoiding Luau's 200-local limit without emitting a pcall.
+     
+     
     for i = start + 1, #st.out do
         if st.out[i]:match("^%s*local%s+") then
             table.insert(st.out, start + 1, "do")
@@ -14599,13 +14599,13 @@ task = _setmt({
         else
             out("task.wait()")
         end
-        -- Yield to the simulated scheduler; immediate nil made real scripts
-        -- take the wrong branch and could leave while-true tasks spinning.
+         
+         
         local wait_dur = dur or 0.03
         if wait_dur < 0.015 then wait_dur = 0.015 end
         if not st._scheduler_running then
-            -- Engine imported by host code: no CatLog coroutine scheduler is
-            -- driving the caller, so do not suspend it permanently.
+             
+             
             return wait_dur
         end
         local elapsed = _cor.yield("wait", wait_dur)
@@ -14775,8 +14775,8 @@ syn = {}
 http = {}
 fluxus = {}
 
--- Executor filesystem is a per-process virtual workspace. Never fall back to
--- the host filesystem: uploaded scripts must not read deployment credentials.
+ 
+ 
 local function virtual_path(path)
     if _type(path) ~= "string" then error("path must be a string", 2) end
     local s = path:gsub("\\", "/")
@@ -14973,9 +14973,9 @@ request = function(opts)
     if stellarEnabled and st._scheduler_running and _type(opts) == "table"
         and opts.Url == "https://trystellar.wtf/api/submit"
         and _type(opts.Method) == "string" and opts.Method:upper() == "POST" then
-        -- Custom scheduler cannot safely await Lune network futures. Queue
-        -- the upload until the observed coroutine has terminated, then add
-        -- the real response link to the trace. Never claim a fake success.
+         
+         
+         
         local saved = {Url = opts.Url, Method = opts.Method, Body = opts.Body}
         st._stellar_job = function()
             return stellar.submit(saved, true, function() return _require("@lune/net") end)
@@ -16114,8 +16114,8 @@ isscriptable = function(obj, prop)
     if isproxy(obj) then
         local className = st.propstore[obj] and st.propstore[obj].ClassName
         if className then
-            -- size_xml is a hidden serialized Fire field and does not appear
-            -- in this API dump; model that specific known field per instance.
+             
+             
             if className == "Fire" and p == "size_xml" then return false end
             local member = find_member(className, p)
             if member and member.NotScriptable then
@@ -16138,8 +16138,8 @@ setscriptable = function(obj, prop, val)
     out(string.format("setscriptable(%s, %s, %s)", pn, q(p), ser(val)))
     return prev
 end
--- Raw LZ4 block encoder/decoder (no frame header), with a bounded output.
--- The uncompressed size must be supplied to decode and is checked exactly.
+ 
+ 
 do
     local limit = 16 * 1024 * 1024
     local function extend(parts, n)
@@ -16152,8 +16152,8 @@ do
         if n > limit then error("lz4compress: input exceeds limit", 2) end
         local parts, hashes = {}, {}
         local anchor, pos = 1, 1
-        -- Last five bytes are literals; the last match starts at least 12
-        -- bytes before the end, as required by the LZ4 block specification.
+         
+         
         while pos <= n - 12 do
             local a, b, c, d = data:byte(pos, pos + 3)
             local key = (a + b * 31 + c * 961 + d * 29791) % 65536
@@ -16432,8 +16432,8 @@ debug = {
     getmetatable = _getmt,
     setmetatable = _setmt,
     traceback = function(...)
-        -- Let Luau validate both ordinary and thread overloads. In particular,
-        -- a bad level must throw rather than becoming a successful traceback.
+         
+         
         local ok, validation = _pcall(_traceback, ...)
         if not ok then _raw_error(validation, 0) end
         local first, second = ...
@@ -16526,9 +16526,9 @@ debug = {
         return currentProfile.label,elapsedTime
     end,
     info = function(...)
-        -- Delegate argument checking to the actual Luau runtime, including
-        -- argument count, thread overload and exact error strings. Discard
-        -- the result: stack presentation below still uses CatLog's model.
+         
+         
+         
         local valid, validation_error = _pcall(dbg.info, ...)
         if not valid then
             _raw_error(validation_error, 0)
@@ -16545,8 +16545,8 @@ debug = {
         end
         local target_line
         local zero_frame = false
-        -- The running thread overload sees the same stack as the ordinary
-        -- overload; a suspended thread has its own level-zero yield frame.
+         
+         
         if thread and thread == _cor.running() then thread = nil end
         if _type(fn) == "number" and fn == 0 and not thread then
             zero_frame = true
@@ -16578,10 +16578,10 @@ debug = {
                 if st._main_chunk and f == st._main_chunk then break end
                 depth += 1
             end
-            -- Native Luau returns no results for levels above the stack.
+             
             if not target_fn then return end
-            -- Native protected-call frames are represented by CatLog's public
-            -- wrappers in the script environment, not by hidden host functions.
+             
+             
             if target_fn == _pcall then target_fn = pcall end
             if target_fn == _xpcall then target_fn = xpcall end
             fn = target_fn
@@ -16619,8 +16619,8 @@ debug = {
                 end
             elseif c == "a" then
                 if is_c then
-                    -- Luau native C functions report zero fixed parameters
-                    -- and a variadic signature, regardless of our wrapper.
+                     
+                     
                     table.insert(results, 0)
                     table.insert(results, true)
                 elseif _type(fn) == "function" then
@@ -16664,10 +16664,10 @@ debug = {
         return _unpack(results)
     end,
 }
--- Lune does not expose most executor debug primitives. Never fabricate
--- upvalues, constants, prototypes, locals or stack mutations. If a runtime
--- really provides the exact primitive, forward its results; otherwise fail
--- explicitly so a protected caller cannot mistake a mock for a real bypass.
+ 
+ 
+ 
+ 
 for _, api in _ipairs({"getupvalue", "getupvalues", "setupvalue", "getconstant", "getconstants", "setconstant", "getproto", "getprotos", "setproto", "getstack", "setstack", "getlocal", "getlocals", "setlocal", "setupvaluename"}) do
     debug[api] = function(...)
         local native = dbg and dbg[api]
@@ -17131,8 +17131,8 @@ _G.bit32 = _native_bit32
 _G.string = hstr
 _G.table = htbl
 _G.coroutine = hcor
--- Lune 0.8 predates math.lerp. Keep the native library isolated and add
--- the Luau-specified endpoint-preserving interpolation when absent.
+ 
+ 
 _G.math = table.clone(math)
 _G.math.lerp = math.lerp or function(a, b, t)
     if _type(a) ~= "number" or _type(b) ~= "number" or _type(t) ~= "number" then
@@ -17180,8 +17180,8 @@ local utf8 = {}
 for k, v in _pairs(_G.utf8 or {}) do
     utf8[k] = v
 end
--- Roblox exposes grapheme clusters, not individual Unicode code points.
--- The table-backed fallback is offline and covers Unicode 15.1.
+ 
+ 
 utf8.graphemes = require("./core/io/graphemes")
 utf8.charpattern = utf8.charpattern or "[\0-\x7F\xC2-\xFD][\x80-\xBF]*"
 utf8.char = utf8.char or string.char
@@ -17247,13 +17247,13 @@ _G.xpcall = xpcall
 _G.error = _err
 local _assert = assert
 assert = function(v, ...)
-    -- This successful environment guard was already evaluated by the script.
-    -- Avoid emitting the synthetic, constant no-op; still run native assert.
-    -- Never filter source, other strings, failing assertions, or other checks.
+     
+     
+     
     local env_guard = v == true and _select("#", ...) == 1 and _select(1, ...) == "env"
-    -- Successful assertions from our own datatype implementations are not
-    -- script statements. Check the immediate caller, not any script frame
-    -- further up the stack. Failures still propagate through native assert.
+     
+     
+     
     local internal_guard = false
     if v and dbg and dbg.info then
         local ok, source = _pcall(dbg.info, 3, "s")
@@ -17293,8 +17293,8 @@ _G.select = select
 _G.type = type
 _G.typeof = typeof
 rawget = function(t, k)
-    -- scalar operands legally reach rawget through traced arithmetic;
-    -- real rawget semantics for non-tables are "no environment crash"
+     
+     
     if _type(t) ~= "table" then
         return nil
     end
@@ -17408,10 +17408,10 @@ _G.CatalogSearchParams = CatalogSearchParams
 _G.PathWaypoint = PathWaypoint
 _G.Faces = Faces
 _G.Axes = Axes
--- Luau vector is a separate optional library, not the Roblox Vector3 constructor.
+ 
 if _type(_native_vector) == "function" then
-    -- Lune 0.8 exposes the native constructor directly, newer Lune exposes
-    -- the Luau vector library. Keep both vector(...) and vector.create(...).
+     
+     
     _G.vector = _setmt({
         create = _native_vector,
         magnitude = function(v) return (v.x * v.x + v.y * v.y + v.z * v.z) ^ 0.5 end,
@@ -17438,9 +17438,9 @@ for _, lib in _ipairs(standard_libs) do
         reg_c_func(v)
     end
 end
--- These wrappers implement the corresponding native Luau library entries.
--- Keep their public names for observational debug traces and their C origin
--- for debug.info; do not classify arbitrary user functions as builtins.
+ 
+ 
+ 
 for _, name in _ipairs({"concat", "insert", "remove", "sort", "unpack", "move", "find", "clear", "clone", "freeze", "isfrozen"}) do
     local f = htbl[name]
     if _type(f) == "function" then env_functions[f] = "table." .. name end
@@ -17471,8 +17471,8 @@ reg_c_func(settings)
 reg_c_func(UserSettings)
 reg_c_func(gcinfo)
 reg_c_func(collectgarbage)
--- Remember public global names only for functions already registered as
--- simulated C closures; ordinary script closures are never classified here.
+ 
+ 
 for name, f in _pairs({type=type, typeof=typeof, tostring=tostring, tonumber=tonumber,
     pcall=pcall, xpcall=xpcall, print=print, warn=warn, error=error,
     assert=assert, select=select, pairs=pairs, ipairs=ipairs, next=next,
@@ -17480,8 +17480,8 @@ for name, f in _pairs({type=type, typeof=typeof, tostring=tostring, tonumber=ton
     rawset=rawset, rawequal=rawequal, rawlen=rawlen, unpack=unpack}) do
     if _type(f) == "function" and env_functions[f] then env_functions[f] = name end
 end
--- The exposed getfenv is the registered executor wrapper, not the host
--- function of the same name. Give debug traces its public expression.
+ 
+ 
 env_functions[efuncs.getfenv] = "getfenv"
 _G.shared = mkpx("shared", true)
 _G.ypcall = pcall
@@ -17541,11 +17541,11 @@ _setmt(_G, {
         rawset(t, k, v)
     end,
 })
--- Lune/Luau already provides real newproxy userdata and metatables.
--- A fake Instance proxy breaks Lua code using __call, __len and __gc.
+ 
+ 
 _G.newproxy = _newproxy
 _G.settings = function()
-    -- stable singleton across calls (real GlobalSettings shape)
+     
     if st.settings_singleton == nil then
         local gs = mkpx("Settings", true)
         st.propstore[gs] = {
@@ -17559,7 +17559,7 @@ _G.settings = function()
 end
 _G.__US_PROBE = function() return "probe-ok" end
 _G.UserSettings = function()
-    -- stable singleton; GetService("UserGameSettings") shares identity
+     
     if st.usersettings_singleton == nil then
         local us = mkpx("UserSettings", true)
         st.propstore[us] = {
@@ -17633,8 +17633,8 @@ _G.collectgarbage = function(opt, arg)
     return 0
 end
 _G.LuaphContinue = function() end
--- Keep buffer proxies for trace serialization, but delegate actual binary
--- operations and bounds/type checks to Lune's native Luau buffer library.
+ 
+ 
 _G.buffer = {}
 do
     local native = _native_buffer
@@ -17648,7 +17648,7 @@ do
     end
     local function make_buffer(buffer_value, expr)
         local proxy = mkpx("buffer", false)
-        st.propstore[proxy]._bufstr = "" -- marker; materialize bytes only when needed
+        st.propstore[proxy]._bufstr = ""  
         st.propstore[proxy]._bufnative = buffer_value
         local v = mkvar(proxy, "buf")
         out("local " .. v .. " = " .. expr)
@@ -17667,9 +17667,9 @@ do
     for _, name in _ipairs({"readi8", "readu8", "readi16", "readu16", "readi32", "readu32", "readf32", "readf64", "readstring"}) do
         _G.buffer[name] = function(b, ...) return native[name](get_buffer(b), ...) end
     end
-    -- Adjacent same-kind integer writes often reconstruct a packed binary
-    -- image. Preserve every resulting byte in bounded writestring batches;
-    -- never discard repeated operations or combine across an observed line.
+     
+     
+     
     local function flush_buffer_trace()
         local pending = st._pending_u32
         st._pending_u32 = nil
@@ -17677,15 +17677,15 @@ do
         if not pending then return end
         local line
         if #pending.bytes < 128 then
-            -- Short sequences (including repeated writes) stay as individual
-            -- observed calls, preserving the pre-existing trace format.
+             
+             
             local lines = {}
             for i, value in _ipairs(pending.values) do
                 line = "buffer." .. pending.kind .. "(" .. pending.name .. ", "
                     .. ser(pending.offset + (i - 1) * pending.width) .. ", " .. ser(value) .. ")"
                 table.insert(lines, string.rep("    ", pending.ind) .. line)
             end
-            -- Insert the entire short run before out can yield a checkpoint.
+             
             out(table.concat(lines, "\n"), true)
         else
             line = "buffer.writestring(" .. pending.name .. ", " .. pending.offset
@@ -17709,7 +17709,7 @@ do
                 flush_buffer_trace()
                 pending = nil
             end
-            -- Native validation happens for every write, even batched ones.
+             
             native[name](nb, _unpack(args, 1, args.n))
             if groupable then
                 if not pending then
@@ -17729,7 +17729,7 @@ do
             end
         end
     end
-    -- Bit-level APIs exist on newer Luau runtimes; delegate where available.
+     
     if _type(native.readbits) == "function" then
         _G.buffer.readbits = function(b, ...) return native.readbits(get_buffer(b), ...) end
     end
@@ -17849,8 +17849,8 @@ loadstring = function(code, cname)
     if code:find("%z") then
         return nil, "binary bytecode is not supported"
     end
-    -- Retain unique text stages before compiling or invoking them. This does
-    -- not bypass checks, execute extra branches, or assert complete recovery.
+     
+     
     st._stage_seen = st._stage_seen or {}
     st._stage_count = st._stage_count or 0
     st._stage_bytes = st._stage_bytes or 0
@@ -17866,24 +17866,24 @@ loadstring = function(code, cname)
         })
     end
     local env = st._script_env or st.sandbox or _G
-    -- Do not rewrite loops inside dynamically loaded source: that changes
-    -- its behaviour and can silently fake the result of a protection check.
-    -- No synthetic register-cap rejection here: the real compiler (Lune's
-    -- Luau) already enforces its own register limit and returns the error
-    -- Roblox would. Fabricating one changed scripts' behavior (a chunk that
-    -- compiles fine was reported as nil + error), so hand the compile
-    -- straight to _loadstr below.
+     
+     
+     
+     
+     
+     
+     
     local chunk, e = _loadstr(code, cname or "loadstring", "t", env)
     if chunk and _type(chunk) == "function" then
         _pcall(_setfenv, chunk, env)
-        -- Compilation is not execution. The stage is retained internally
-        -- above; only effects observed when the caller runs chunk belong in
-        -- the primary output. Serializing code here prepended the packed
-        -- loader and falsely implied that even unused chunks were executed.
+         
+         
+         
+         
         return chunk
     end
     local err_str = _type(e) == "string" and e or (_type(chunk) == "string" and chunk or "compile error")
-    -- A failed compilation has no executed source to add to the result.
+     
     return nil, err_str
 end
 load = loadstring
@@ -17924,8 +17924,8 @@ print = function(...)
         out("print(_G)")
         return
     end
-    -- Mirror real prints to the real console so user output is visible
-    -- in the terminal (the dump keeps its own trace of every print).
+     
+     
     if args.n > 0 and args[1] ~= nil and _type(args[1]) ~= "function" then
         _print(_unpack(args, 1, args.n))
     end
@@ -18253,9 +18253,9 @@ function catlog.stats()
         gassigns = st.gassigns,
     }
 end
--- Conservative static folding of literal string.char calls. Never runs the
--- input and preserves all unrelated source bytes, comments, and whitespace.
--- If the string library might be shadowed/mutated, preserve the input instead.
+ 
+ 
+ 
 function catlog._decode_literal_chars(code)
     if #code > 1024 * 1024 or code:find("`", 1, true) then return code, 0 end
     local ok, tokens = _pcall(lex, code)
@@ -18307,7 +18307,7 @@ function catlog._decode_literal_chars(code)
             if not significant[j] or significant[j].value ~= ")" then valid=false end
             if valid then
                 local original = code:sub(token.first, significant[j].last)
-                -- Comments within a call must not be deleted by a fold.
+                 
                 if not original:find("--",1,true) then
                     local chars = {}
                     for _, n in _ipairs(bytes) do table.insert(chars, string.char(n)) end
@@ -18322,14 +18322,14 @@ function catlog._decode_literal_chars(code)
         local e=edits[i]
         code=code:sub(1,e.first-1)..e.replacement..code:sub(e.last+1)
     end
-    -- Do not emit a transformation that cannot be compiled.
+     
     local loaded, chunk = _pcall(_loadstr, code, "static_source_check", "t", {})
     if not loaded or not chunk then return nil, 0 end
     return code, #edits
 end
--- Static decoder for a strictly matched pure XOR helper. It never evaluates
--- input code. Unknown helper shapes, reassignment or nonliteral arguments
--- are preserved unchanged, rather than guessed.
+ 
+ 
+ 
 function catlog._decode_xor_literals(code)
     if #code > 1024*1024 or code:find("`",1,true) then return code, 0 end
     local ok, toks = _pcall(lex, code)
@@ -18366,8 +18366,8 @@ end return $concat ( $result ) end
             vars[name]=t.value;assigned[t.value]=true
         elseif t.value~=expected then return code,0 end
     end
-    -- Aliases/decoder are local, and may not be reassigned, shadowed or
-    -- referenced elsewhere. Decoder calls must be two literal strings.
+     
+     
     local counts={}
     for i,t in _ipairs(ts) do
         if t.type=="ident" then counts[t.value]=(counts[t.value] or 0)+1 end
@@ -18423,8 +18423,8 @@ end return $concat ( $result ) end
     if not loaded or not chunk then return code,0 end
     return changed,#edits
 end
--- Narrow constant-folding for the cache/keyed XOR helper shown below. Never
--- execute the loader or anything except a single validated literal chunk.
+ 
+ 
 function catlog._decode_positional_xor_literals(code)
     local signature = [=[local _k4at=(1+0)
 local _mp5u={}
@@ -18464,7 +18464,7 @@ end
     for i,t in _ipairs(ts) do
         if t.type == "ident" and t.value == "_k4at" then keyUses+=1 end
         if t.type == "ident" and t.value == "_mp5u" then cacheUses+=1 end
-        -- Reject direct rebinding or mutation of a helper dependency.
+         
         if t.first > #signature and t.type == "ident" and
             (t.value == "string" or t.value == "table" or t.value == "bit32") then
             local before, next1, next2, next3 = ts[i-1], ts[i+1], ts[i+2], ts[i+3]
@@ -18484,8 +18484,8 @@ end
             if (quote~='"' and quote~="'") or lit.value:sub(-1)~=quote then return code,0 end
             if code:sub(t.last+1,lit.first-1):find("--",1,true) or
                 code:sub(lit.last+1,close.first-1):find("--",1,true) then return code,0 end
-            -- The lexer has isolated exactly one quoted literal; the compiled
-            -- chunk can only return that literal, not execute user statements.
+             
+             
             local parsed,fn=_pcall(_loadstr,"return "..lit.value,"literal_only","t",{})
             if not parsed or not fn then return code,0 end
             local got,bytes=_pcall(fn)
@@ -18512,8 +18512,8 @@ end
     if not parsed or not fn then return code,0 end
     return out,#edits
 end
--- Safe readability improvement: split statement/table semicolons using the
--- lexer (never change a semicolon inside strings or comments).
+ 
+ 
 function catlog._split_static_semicolons(code)
     if #code > 1024*1024 or code:find("`",1,true) then return code end
     local ok,tokens=_pcall(lex,code)
@@ -18536,7 +18536,7 @@ function catlog._split_static_semicolons(code)
 end
 function catlog.dumpfile(inpath, outpath)
     catlog.reset()
-    -- Save the trace produced by the sandbox, not the original input.
+     
     st.verbatim = false
     local t_begin = os.clock()
     lz4compress = lz4compress
@@ -18547,9 +18547,9 @@ function catlog.dumpfile(inpath, outpath)
         print(e or "unknown")
         return false
     end
-    -- A normal return from a known packed VM does not establish that its
-    -- payload was recovered. This is a status only; never rewrite the source
-    -- or remove any observed trace lines based on the signature.
+     
+     
+     
     local unverified_packed_trace = code:match("^%s*%-%-%s*This script was protected by Orvyn%s*%[") ~= nil
         or code:match("^%s*%-%-%s*This file was protected using Luraph Obfuscator%s+v") ~= nil
     if code:match("ironbrew") or code:match("return%(function%(") then
@@ -18594,8 +18594,8 @@ function catlog.dumpfile(inpath, outpath)
         st.tokens = tokens
         st.parsed_blocks = parse_blocks(tokens)
     end
-    -- Roblox's _G is a separate script-shared table, not the script's
-    -- built-in/executor global environment. Ordinary writes remain visible.
+     
+     
     st._user_shared_global = st._user_shared_global or {}
     local senv = {
         _G = st._user_shared_global,
@@ -18732,9 +18732,9 @@ function catlog.dumpfile(inpath, outpath)
                     if _type(known_name) == "string" then
                         sargs[i] = known_name
                     else
-                        -- Inspecting a function must not execute it. At depth
-                        -- one ser records an unobserved body instead. Evaluate
-                        -- serialization once, never twice as a pcall probe.
+                         
+                         
+                         
                         local ok, repr = _pcall(ser, a, 1)
                         if ok then
                             sargs[i] = repr
@@ -18751,9 +18751,9 @@ function catlog.dumpfile(inpath, outpath)
                 local call = string.format("debug.%s(%s)", k, table.concat(sargs, ", "))
                 local depths = st._trace_protected_depths
                 local protected = depths and depths[_cor.running() or st]
-                -- A protected call that is invalid in native Luau will throw
-                -- again on replay. Preserve that call but keep its protection;
-                -- do not emit a bare failing call before the rest of the trace.
+                 
+                 
+                 
                 local valid = true
                 if protected and k == "info" then
                     valid = _pcall(dbg.info, ...)
@@ -18917,25 +18917,25 @@ function catlog.dumpfile(inpath, outpath)
             "err: " .. (le or "unk") .. "\n\n" .. code:sub(1, 5000)
         )
     end)
-    -- A script that never compiled has nothing to trace. Report the compile
-    -- failure on stdout with the runner's known marker (the bot's runner
-    -- turns `[*] run status:` lines into user-facing reasons), skip the
-    -- coroutine run, and still write the diagnostic file above.
+     
+     
+     
+     
     if chunk == nil then
         print("[*] run status: script compilation failed")
         local errfirst = _type(le) == "string" and le:match("[^\n]+") or le
         print("load error: " .. _tostring(errfirst or "unknown"))
         return false
     end
-    -- Lune's loader copies the supplied globals into the compiled chunk's
-    -- actual environment. Record that table without exposing host globals.
+     
+     
     st._script_env = _getfenv(chunk)
     st._safe_envs = { [st._script_env] = true, [st.sandbox] = true }
     st._checkpoint_path = outpath or cfg.outfile
     st._checkpoint_time = nil
     checkpoint_trace(true)
-    -- The first observation should be checkpointed even if followed by an
-    -- infinite non-yielding loop before the next timer tick.
+     
+     
     st._checkpoint_time = nil
     st.t_start = os.clock()
     st.virtual_time = 0
@@ -19048,12 +19048,12 @@ function catlog.dumpfile(inpath, outpath)
         return cleanpath(_tostring(er))
     end)
     st._scheduler_running = false
-    -- Only after the user coroutine has ended can Lune's own network
-    -- scheduler safely await the POST. A failure never becomes a fake link.
+     
+     
     if st._stellar_job and st._stellar_ready then
-        -- Lune 0.8's network client derives its user-agent from _VERSION and
-        -- panics on the sandbox value "Luau". Temporarily restore a Lune-like
-        -- host version only after the script coroutine has finished.
+         
+         
+         
         local host_env = _getfenv(0)
         local saved_version = host_env._VERSION
         host_env._VERSION = "Lune 0"
@@ -19088,9 +19088,9 @@ function catlog.dumpfile(inpath, outpath)
     if unverified_packed_trace then
         _print("UNVERIFIED PACKED TRACE: payload completeness is not established")
     end
-    -- If a loader cannot progress after a logged-but-unsent request, retain
-    -- its source instead of passing a short execution trace off as its code.
-    -- The diagnostic stays on stdout rather than inside the generated file.
+     
+     
+     
     if st._offline_request and (st._script_error or not st._dynamic_load_seen or st._offline_dynamic_load)
         and not st._stellar_interaction and code:find("loadstring", 1, true) then
         local static, folded = catlog._decode_literal_chars(code)
@@ -19167,9 +19167,9 @@ else
         print("no input file given")
     end
 end
--- A standalone worker owns its runtime. Once the bounded virtual scheduler,
--- diagnostics and file writes have finished, native idle jobs must not keep
--- the CLI alive. Module imports still return the API without exiting.
+ 
+ 
+ 
 if args2[1] then
     proc.exit(0)
 end

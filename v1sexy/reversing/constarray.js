@@ -1,7 +1,7 @@
 const {
     is,
     protectEnv,
-    //printFunction,
+     
     Clear,
     fixString,
     clone
@@ -15,7 +15,7 @@ module.exports = async (ast, output, state, opts) => {
     if (!state)
         throw new Error("`state` was not passed to constarray step!")
 
-    //const start = performance.now()
+     
     const Format = {
         type: "LocalStatement",
         init: [{
@@ -23,7 +23,7 @@ module.exports = async (ast, output, state, opts) => {
         }]
     }
 
-    const IterStats = query(ast.body, { // WrapInFunction
+    const IterStats = query(ast.body, {  
         type: "CallExpression",
         base: {
             type: "FunctionDeclaration"
@@ -31,7 +31,7 @@ module.exports = async (ast, output, state, opts) => {
         arguments: [{
             type: "VarargLiteral"
         }]
-    })[0]?.base?.body ?? ast.body // the DoStatements pretty much
+    })[0]?.base?.body ?? ast.body  
 
     if (!IterStats) {
         print("Const array is probably off")
@@ -46,10 +46,10 @@ module.exports = async (ast, output, state, opts) => {
         const i = IterStats[idx]
         if (is(i, Format)) {
             ConstArray = i, ConstArrayIdx = Number(idx);
-            //break
+             
         } else if (i?.type == "DoStatement" && ConstArray) {
             if (++DoStats > 1) {
-                SliceEnd = idx // - 1
+                SliceEnd = idx  
                 break
             }
         }
@@ -93,10 +93,10 @@ return __nativeGetConstPacked`
 
     const ConstantsReturn = await (state.loadstring(CodeToRun)())
 
-    //const Constants = ConstantsReturn[1]
+     
     const nativeGetConst = ConstantsReturn.splice(0, 1)[0]
 
-    //print("Constants:",Constants)
+     
 
     if (!getConst) throw new Error("no `getConst` function!")
 
@@ -104,9 +104,9 @@ return __nativeGetConstPacked`
         (stat?.type == "UnaryExpression" && stat.operator == "-") ? -solve(stat.argument) :
         (stat?.type == "NumericLiteral") ? stat.value : undefined;
 
-    const results = /*search(output, "CallExpression")*/ query(ast, "CallExpression").filter(result =>
+    const results =   query(ast, "CallExpression").filter(result =>
         result.base.type == "Identifier" && result.base.name == getConstIdentifier
-    ); // yes ok
+    );  
 
     const fromBytes = (bytes) => {
         let out = ""
@@ -156,26 +156,26 @@ return __nativeGetConstPacked`
     if (
         (FirstField?.type == "StringLiteral" && FirstField.raw.substring(0, 1) == "`" && !opts.fork)
         || opts.fork == "25ms"
-    ) { // uses interpolated strings, probably 25ms..
+    ) {  
         const Important = IterStats.slice(SliceEnd, IterStats.length - 1)
-        //const Encryptor = IterStats[IterStats.length - 2]
-        //if (Encryptor)
-        //    output.push(Encryptor)
+         
+         
+         
 
         opts.fork = "25ms"
-        opts.iterStats = IterStats//[IterStats.length - 2].body
+        opts.iterStats = IterStats 
 
-        // find the decryption func
+         
 
-        //const Func = IterStats.splice(SliceEnd, IterStats.length - 1).find((a) => a.type == "LocalStatement")
+         
         const Func = Important.find((a) => a.type == "LocalStatement" && a.init[0]?.type == "FunctionDeclaration")
 
         if (Func) {
-            //const Cloned = {}
-            //Cloned.type = "ReturnStatement"
-            //Cloned.arguments = [Func.init[0]]
+             
+             
+             
 
-            //const Unpacker = (await (state.loadstring(beautify([Cloned]))()))[0]
+             
             const Calls = query(ast, {
                     base: Func.variables[0]
                 })
@@ -194,8 +194,8 @@ return __nativeGetConstPacked`
                     return acc;
                 }, []);
 
-            // since single calling for every table may be slow and since the tables are still friggin broken in luau-web, we'll use a different approach
-            // get every single value at once!
+             
+             
 
             const Tabled = {
                 type: "TableConstructorExpression",
@@ -263,7 +263,7 @@ return table.unpack(Results)
 
     print("Got constants")
 
-    //console.log("fetched constants in", performance.now() - start, "ms")
+     
 
     return output;
 }

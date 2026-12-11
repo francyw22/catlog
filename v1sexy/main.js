@@ -1,34 +1,34 @@
-// @ts-check
+ 
 
-/* out/46.lua
-The sanity check is
-do local valid = 'wj';for i = 0, 4 do
-        if i == 0 then
-            if valid ~= 'wj' then
-                while true do end
-            end
-            valid = true;
-        elseif i == 1 then
-            if valid == true then
-            end
-        elseif i == 2 then
-            valid = false;
-        elseif i == 3 then
-            if valid == false then
-            else
-                while true do end
-            end
-        elseif i == 4 then
-            valid = false;
-        end
-    end
-do valid = true end
-*/
 
-/**
- * @typedef {Object<any,any>} AstObject
- * @property {string} type
-*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const fs = require("fs").promises
 
@@ -40,26 +40,26 @@ const indexCleaner = require("./mods/indexCleaner");
 const indexFixer = require("./mods/indexFixer");
 const query = require("./mods/query");
 
-//const { LuauState } = await import("luau-web")
-//import("luau-web").then((a) => LuauState = a.LuauState)
+ 
+ 
 
-/**
-    @param {string} path
-    @param {any} args
-*/
+
+
+
+
 
 const runStep = (path, ...args) => require("./reversing/" + path)(...args)
 
-/** @param {any} a */
+ 
 const Do = (a) => a()
-/** @param {any} a */
+ 
 const Dont = (...a) => {}
 
 defaultOptions.comments = false
 
-/**
- * @param {string} path
-*/
+
+
+
 const deobfuscate = async (path, outFile="out.lua") => {
     const { LuauState } = await import("luau-web")
 
@@ -70,20 +70,20 @@ const deobfuscate = async (path, outFile="out.lua") => {
 
     const src = (await fs.readFile(path)).toString()
 
-    const content = beautify(src) // solves math alot faster than search()
+    const content = beautify(src)  
     const start = performance.now()
 
-    //print(content)
+     
 
     if (/getgenv\(\)\[.+\] = function\(/.test(content)) {
-        // @ts-ignore
+         
         Options.fork = "25ms"
     }
 
-    //if (process.argv[3])
-    //    fs.writeFile("igbro.lua", content)
+     
+     
 
-    /** @type {Array<AstObject>} */
+     
     let output = []
 
     let fileAst;
@@ -96,10 +96,10 @@ const deobfuscate = async (path, outFile="out.lua") => {
 
     const State = await LuauState.createAsync()
 
-    // Look for the largest while statement with a condition being {Identifier}
+     
 
     query(fileAst, "CompoundAssignmentStatement").forEach((stat) => {
-        //print(stat)
+         
         const { variable, op, value } = stat
         Object.assign(stat, {
             type: "AssignmentStatement",
@@ -119,7 +119,7 @@ const deobfuscate = async (path, outFile="out.lua") => {
             type: "FunctionDeclaration"
         },
         arguments: []
-    }) // CallExpression with .base being the function
+    })  
 
     const VarargTable = simpleAst.varargTable()
 
@@ -127,12 +127,12 @@ const deobfuscate = async (path, outFile="out.lua") => {
 
     for (let f of MainFunctions) {
         if 
-            // @ts-ignore
+             
             (f.arguments.find((lastArg) => is(lastArg, VarargTable))
         ) {
 
             MainFunction = f
-            // get Env here i guess
+             
 
             for (let i = 0; i < f.arguments.length; i++) {
                 const arg = f.arguments[i]
@@ -157,39 +157,39 @@ const deobfuscate = async (path, outFile="out.lua") => {
         }
     }
 
-    /*for (
-        let Stat of searchIs(fileAst, {
-            body: []
-        })
-    ) {
-        if (MainFunction.base == Stat) continue
+    
 
-        const body = Stat.body;
-        const newbody = []
 
-        for (let i of body) {
-            if (i.type == "AssignmentStatement") {
-                const vars = i.variables
-                if (vars.length <= 1 || vars.length != i.init.length) {
-                    newbody.push(i)
-                    continue
-                }
 
-                // turn it into multiple stats
-                for (let x = 0; x < i.init.length; x++) {
-                    newbody.push({
-                        type: "AssignmentStatement",
-                        variables: [ vars[x] ],
-                        init: [ i.init[x] ]
-                    })
-                }
-            }
-            else
-                newbody.push(i)
-        }
 
-        Stat.body = newbody
-    }*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     if (!MainFunction) {
         await fs.writeFile("formatted.lua", beautify(fileAst))
@@ -197,34 +197,34 @@ const deobfuscate = async (path, outFile="out.lua") => {
         throw new Error("Unable to locate MainFunction :(")
     }
 
-    // @ts-ignore
+     
     const Env = MainFunction.base.parameters[EnvIdx]
 
     if (!Env) throw new Error("Unable to find the Env parameter")
 
     let
-        /** @type {AstObject} */
+         
         WhileStat,
-        /** @type {AstObject} */
+         
         Pc,
-        /** @type {AstObject} */
+         
         ReturnVar,
-        /** @type {AstObject} */
+         
         Upvalues,
-        /** @type {AstObject} */
+         
         FunctionParams,
-        /** @type {AstObject} */
+         
         Unpack,
         Select = {
             type: "Identifier",
             name: "select"
         },
-        /** @type {number} */
+         
         StartOpc,
-        /** @type {Record<string, boolean>} */
+         
         Dispatchers = {};
 
-    // get Unpack first:
+     
 
     Do(() => {
         let Counter = 0;
@@ -309,11 +309,11 @@ const deobfuscate = async (path, outFile="out.lua") => {
         RegTable,
     } = runStep("functions", MainFunction.base, Dispatchers)
 
-    //try {
+     
         output = await runStep("constarray", fileAst, output, State, Options)
-    //} catch (err) {
-        //console.error("Unable to decrypt constant array",err)
-    //}
+     
+         
+     
 
     if (process.argv[4])
         await fs.writeFile("formatted.lua", beautify(fileAst))
@@ -337,7 +337,7 @@ const deobfuscate = async (path, outFile="out.lua") => {
 
     runStep("repeatfix", output)
 
-    //output = await runStep("constarray", fileAst, output, State)
+     
 
     const dontLocalify = new Set()
 
@@ -382,7 +382,7 @@ const deobfuscate = async (path, outFile="out.lua") => {
             print("Successfully decrypted strings in",Math.floor(performance.now()-s),"ms!")
         } catch (err) {
             const m = "Encrypt strings is off"
-            // @ts-ignore
+             
             if (err.message == m)
                 print(m)
             else
@@ -392,8 +392,8 @@ const deobfuscate = async (path, outFile="out.lua") => {
         res(1);
     })
 
-    //fixNamecalls(output, { Unpack: Unpack?.name })
-    indexCleaner(output, Env) // cuz EncryptStrings can add more stuff
+     
+    indexCleaner(output, Env)  
 
     if (!process.argv[5])
         localify(output, dontLocalify);

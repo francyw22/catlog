@@ -7,9 +7,9 @@ def child_environment(timeout, *, stellar_post=None, lute_bin=None):
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "LUNE_LUAU_JIT": "0",
-        # Hosting containers may expose the host CPU count but have a small
-        # thread/process budget. Tokio's default pool can then fail at startup.
-        # Set these in the allowlisted CHILD environment, not just the bot env.
+         
+         
+         
         "TOKIO_WORKER_THREADS": "1",
         "RAYON_NUM_THREADS": "1",
         "CATMIO_ENGINE_TIMEOUT": str(max(1, int(timeout) - 3)),

@@ -27,7 +27,7 @@ def failure_message(status: str) -> str:
 
 
 def random_name(filename: str = "result.lua") -> str:
-    # Keep the real format; do not turn binary attachments into Lua files.
+     
     suffix = Path(filename).suffix.lower()
     if not re.fullmatch(r"\.[a-z0-9]{1,10}", suffix):
         suffix = ".lua"
@@ -43,7 +43,7 @@ def brand_lua(data: bytes, *, _comments_cleaned: bool = False) -> bytes:
         b"-- Catmio: INCOMPLETE TRACE; execution stopped.",
         b"-- Catmio: INCOMPLETE TRACE; execution was interrupted or is still running.",
     }
-    # Only remove our own leading banner lines, not arbitrary user comments.
+     
     lines = data.splitlines(keepends=True)
     while lines and lines[0].rstrip(b"\r\n") in old_headers:
         lines.pop(0)
@@ -53,7 +53,7 @@ def brand_lua(data: bytes, *, _comments_cleaned: bool = False) -> bytes:
         if not _comments_cleaned:
             body = strip_comments(body.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
     except (ValueError, RecursionError):
-        # Malformed source must not be corrupted by a guessed lexical rewrite.
+         
         pass
     return BANNER.encode() + b"\n" + body
 
@@ -99,17 +99,17 @@ def prepare_output(data: bytes, status: str = "") -> bytes:
         data = clean_output(data.decode("utf-8", "strict")).encode("utf-8")
         comments_cleaned = True
     except (UnicodeError, ValueError, RecursionError):
-        # Better to retain a diagnostic comment than silently corrupt code.
+         
         pass
     return brand_lua(format_trace(data), _comments_cleaned=comments_cleaned)
 
 
-# Comment-only diagnostic output is not executable code either. Long bracket
-# comments (`--[[ ... ]]`) are banner text; the real trace carries statements.
-# A `--` to end-of-line match must not start inside a long-bracket comment or
-# a string: a one-line obfuscated dump that *begins* with `--[[ banner ]]`
-# would otherwise be all "comment" for the regex. Strip long brackets first,
-# then decide on what remains.
+ 
+ 
+ 
+ 
+ 
+ 
 _LONG_BRACKET = re.compile(rb'--\[(?:=*)\[.*?\](?:=*)\]', re.DOTALL)
 
 

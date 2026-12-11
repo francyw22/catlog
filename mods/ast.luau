@@ -48,7 +48,7 @@ end
 
 local CleanPartly = function(a, b) return `{a:lower()}{b}_` end
 local CamelClean = function(a) return a:lower() end
-local ToUpperCase = function(a) -- 2 characters
+local ToUpperCase = function(a)  
     local uppered = a:sub(2, 2):upper()
     if a:sub(1, 1) ~= "_" then return uppered end
     return "_" .. uppered
@@ -83,7 +83,7 @@ local RegexPattern = "[%^%%%[%]]"
 local function CleanStrMini(str : string) : string?
     if str:sub(1, 4) == "http" then
         str = (
-            str:match("https?://.+/(.+)%?") or -- Query params (/webhook?id=123)
+            str:match("https?://.+/(.+)%?") or  
             str:match("https?://.+/(.+)") or
             str
         ):gsub("%%20", " ")
@@ -96,7 +96,7 @@ local function CleanStrMini(str : string) : string?
         fixed = (if Start then Start .. "_" else "") .. "regex"
     end
 
-    fixed = fixed or str:gsub("[%s%.\58-\64\91-\96]", "_")--:gsub("[^%w_]", "")--:gsub("_+", "_")
+    fixed = fixed or str:gsub("[%s%.\58-\64\91-\96]", "_") 
     local first = fixed:sub(1, 1)
     if Casing == "pascal" then
         fixed = first:upper() .. fixed:sub(2):gsub("(%W%w)", ToUpperCase):gsub("[^%w_]", "")
@@ -114,7 +114,7 @@ end
 
 local function Fix(x : any) : string? return if typeof(x) == "string" and #x >= 30 then nil else x end;
 local function CleanStr(x : string, prefix : string?, isIndex : boolean?, addStr : boolean?, dontCount : boolean?) : string?
-    --if true then return x:gsub("%W+", "_") end
+     
 
     if not x then print("no 'x' to CleanStr!", debug.traceback()) end
 
@@ -137,7 +137,7 @@ local function CleanStr(x : string, prefix : string?, isIndex : boolean?, addStr
 
     if Cleaned == "" then return end
     if Cleaned:sub(-1) == "_" then
-        Cleaned = Cleaned:sub(1, -2) -- Since there cant be more than 1 _ (due to the previous :gsub), we'll just take the character right before.
+        Cleaned = Cleaned:sub(1, -2)  
     end
 
     local Final = Cleaned:gsub("%W", "_"):gsub("^_+(%D)", "%1") .. (if addStr then "_str" else "")
@@ -149,7 +149,7 @@ local function CleanStr(x : string, prefix : string?, isIndex : boolean?, addStr
     if #New == 0 then return end
     if LenCounted > 30 or LenCounted == 0 then return end;
 
-    -- start the actual cleaning process here
+     
 
     return Counted;
 end
@@ -421,7 +421,7 @@ function Ast.ForNum(Variable: string, Start: AstExpression, End: AstExpression, 
     }
 end
 
-function Ast.ForIn(Variables: {string}, Iterator: AstExpression, Body: AstExpression): AstExpression --> for i, v in 
+function Ast.ForIn(Variables: {string}, Iterator: AstExpression, Body: AstExpression): AstExpression  
     return {
         kind = "forin",
         data = {
@@ -515,16 +515,16 @@ end
 
 local WriteCount = 0;
 local LastWrite = 0;
---local Writing;
+ 
 
 function Ast:addStatement(statement: AstExpression)
-    --[[if Globals.atruntime and Globals.outfile then
-        --WriteCount += 1
-        if(os.clock()-LastWrite) >= 0.5 then
-            task.spawn(fs.writeFile, Globals.outfile, AstToCode(self))
-            LastWrite = os.clock()
-        end
-    end]]
+    
+
+
+
+
+
+
     table.insert(self.data.statements, statement)
 end
 
@@ -583,11 +583,11 @@ local NumberAliases = {
 
 local LastAssignKind;
 
---[[for i = 127, 255 do
-    ReplaceList[string.char(i)] = "\\" .. i
-end]]
 
-local function ToSimpleExpression(Expr : AstExpression) --> Converts a group or something into a simpler expression
+
+
+
+local function ToSimpleExpression(Expr : AstExpression)  
     if Expr.kind == "group" then
         return Expr.data.grouped
     end
@@ -634,7 +634,7 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
     elseif Kind == "string" then
         local str = expr.data.value
         if#str > 100000 and not Globals.fromld then return format("\"<long string (%d kilobytes)>\"", #str / 1024) end
-        --if str == "\n" then return "\n" end
+         
         local Replaced = ReplaceList[str]
         if Replaced then return '"' .. Replaced .. '"' end
         
@@ -655,7 +655,7 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
     elseif Kind == "unknown" then
         return "???"
     elseif Kind == "table" then
-        -- beautify it!
+         
         if #expr.data.entries == 0 then return "{}" end;
 
         local Beautified = "{"
@@ -728,21 +728,21 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
 
         local Expr = LhsCode .. " " .. Operator .. " " .. RhsCode
 
-        --return "(" .. Expr .. ")"
-        return Expr; --> Remove top level 'or' checks ((a or b) or c) shouldn't be grouped.
+         
+        return Expr;  
     elseif Kind == "unary" then
         local Operator = expr.data.operator
         local Space = if Operator == "not" then " " else "";
         local Operand = expr.data.operand
         if Operator == "not" then
             local Simpler = ToSimpleExpression(Operand)
-            if Simpler.kind == "binaryop" then --> `not` (x == y) or `not` (x ~= y)
+            if Simpler.kind == "binaryop" then  
                 local IsEq, IsNeq = Simpler.data.operator == "==", Simpler.data.operator == "~="
                 Simpler.data.operator = if IsEq then "~=" elseif IsNeq then "==" else Simpler.data.operator
                 return ExpressionToCode(Simpler, indentLevel, noVars, groupNest)
             end
         end
-        if Operand.kind == "unary" and Operator ~= "#" and Globals.minifier then --> not not -> nothing
+        if Operand.kind == "unary" and Operator ~= "#" and Globals.minifier then  
             local OperandOperator = Operand.data.operator
             if Operator == OperandOperator then
                 return ExpressionToCode(Operand.data.operand, indentLevel)
@@ -754,7 +754,7 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
 
         return format("%s%s%s", Operator, Space, OperandStr)
     elseif Kind == "call" then
-        -- is it a namecall?
+         
         
         local Function = ExpressionToCode(expr.data.func, indentLevel, nil, groupNest)
         local ArgCount = #expr.data.args
@@ -762,22 +762,22 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
         local FuncKind = expr.data.func.kind
         local Changed;
 
-        --[[if FuncKind == "variable" and expr.data.func.data.name == "pcall" and false then
-            local Stats = expr.data.args[1]
-            if Stats.kind == "function" then
-                Stats = Stats.data.body.data.statements
-                local Last = Stats[#Stats]
-                if Last and Last.kind == "return" and #Last.data.values == 3 and #Stats < 10 then
-                    return "";
-                end
-            end
-        end]]
+        
 
-        if FuncKind == "function" then --> Turn stuff like (function()return 1 end)() into 1
+
+
+
+
+
+
+
+
+
+        if FuncKind == "function" then  
             local Statements = expr.data.func.data.body.data.statements
             local StatementCount = 0;
 
-            if Statements then -- for some friggin reason if minifier is enabled this can be missing>???
+            if Statements then  
                 for _, v in next, Statements do
                     if v.kind and not DoIgnore(v) then
                         StatementCount += 1
@@ -802,9 +802,9 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
         if ArgCount == 0 then
             return if Changed then Function else Function .. "()"
         elseif ArgCount == 1 then
-            if Arg.kind == "string" or Arg.kind == "table" then --> Auto compress
+            if Arg.kind == "string" or Arg.kind == "table" then  
                 if FuncKind ~= "variable" and FuncKind ~= "index" then
-                    Function = `({Function})` --> ("hi")"hi"
+                    Function = `({Function})`  
                 end
                 return format("%s%s", Function, ExpressionToCode(Arg, indent, noVars))
             end
@@ -813,9 +813,9 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
         local not_iterator =  not Iterators[Function]
         local BeautifyAll = FuncKind == "variable" and not_iterator;
 
-        --if (BeautifyAll and ArgCount < 3) or not BeautifyAll then
+         
         if not_iterator then
-            for i, v in next, expr.data.args do -- { 1, 2, 3 } -> dont beautify.
+            for i, v in next, expr.data.args do  
                 local Kind = v.kind
 
                 if Kind == "table" then
@@ -831,7 +831,7 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
         end
 
         local Casper = if BeautifyAll then 1 else 0
-        local Arg1 = ExpressionToCode(Arg, indentLevel + Casper, noVars, groupNest) -- game
+        local Arg1 = ExpressionToCode(Arg, indentLevel + Casper, noVars, groupNest)  
 
         local args = {}
         for i = 2, #expr.data.args do
@@ -928,10 +928,10 @@ function ExpressionToCode(expr: AstExpression, indent: number?, noVars : boolean
         if not stats then warn("NO STATEMENTS FOR FUNCTION",expr.data.body) end
         if(#(stats or {}) == 0) then return format("function(%s) end", concat(expr.data.params, ", ")) end
 
-        --> Look through it's body, if any param was used then ok, otherwise dont add params.
+         
 
         local Params = expr.data.params
-        local ParamsDict = {} --> Faster param lookup
+        local ParamsDict = {}  
         local Used = 1
 
         for _, v in next, Params do
@@ -1033,10 +1033,10 @@ local function GetAnnotation(Statement : AstExpression) : string?
         return LhsAnnotation or RhsAnnotation
     elseif Statement.kind == "index" then
         local Base = Statement.data.base
-        --[[if Base.kind == "variable" and Base.data.name == EnvName then -- add support for getfenv().x direct access later
-            return "any"
-        end
-        ]]
+        
+
+
+
         return "any"
     end
 
@@ -1092,7 +1092,7 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
                     end
                 end
 
-                --print(i, var.kind)
+                 
 
                 insert(Vars, Variable)
                 VarsStr ..= Variable .. (if Annotation then `: {Annotation}` else "") .. ", "
@@ -1113,8 +1113,8 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
             local Val = Vals[1]
             local Operator = Val.data.operator
 
-            if Val.kind == "binaryop" and (Operator == ".." or Math[Operator]) then --> Compound assigns
-                if ExpressionToCode(Val.data.left, nil, noVars) == Vars[1] then --> Turn into something compound
+            if Val.kind == "binaryop" and (Operator == ".." or Math[Operator]) then  
+                if ExpressionToCode(Val.data.left, nil, noVars) == Vars[1] then  
                     Compounded = true
                     Start = format("%s %s= %s", Vars[1], Operator, ExpressionToCode(Val.data.right, nil))
                 end
@@ -1167,11 +1167,11 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
         local Cond = Statement.data.condition
 
         if not IsSimple(Cond.kind) then
-            Cond = Ast.Group(Cond) --> heh tuff (auto beautifies aswell)
+            Cond = Ast.Group(Cond)  
         end
 
         local elseBlock = Statement.data.elseBlock;
-        if Cond.kind == "group" then --> auto expand the paranthesis
+        if Cond.kind == "group" then  
             Cond = Cond.data.grouped
         end
 
@@ -1182,10 +1182,10 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
         if First and First.kind == "comment" then
             table.remove(Stats, 1)
 
-            -- inline (put on 1 line i guess) it
+             
             Current ..= format(
                 "if %s then %s%s",
-                Condition,--if IsSimple(Cond.kind) then Condition else `({Condition})`,
+                Condition, 
                 (First and ExpressionToCode(First) or ""),
                 (#Stats > 0 and "\n" .. AstToCode(Statement.data.thenBlock, indentLevel + 1, noVars) or "")
             )
@@ -1225,7 +1225,7 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
                 
     elseif Kind == "fornum" then
         local step = Statement.data.step and ", " .. ExpressionToCode(Statement.data.step, indentLevel, noVars) or ""
-        if step == ", 1" then step = "" end --> default is 1, so compress the output
+        if step == ", 1" then step = "" end  
 
         Current ..= format(
             "for %s = %s, %s%s do\n%s\n%send",
@@ -1248,7 +1248,7 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
         )
     elseif Kind == "forprep" then
         Current ..= format(
-            --`for %s, %s in %s do -- for loop {Statement.data.id} start`,
+             
             `for %s, %s in %s do`,
             ExpressionToCode(Statement.data.key, nil, noVars),
             ExpressionToCode(Statement.data.val, nil, noVars),
@@ -1258,7 +1258,7 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
         indentLevel -= 1
         indentStr = string.rep(tab, indentLevel)
 
-        Current = indentStr .. "end"--`end -- end id {Statement.data.id}`
+        Current = indentStr .. "end" 
     elseif Kind == "break" then
         Current ..= "break"
     elseif Kind == "continue" then
@@ -1272,13 +1272,13 @@ function StatementToCode(Statement : AstExpression, indent : number?, noVars : b
         else
             Current ..= format(
                 "do\n%s\n%send",
-                --string.rep(tab, indentLevel + 1),
+                 
                 AstToCode(Statement, indentLevel + 1, noVars),
                 indentStr
             )
         end
     else
-        --error(`unsupported statement {Kind}!`)   
+         
         return Current .. ExpressionToCode(Statement, indentLevel, noVars)
     end
     return Current;
@@ -1333,7 +1333,7 @@ local function DeNest(VarName : string) : AstExpression?
 
     for _, Use in Uses.uses do
         if Use.item.kind == "assign" then
-            --> yuh
+             
             local Meow = Use.item.data.values[1]
             if Meow.kind == "variable" then return end
             return Meow;
@@ -1382,7 +1382,7 @@ end
 local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : string?
     if not Value then return end;
 
-    --if true then return end
+     
 
     local NewName
     local ValueKind = Value.kind
@@ -1408,7 +1408,7 @@ local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : str
         end
     end
 
-    -- if it's a call use args!
+     
 
     if ValueKind == "call" or Namecall then
         local Args = Value.data.args
@@ -1421,7 +1421,7 @@ local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : str
 
         if Denested and Denested.kind == "call" and Denested.data.func.data.name == "loadstring" then
             local Arg = Denested.data.args[1]
-            return Rename(Arg, {})--CleanStr("loaded")
+            return Rename(Arg, {}) 
         end
 
         local ResultNames = FunctionResultNames[FuncName]
@@ -1431,7 +1431,7 @@ local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : str
         end
 
         do
-            --> Look through it's assignments, if you see a global Name = then use that i guess
+             
             for _, Usage in next, Assigns do
                 if Usage.kind == "assign" and Usage.data.type == "global" then
                     local Var = Usage.data.vars[1].data
@@ -1462,14 +1462,14 @@ local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : str
         end
 
         if not NewName then
-            --> Is the caller an index? (string.match)
+             
             if Namecall then
                 NewName = CleanStr(Value.data.method.data.name)
             else
                 local Func = Value.data.func
                 local Base, Key = Func.data.base, Func.data.key
                 if Func.kind == "index" and Base.kind == "variable" and Key.kind == "string" then
-                    --NewName = Base.data.name ~= Globals.EnvName and CleanStr(`{Base.data.name}_{Key.data.value}`) or CleanStr(Key.data.value)
+                     
                     RenameIndex(Func);
                 else
                     NewName = CleanStr(FuncName .. "_result")
@@ -1517,7 +1517,7 @@ local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : str
         NewName = CleanStr(IsArray and "array" or "dictionary")
     elseif ValueKind == "unary" then
         local Names = { ["#"] = "len", ["not"] = "not", ["-"] = "neg" }
-        --NewName = 
+         
         NewName = CleanStr(`{Names[Value.data.operator]}_{Rename(Value.data.operand, {})}`)
     elseif ValueKind == "variable" then
         local Name = Value.data.name
@@ -1541,7 +1541,7 @@ local function Rename(Value : AstExpression?, Assigns : { AstExpression }) : str
     return NewName
 end
 
-function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpression --> Minifies an AST
+function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpression  
     local UndefinedList = {} :: { [string]: { use } }
     local UsageArray = {} :: { { [string]: number } }
     local AssignsList = {} :: { [string]: { AstExpression } }
@@ -1634,7 +1634,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             for i, Var in next, Item.data.vars do
                 if Var.kind == "index" then
                     local Base = Var.data.base.data.name
-                    local Key = Var.data.key.data.value --> constant?
+                    local Key = Var.data.key.data.value  
                     if Base then
                         local List = AssignsList[Base] or {}
                         insert(List, Item)
@@ -1670,15 +1670,15 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
 
         Increment(Item, Nest, parentStr)
 
-        --[[for _, v in next, UsageArray do
-            if v.var == VarName then
-                insert(v.uses, {
-                    item = Item,
-                    nest = Nest
-                })
-                break
-            end
-        end]]
+        
+
+
+
+
+
+
+
+
     end
 
     Count(AST, 0, nil, 0)
@@ -1686,9 +1686,9 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
     local Top = {}
     local Namecalls = {}
 
-    for i, Data in next, UsageArray do --> Rename and get namecalls
+    for i, Data in next, UsageArray do  
         local VarName, VarUsages = Data.var, Data.uses
-        local Usages = #VarUsages - 1 -- First item is always the assign
+        local Usages = #VarUsages - 1  
 
         local Undefined = UndefinedList[VarName]
         if Undefined and Usages == 1 then
@@ -1714,7 +1714,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             local Base = Value.data.base
             if Base.kind == "variable" then
                 local Uses = UsagesList[Base.data.name]
-                if Uses and #Uses.uses == 2 then -- This index is the only place it's used
+                if Uses and #Uses.uses == 2 then  
                     SetVarData(VarName, "Skip", true)
                     continue
                 end
@@ -1729,7 +1729,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             local Upvalue = Undefined;
             if Nest ~= 0 and not Upvalue then
                 for _, Usage in next, VarUsages do
-                    --if Usage.nest < Nest or (Nest ~= 0 and Usage.nest > Nest) then -- Why are we checking if the nest is less? Isnt that how travelling downwards works..?
+                     
                     if (Usage.nest < Nest) or (Usage.parent ~= Parent) then
                         Upvalue = true
                         SetVarData(VarName, "Upvalue", true)
@@ -1751,18 +1751,18 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             if NewName then
                 SetVarData(VarName, "Renamed", NewName)
 
-                --[[for _, var in next, Assign.data.vars do
-                    if var.kind == "variable" and var.data.name == VarName then
-                        var.data.name = NewName
-                    end
-                end
+                
 
-                for i = 2, #VarUsages do
-                    VarUsages[i].item.data.name = NewName
-                end
 
-                UsagesList[NewName] = UsagesList[VarName]
-                --VarName = NewName]]
+
+
+
+
+
+
+
+
+
             end
         end
 
@@ -1772,7 +1772,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             local VarUsages = List and #List.uses
 
             if VarUsages and VarUsages <= 3 then
-                --table.remove(VarUsages, 2) --> remove the first usage, this works well!
+                 
                 local n = #List - 1
                 Namecalls[Var] = n
             end
@@ -1781,7 +1781,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
 
     for _, Data in next, UsageArray do
         local VarName, VarUsages = Data.var, Data.uses
-        local Usages = #VarUsages - 1 -- First item is always the assign
+        local Usages = #VarUsages - 1  
 
         local NewName = GetVarData(VarName, "Renamed")
         local Skip = GetVarData(VarName, "Skip")
@@ -1795,7 +1795,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             )
         then
             continue
-        end -- this variable was naturally named so let it be
+        end  
 
         local Undefined = UndefinedList[VarName]
         if Undefined and Usages == 1 then
@@ -1824,11 +1824,11 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
         if DontActuallyMinify then Usages = 2 end
 
         local RemoveInstantly = (VarName:sub(1,1) == "_" and Usages == 0)
-        --local RemoveInstantly
+         
 
         if (Namecalls[VarName] or 9) <= 2 then Usages = 1 end
         if RemoveInstantly then
-            --Usages = 0
+             
             Assign.vars, Assign.values = {}, {}
             continue
         end
@@ -1836,28 +1836,28 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
         local Value : AstExpression = Assign.values[1]
         local ValueKind = Value.kind
 
-        --[[if ValueKind == "string" and not RemoveInstantly and false then
-            if Assign.values[1].data.value:match("[\0-\31\200-\255]") then Assign.vars, Assign.values = {}, {} continue end
+        
 
-            if Usages == 0 then
-                Assign.vars[1] = Ast.Variable(
-                    CleanStr(Value.data.value, nil, nil, true) or GetCount("unnamed")
-                )
-                continue
-            elseif Usages > 1 then
-                Usages = 1
-            end
-        elseif ValueKind == "table" and false then
-            Usages = 2
-        end]]
+
+
+
+
+
+
+
+
+
+
+
+
 
         local ManyUsages = Usages > 1
         local NoUsages = Usages == 0
         
         if ManyUsages then
-            --> rename everything
-            -- the first usage is the assign, so generate it's name from that?
-            --> if the nest is inaccurate, define it at the top.
+             
+             
+             
 
             if NewName then
                 for _, var in next, Assign.vars do
@@ -1878,7 +1878,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
             continue
         end
         
-        if NoUsages then -- minify or remove
+        if NoUsages then  
             local DoContinue;
             if #Assign.values <= #Assign.vars then
                 local AreAllCalls = true;
@@ -1890,7 +1890,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
                         Namecall = Namecall or kind == "namecall"
 
                         AreAllCalls = false
-                        DoContinue = kind ~= "index"-- or v.data.key.kind ~= "string"
+                        DoContinue = kind ~= "index" 
 
                         if kind == "table" then
                             DoContinue = true
@@ -1917,11 +1917,11 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
                     end
                 end
 
-                if NOOOO_STOP then continue end --> if ONE variable in the definition doesnt have 0 uses, then you just cant remove it bro wtf (take pcall for example)
+                if NOOOO_STOP then continue end  
 
                 local Func = Assign.values[1].data.func
 
-                if DoContinue then --> dont minify stuff like Color3.fromRGB() and UDim2.new()
+                if DoContinue then  
                     Assign.vars = Namecall and {} or { Ast.Variable("_") }
                     continue
                 end
@@ -1931,19 +1931,19 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
                 else
                     if not DoContinue then
                         local First = Assign.values[1]
-                        --[[if First.kind == "index" then -- just to be sure..
-                            local Base = First.data.base
-                            if Base.kind == "call" then -- woah wait (getfenv().meow())
-                                Assign.vars = { Ast.Variable("_") }
-                                continue
-                            end
-                        end]]
+                        
+
+
+
+
+
+
                     end
                     Assign.vars, Assign.values = {}, Namecall and Assign.values or {};
                 end
             end
         elseif Usages == 1 then
-            -- If it's the only 1 use in it's line, remove the rest
+             
             SetVarData(VarName, "Inlined", true)
 
             local IsSingle = #Assign.values == #Assign.vars
@@ -1952,7 +1952,7 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
                 local Safe = true;
                 for i = 2, #Assign.vars do
                     if #UsagesList[Assign.vars[i].data.name].uses ~= 1 then
-                        --> never used
+                         
                         Safe = false
                         break
                     end
@@ -1963,10 +1963,10 @@ function Minify(AST : AstExpression, DontActuallyMinify : boolean?) : AstExpress
 
             for i = 2, #VarUsages do
                 local Use = VarUsages[i].item
-                --[[local Meower = VarUsages[Idx].item.data.values[1]
-                if Meower.kind == "call" and Use.data.name ~= Globals.envname then
-                    
-                end]]
+                
+
+
+
                 table.clear(Use)
 
                 local Grouped = Assign.values[1]
@@ -2028,7 +2028,7 @@ local function PruneBlock(block : AstExpression?)
         if typeof(stat) == "table" then
             local Kind = stat.kind
 
-            --> recurse into anything that carries a body first (post-order)
+             
             if Kind == "if" then
                 PruneBlock(stat.data.thenBlock)
                 PruneBlock(stat.data.elseBlock)
@@ -2046,17 +2046,17 @@ local function PruneBlock(block : AstExpression?)
                 local elseStats = elseBlock and elseBlock.data.statements or {}
 
                 if #thenStats == 0 and #elseStats > 0 then
-                    --> if c then else B end  ->  if not c then B end
+                     
                     stat.data.condition = Ast.UnaryOp(stat.data.condition, "not")
                     stat.data.thenBlock = elseBlock
                     stat.data.elseBlock = nil
                 elseif #thenStats == 0 and #elseStats == 0 then
-                    --> dead empty branch
+                     
                     if CondHasSideEffects(stat.data.condition) then
                         local Cond = stat.data.condition
                         if Cond.kind == "group" then Cond = Cond.data.grouped end
                         if Cond.kind == "call" or Cond.kind == "namecall" then
-                            stats[i] = Cond --> keep the side effect as a bare statement
+                            stats[i] = Cond  
                         end
                     else
                         table.remove(stats, i)

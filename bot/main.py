@@ -56,7 +56,7 @@ from .runner import JobResult, engine_available, engine_problem, run_job
 LOG = logging.getLogger("catlog.bot")
 
 ALLOWED = {".lua", ".luau", ".txt", ".zip"}
-PART_LIMIT = 6 * 1024 * 1024   # Discord refuses anything much bigger
+PART_LIMIT = 6 * 1024 * 1024    
 MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
 
 
@@ -74,9 +74,9 @@ def build_intents() -> discord.Intents:
     reads messages in the channels it is allowed to read and answers them.
     """
     intents = discord.Intents.default()
-    intents.message_content = True      # required for prefix commands
-    intents.guild_reactions = False     # buttons, not reactions
-    intents.voice_states = False        # no voice support, by design
+    intents.message_content = True       
+    intents.guild_reactions = False      
+    intents.voice_states = False         
     return intents
 
 
@@ -105,8 +105,8 @@ class CatLogBot(commands.Bot):
         self.links = cfg.links()
 
     async def on_message(self, message: discord.Message) -> None:
-        # An unset allowlist retains this bot's previous unrestricted behavior.
-        # When set, ignore messages from every channel outside the allowlist.
+         
+         
         if message.author.bot:
             return
         if self.cfg.channel_ids and message.channel.id not in self.cfg.channel_ids:
@@ -129,10 +129,10 @@ class CatLogBot(commands.Bot):
                                        "keeps failing use `.support`.", colour=ui.BAD),
                         mention_author=False)
 
-    # -- guards ------------------------------------------------------------
+     
     def check_user(self, user_id: int) -> str | None:
-        # Trusted users (BOT_NO_RATELIMIT + the repo owner) skip the queue
-        # guards entirely; they still share the global concurrency cap.
+         
+         
         if user_id in self.cfg.no_ratelimit_ids:
             return None
         now = time.monotonic()
@@ -270,8 +270,8 @@ def _preview_text(payload: bytes) -> str:
     lines = payload.decode("utf-8", "replace").splitlines()[:3]
     if not lines:
         return ""
-    # Discord's message limit is 2000 chars; clipping each preview line keeps
-    # the three-line preview well below it even for minified dumps.
+     
+     
     lines = [line if len(line) <= 500 else line[:497] + "..." for line in lines]
     return "```lua\n" + "\n".join(lines) + "\n```"
 
@@ -284,8 +284,8 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
         ("Output", ui.human_bytes(len(result.output or b"")), True),
     ]
     if result.recovered and not result.output:
-        # Only when nothing else survived the run; the .lua result speaks
-        # for itself and raw .bin fragments next to it are just noise.
+         
+         
         fields.append(("Recovered payloads",
                        ", ".join(f"`{n}` ({ui.human_bytes(len(d))})" for n, d in result.recovered[:6]),
                        False))
@@ -306,9 +306,9 @@ def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.E
         footer="Powered by CatLog · .help for commands")
 
 
-# ---------------------------------------------------------------------------
-# commands
-# ---------------------------------------------------------------------------
+ 
+ 
+ 
 
 
 def register(b: CatLogBot) -> None:
@@ -357,8 +357,8 @@ def register(b: CatLogBot) -> None:
                 await ctx.reply(embed=ui.embed("I cannot use that", problem, colour=ui.WARN))
                 return
 
-            # A zip is opened here, in memory, and its files are handed back to you
-            # as ordinary attachments. Nothing is extracted to disk.
+             
+             
             source, source_name, extras, skipped = data, file_name, [], []
             if is_zip(data):
                 archive = read_zip(data)
@@ -388,13 +388,13 @@ def register(b: CatLogBot) -> None:
             try:
                 async with b.sem:
                     timer.activate()
-                    # Counter updates never run in the file delivery path.
+                     
                     result = await run_job(source, timeout=b.cfg.job_timeout,
                                           max_output=b.cfg.max_output_bytes,
                                           name=source_name if "." in source_name else "input.lua",
                                           engine=selected_engine)
-                    # Comment lexing / optional compilation can take time on large
-                    # dumps; do not block unrelated Discord jobs on the event loop.
+                     
+                     
                     payload = await asyncio.to_thread(_delivery_payload, result)
                     extras = [(name, blob) for name, blob in extras if not protected_name(name)]
                     try:
@@ -404,8 +404,8 @@ def register(b: CatLogBot) -> None:
                         await send_result(_result_files(diagnostic, "catlog_result.lua"))
                         delivered = True
                         return
-                    # Input-ZIP extras retain their existing handling. Generated
-                    # stage/audit archives remain internal and are never sent.
+                     
+                     
                     room = max(0, 10 - len(files))
                     for name, blob in extras[:room]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))

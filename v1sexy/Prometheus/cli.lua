@@ -1,20 +1,20 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- cli.lua
---
--- This Script contains the Code for the Prometheus CLI.
+ 
+ 
+ 
+ 
+ 
 
--- Configure package.path for requiring Prometheus.
+ 
 local function script_path()
 	local str = debug.getinfo(2, "S").source:sub(2)
 	return str:match("(.*[/%\\])")
 end
 package.path = script_path() .. "?.lua;" .. package.path
----@diagnostic disable-next-line: different-requires
+ 
 local Prometheus = require("prometheus")
 Prometheus.Logger.logLevel = Prometheus.Logger.LogLevel.Info
 
--- Check if the file exists
+ 
 local function file_exists(file)
 	local f = io.open(file, "rb")
 	if f then
@@ -32,8 +32,8 @@ string.split = function(str, sep)
 	return fields
 end
 
--- get all lines from a file, returns an empty
--- list/table if the file does not exist
+ 
+ 
 local function lines_from(file)
 	if not file_exists(file) then
 		return {}
@@ -66,12 +66,12 @@ local function load_chunk(content, chunkName, environment)
 	return load(content, chunkName, "t", environment)
 end
 
--- CLI
+ 
 local config, sourceFile, outFile, luaVersion, prettyPrint
 
 Prometheus.colors.enabled = true
 
--- Parse Arguments
+ 
 local i = 1
 while i <= #arg do
 	local curr = arg[i]
@@ -96,7 +96,7 @@ while i <= #arg do
 			end
 
 			local content = table.concat(lines_from(filename), "\n")
-			-- Load Config from File
+			 
 			local func, err = load_chunk(content, "@" .. filename, {})
 			if not func then
 				Prometheus.Logger:error(string.format('Failed to parse config file "%s": %s', filename, tostring(err)))
@@ -117,7 +117,7 @@ while i <= #arg do
 		elseif curr == "--pretty" then
 			prettyPrint = true
 		elseif curr == "--saveerrors" then
-			-- Override error callback
+			 
 			Prometheus.Logger.errorCallback = function(...)
 				print(Prometheus.colors(Prometheus.Config.NameUpper .. ": " .. ..., "red"))
 
@@ -153,7 +153,7 @@ if not config then
 	config = Prometheus.Presets.Minify
 end
 
--- Add Option to override Lua Version
+ 
 config.LuaVersion = luaVersion or config.LuaVersion
 config.PrettyPrint = prettyPrint ~= nil and prettyPrint or config.PrettyPrint
 
@@ -174,7 +174,7 @@ local pipeline = Prometheus.Pipeline:fromConfig(config)
 local out = pipeline:apply(source, sourceFile)
 Prometheus.Logger:info(string.format('Writing output to "%s"', outFile))
 
--- Write Output
+ 
 local handle = io.open(outFile, "w")
 handle:write(out)
 handle:close()

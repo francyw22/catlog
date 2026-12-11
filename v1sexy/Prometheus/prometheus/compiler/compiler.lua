@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- compiler.lua
---
--- This Script is the main compiler module.
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local Scope = require("prometheus.scope");
@@ -273,7 +273,7 @@ function Compiler:compile(ast)
     end
 
 
-    -- NEW: Position Shuffler
+     
     local ids = util.shuffle({1, 2, 3, 4, 5, 6, 7});
 
     local items = {

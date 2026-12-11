@@ -1,8 +1,8 @@
--- Unicode 15.1 extended grapheme clusters, derived from the UCD tables.
--- This is a compatibility implementation; Roblox's exact Unicode version and
--- boundary/error semantics have not been independently measured in Studio.
--- Lune 0.8 resolves init.luau relative to this directory; 0.10 resolves
--- the directory module as its parent. Support both resolution conventions.
+ 
+ 
+ 
+ 
+ 
 local ok, data = pcall(function() return require("./data") end)
 if not ok then
     data = require("./graphemes/data")
@@ -42,8 +42,8 @@ local function is_control(g)
     return g == "Control" or g == "CR" or g == "LF"
 end
 
--- Keep the state for the current cluster bounded even if an input contains
--- millions of combining marks; never retain the complete cluster in memory.
+ 
+ 
 local function extend_state(state, item)
     if item.incb == "Consonant" then
         state.indic = "Consonant"
@@ -105,7 +105,7 @@ return function(s, first, last)
     local function decode()
         if cursor > last then return nil end
         local start = cursor
-        -- The runtime's native decoder validates the UTF-8 sequence.
+         
         local cp = native_utf8.codepoint(s, start)
         local lead = native_byte(s, start)
         local width = lead < 0x80 and 1 or (lead < 0xE0 and 2 or (lead < 0xF0 and 3 or 4))

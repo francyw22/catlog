@@ -78,8 +78,8 @@ class DeliveryTimer:
             remaining = '00:00' if self.success else 'Unavailable'
         else:
             if self.predicted <= now:
-                # A heuristic ETA, not a deadline: revise its short horizon
-                # on an overrun rather than leaving a permanent placeholder.
+                 
+                 
                 self.predicted = now + max(5.0, min(30.0, (now - self.started) * 0.25))
             remaining = '~' + clock(max(1, math.ceil(self.predicted - now)))
         return f'⏱ Elapsed: {elapsed} · Estimated remaining: {remaining}'
@@ -98,7 +98,7 @@ class DeliveryTimer:
             return False
         async with self._edit_lock:
             if len(self._attachments) + len(files) > 10:
-                return False  # Discord's per-message attachment limit.
+                return False   
             updated = await self._message.edit(content=self.text(),
                 attachments=[*self._attachments, *files])
             self._attachments = list(updated.attachments)
@@ -128,5 +128,5 @@ class DeliveryTimer:
         except asyncio.CancelledError:
             raise
         except Exception:
-            # Counter UI failure must not retry the dump or an uncertain upload.
+             
             return

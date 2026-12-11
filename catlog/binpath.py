@@ -19,10 +19,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, "bin")
-LOCAL = os.path.join(os.path.dirname(HERE), ".luau-local")   # a build of your own
+LOCAL = os.path.join(os.path.dirname(HERE), ".luau-local")    
 
-# ELF e_machine -> uname -m. A binary built for another CPU runs nowhere, and the
-# error it gives ("Exec format error") says nothing useful, so it is checked here.
+ 
+ 
 _ELF = {0x03: "i386", 0x28: "armv7l", 0x3E: "x86_64", 0xB7: "aarch64", 0xF3: "riscv64"}
 
 
@@ -44,7 +44,7 @@ def arch_problem(path: str) -> str | None:
     """'built for aarch64, this is x86_64' — or None when the binary fits."""
     built = machine_of(path)
     if built is None:
-        return None                       # not ELF (a Windows .exe): leave it alone
+        return None                        
     host = platform.machine()
     if built == host:
         return None

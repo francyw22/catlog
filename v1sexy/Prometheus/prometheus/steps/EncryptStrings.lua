@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- EncryptStrings.lua
---
--- This Script provides a Simple Obfuscation Step that encrypts strings
+ 
+ 
+ 
+ 
+ 
 
 local Step = require("prometheus.step")
 local Ast = require("prometheus.ast")
@@ -24,10 +24,10 @@ function EncryptStrings:init(_) end
 function EncryptStrings:CreateEncryptionService()
 	local usedSeeds = {};
 
-	local secret_key_6 = math.random(0, 63) -- 6-bit  arbitrary integer (0..63)
-	local secret_key_7 = math.random(0, 127) -- 7-bit  arbitrary integer (0..127)
-	local secret_key_44 = math.random(0, 17592186044415) -- 44-bit arbitrary integer (0..17592186044415)
-	local secret_key_8 = math.random(0, 255); -- 8-bit  arbitrary integer (0..255)
+	local secret_key_6 = math.random(0, 63)  
+	local secret_key_7 = math.random(0, 127)  
+	local secret_key_44 = math.random(0, 17592186044415)  
+	local secret_key_8 = math.random(0, 255);  
 
 	local floor = math.floor
 
@@ -74,7 +74,7 @@ function EncryptStrings:CreateEncryptionService()
 
 	local function get_next_pseudo_random_byte()
 		if #prev_values == 0 then
-			local rnd = get_random_32() -- value 0..4294967295
+			local rnd = get_random_32()  
 			local low_16 = rnd % 65536
 			local high_16 = (rnd - low_16) / 65536
 			local b1 = low_16 % 256
@@ -83,7 +83,7 @@ function EncryptStrings:CreateEncryptionService()
 			local b4 = (high_16 - b3) / 256
 			prev_values = { b1, b2, b3, b4 }
 		end
-		--print(unpack(prev_values))
+		 
 		return table.remove(prev_values)
 	end
 
@@ -230,7 +230,7 @@ function EncryptStrings:apply(ast, _)
 	end)
 
 
-	-- Insert to Main Ast
+	 
 	table.insert(ast.body.statements, 1, doStat);
 	table.insert(ast.body.statements, 1, Ast.LocalVariableDeclaration(scope, util.shuffle{ decryptVar, stringsVar }, {}));
 	return ast

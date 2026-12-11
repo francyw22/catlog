@@ -15,7 +15,7 @@ const beautify = require("../mods/beautifier.js");
 const simpleAst = require("../mods/simple-ast.js");
 
 setInlineOptions({
-	simpleInlining: true, // so we don't lose data in stats
+	simpleInlining: true,  
 });
 
 const Identifier = {
@@ -87,10 +87,10 @@ function unflatten(ifNode, start, identifiers) {
 		const Start = Func.body;
 		if (typeof Start == "number") {
 			Func.body = [
-				/*{
-					type: "CommentStatement",
-					text: Start
-				},*/
+				
+
+
+
 				{
 					type: "LocalStatement",
 					init: [Func.args],
@@ -107,7 +107,7 @@ function unflatten(ifNode, start, identifiers) {
 function searchIf(node, min, max, out, prefix) {
 	if (node.type !== "IfStatement") {
 		if (node.type == "WhileStatement" && is(node.condition, data.pc)) {
-			// while $PC do
+			 
 			pushLeaf(
 				node.body,
 				{
@@ -147,7 +147,7 @@ function searchIf(node, min, max, out, prefix) {
 				(cond.operator === "<" && !numericOnLeft) ||
 				(cond.operator === ">" && numericOnLeft);
 
-			if (isLessThan) // x < limit (or limit > x)
+			if (isLessThan)  
 			{
 				pushLeaf(
 					clause.body,
@@ -243,8 +243,8 @@ function analyzeBlock(block) {
 
 	const processValue = (value, i, ClearStat) => {
 		if (value.type == "NumericLiteral") {
-			// goto
-			//delete stats[i]
+			 
+			 
 			ClearStat();
 
 			return {
@@ -268,7 +268,7 @@ function analyzeBlock(block) {
 				},
 			})
 		) {
-			//delete stats[i]
+			 
 			ClearStat();
 			return {
 				type: "conditional",
@@ -289,16 +289,16 @@ function analyzeBlock(block) {
 				indexer: ".",
 			})
 		) {
-			// look for a stat with ${returnVar} =
-			//delete stats[i]
-			//for (let j = stats.length - 1; j > -1; j--)
+			 
+			 
+			 
 			for (let j = stats.length; j > -1; j--) {
-				// removed the -1 to support more forks and the prometheus update doing a, b = {}, w[".."]
+				 
 				const stat = stats[j];
 				if (!stat) continue;
 				const match = stat.variables.find((a) => is(a, returnVar));
 				if (match) {
-					//delete stats[i]
+					 
 					const val = stat.init[stat.variables.indexOf(match)];
 
 					if (val?.type == "TableConstructorExpression") {
@@ -308,8 +308,8 @@ function analyzeBlock(block) {
 								(a) => a.name != returnVar.name,
 							);
 							stat.init = stat.init.filter((a) => a != val);
-						} // remove the return
-						ClearStat(); // remove the pc
+						}  
+						ClearStat();  
 
 						return {
 							type: "return",
@@ -321,7 +321,7 @@ function analyzeBlock(block) {
 				}
 			}
 
-			//print("Stats:",beautify(stats))
+			 
 
 			ClearStat();
 			return {
@@ -368,7 +368,7 @@ function analyzeBlock(block) {
 				} else if (stat.type == "AssignmentStatement") last = stat;
 			}
 
-			//delete stats[i]
+			 
 			ClearStat();
 			return {
 				type: "conditional",
@@ -385,7 +385,7 @@ function analyzeBlock(block) {
 		const stat = stats[i];
 		if (stat.type != "AssignmentStatement") continue;
 
-		// does this have pc?
+		 
 
 		let idx = undefined;
 
@@ -425,15 +425,15 @@ function getResolvedCondition(block) {
 	if (!block?.condition) return null;
 
 	const stats = clone(block.stats ?? []);
-	/*stats.push({
-		type: "AssignmentStatement",
-		variables: [],
-		init: [clone(block.condition)],
-	});*/
+	
+
+
+
+
 
 	inline(stats);
 
-	//print(beautify(stats), getInit(stats))
+	 
 
 	return getInit(stats) ?? block.condition;
 }
@@ -453,14 +453,14 @@ function reachesTargetViaGoto(start, target, seen = new Set()) {
 function extractComparatorRhs(block, operator, previousExpr, shortCircuitTarget, seen = new Set(), nest=0) {
 	if (!block || !previousExpr) return null;
 
-	// Prevent going into stuff we already saw
+	 
 	const blockId = block.range?.min;
 	if (typeof blockId === "number") {
 		if (seen.has(blockId)) return null;
 		seen.add(blockId);
 	}
 
-	// Empty goto
+	 
 	if (block.type === "goto" && !block.stats?.length) {
 		return extractComparatorRhs(
 			data.findBlock(block.next), operator, previousExpr, shortCircuitTarget, seen, nest+1
@@ -468,7 +468,7 @@ function extractComparatorRhs(block, operator, previousExpr, shortCircuitTarget,
 	}
 
 	const stats = block.stats ?? [];
-	let init = getInit(stats); // last stat's init value
+	let init = getInit(stats);  
 
 	if (!(init && is(init, previousExpr))) {
 		const p = getVar(stats)
@@ -476,7 +476,7 @@ function extractComparatorRhs(block, operator, previousExpr, shortCircuitTarget,
 			init = p;
 	}
 
-	// Non-conditional: verify init matches previousExpr, then extract inlined RHS
+	 
 	if (block.type !== "conditional") {
 		if (!init || !is(init, previousExpr)) return null;
 		const cloned = clone(stats);
@@ -485,17 +485,17 @@ function extractComparatorRhs(block, operator, previousExpr, shortCircuitTarget,
 		return rhs && !is(rhs, previousExpr) ? rhs : null;
 	}
 
-	// Conditional: check this block is seeded by previousExpr
+	 
 	if (!(init && is(init, previousExpr)) && !is(block.condition, previousExpr)) return null;
 
-	// Verify the short-circuit branch leads to the expected bailout
+	 
 	const shortCircuitNext = operator === "and" ? block.falseNext : block.trueNext;
 	if (!reachesTargetViaGoto(shortCircuitNext, shortCircuitTarget)) return null;
 
 	const resolved = getResolvedCondition(block);
 	if (!resolved) return null;
 
-	// Recurse into the continue branch to find further chained conditions
+	 
 	const continueNext = operator === "and" ? block.trueNext : block.falseNext;
 	const nested = extractComparatorRhs(
 		data.findBlock(continueNext), operator, block.condition, shortCircuitTarget, seen, nest+1
@@ -512,7 +512,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 	const findBlock = data.findBlock;
 
 	const id = block.range.min;
-	const currId = block; //id + 1 // so that isBetween() finds the correct block
+	const currId = block;  
 
 	if (visited.has(id)) return [];
 
@@ -523,7 +523,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 	)
 		return [];
 
-	const nextVisited = visited; //new Set(visited)
+	const nextVisited = visited;  
 	nextVisited.add(id);
 
 	const stats = block.stats;
@@ -543,7 +543,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 			});
 		return stats.concat(
 				reconstruct(nextBlock, nextVisited, stopVal, isInLoop, currId),
-			)/*[ { type: "CommentStatement", text: `goto ${block.next}` } ].concat*/
+			) 
 	}
 
 	if (block.type === "conditional") {
@@ -555,13 +555,13 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 		const testVisited = new Set(nextVisited);
 		testVisited.delete(id);
 
-		//const trueLoops = isReachable(trueNext, block.range, testVisited, new Set([falseNext]));
-		//const falseLoops = isReachable(falseNext, block.range, testVisited, new Set([trueNext]));
+		 
+		 
 
 		const trueLoops = isReachable(trueNext, block.range.min, testVisited, new Set([falseNext]));
-		//print("trueLoops:",trueLoops,trueNext)
+		 
 		const falseLoops = isReachable(falseNext, block.range.min, testVisited, new Set([trueNext]));
-		//print("falseLoops:", falseLoops, falseNext)
+		 
 
 		let condition = block.condition;
 
@@ -586,15 +586,15 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 			const LastStats = previous?.stats;
 
 			if (LastStats?.length) {
-				//const LastStat = getLast(LastStats.filter(Boolean));
+				 
 
 				let start, step, variable;
 
-				/*for (let stat of LastStats)
-					if (stat && is(stat, { init: [{ type: "BinaryExpression", operator: "-" }] })) {
-						LastStat = stat
-						break
-					}*/
+				
+
+
+
+
 				for (let j = LastStats.length - 1; j > -1; j--) {
 					const stat = LastStats[j];
 
@@ -617,7 +617,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 						}
 					}
 				}
-				// The last stat's variable is always the iterator and it's value is start - step
+				 
 
 				const endSearch = searchIs(cloned, {
 					type: "LogicalExpression",
@@ -625,7 +625,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 					left: Identifier,
 					right: {
 						type: "BinaryExpression",
-						//operator: ">=",
+						 
 						left: Identifier,
 						right: Identifier,
 					},
@@ -636,18 +636,18 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 						endSearch.right.operator == "<="
 							? endSearch.right.left
 							: endSearch.right.right;
-					// no clue why but it works, sooo
+					 
 
 					const Statement = {
 						type: "ForNumericStatement",
-						variable, //: LastStat.variables[0],
-						start, //: LastStat.init[0].left,
-						step, //: LastStat.init[0].right,
+						variable,  
+						start,  
+						step,  
 						end,
 						body: reconstruct(
 							findBlock(trueNext),
-							new Set(nextVisited), // prevents stack overflow
-							block.range.min, // since we're in the useless blocks thing, pass it's id so that if we go back to it that means that thing's body is looping over, meaning STOP.
+							new Set(nextVisited),  
+							block.range.min,  
 							isInLoop,
 						),
 					};
@@ -678,7 +678,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 			else body = reconstruct(bodyBlock, nextVisited, null, true, currId);
 
 			if (stats.length == 1 && is(stats[0].variables[0], condition) && stats[0].variables.length == 2) {
-				// ForGenericStatement
+				 
 				const stat = stats[0];
 				if (
 					is(stat.init[0], {
@@ -693,7 +693,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 						],
 					})
 				) {
-					// Most likely ForGenericStatement.
+					 
 					const forstat = {
 						type: "ForGenericStatement",
 						variables: stat.variables,
@@ -704,33 +704,33 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 					const prev = previous;
 
 					if (prev?.type == "goto") {
-						// search for:
-						// any = VARIABLE[NUMBER]
-						// where VARIABLE is a table
-						// we can just look backwards for that, though it's not the most efficient approach.
+						 
+						 
+						 
+						 
 
-						/*
-						for i, v in next, yap, game:GetChildren() do
-						no previous indexes
-						U, r = D(y, U); -> next(yap, game:GetChildren())
+						
 
-						for i, v in next, game:GetChildren() do
 
-						q, S = "next", "game";
-                                        o = nil;
-                                        A = nil;
-                                        C = "GetChildren";
-                                        U = N[q];
-                                        X = f;
-                                        q = N[S];
-                                        C = q[C];
-                                        G = nil;
-                                        C = {
-                                            C(q) --> game:GetChildren()
-                                        };
-                                        V, S = C[2], C[1];
-						V, C = U(S, V); -> next(game:GetChildren())
-						*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 						const prevStats = prev.stats;
 
@@ -748,14 +748,14 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 								for (let j = 0; j < stat.init.length; j++) {
 									const val = stat.init[j];
 									if (is(val, idxFormat)) {
-										// search for the maximum
+										 
 										let max = val.index.value;
 										for (let x of stat.init)
 											if (is(x, idxFormat)) max = Math.max(max, x.index.value);
-										// if max == 2 then it's probably next, ...
-										// if max == 3 then its something like for ... in ipairs(x) do
+										 
+										 
 
-										// we're done, now look for VARIABLE and find it's value
+										 
 										const VARIABLE = val.base;
 
 										for (let k = i; k > -1; k--) {
@@ -814,7 +814,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 
 			return stats.concat([whileStmt], after);
 		} else if (falseLoops) {
-			// RepeatStatement
+			 
 			inline(stats);
 			const cond = getInit(stats, 0, true);
 
@@ -826,10 +826,10 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 				condition: cond,
 			};
 
-			//const exitBlock = findBlock(block.falseNext)
+			 
 			const exitBlock = findBlock(trueNext);
 
-			//nextVisited.delete(exitBlock.range.min)
+			 
 
 			const after = reconstruct(
 				exitBlock,
@@ -866,10 +866,10 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 
 			const andRhs = extractComparatorRhs(trueBlock, "and", last, falseNext);
 
-			//print("andRhs:",andRhs,"last:",last)
+			 
 
 			if (andRhs && !is(andRhs, last)) {
-				// `and` v1 + nested support
+				 
 				lastStat.init[0] = {
 					type: "LogicalExpression",
 					operator: "and",
@@ -885,8 +885,8 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 			const orRhs = extractComparatorRhs(falseBlock, "or", last, trueNext);
 
 			if (orRhs && !is(orRhs, last)) {
-				// works fine
-				// or + nested support
+				 
+				 
 
 				lastStat.init[0] = {
 					type: "LogicalExpression",
@@ -894,15 +894,15 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 					left: last,
 					right: orRhs,
 				};
-				//return stats.concat(trueBody)
+				 
 				return stats.concat(
 					reconstruct(trueBlock, nextVisited, stopVal, isInLoop, currId),
 				);
 			} else if (join) {
 				if (join != falseNext) {
-					// elseClause, we're in an `or` probably?
-					// trueBody is what comes AFTER this check
-					// reconstruct(falseBlock) is what we need
+					 
+					 
+					 
 
 					const fixedFalseBody = reconstruct(
 						falseBlock,
@@ -912,7 +912,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 						currId,
 					);
 					if (is(getInit(fixedFalseBody), last)) {
-						// does NOT always work fine
+						 
 						inline(fixedFalseBody);
 
 						const rhs = getVar(fixedFalseBody);
@@ -930,14 +930,14 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 							),
 						);
 					}
-				} // it's prolly after this
+				}  
 				else if (falseBody.length) {
-					//print("yea")
-					const firstStatInJoin = falseBody.find((a) => a.type); //[0]
+					 
+					const firstStatInJoin = falseBody.find((a) => a.type);  
 
 					if (is(firstStatInJoin.init[0], lastVar)) {
-						//trueBody = reconstruct(trueBlock, nextVisited, stopVal, isInLoop)
-						//print(beautify(trueBody))
+						 
+						 
 						inline(trueBody);
 
 						firstStatInJoin.init[0] = {
@@ -968,21 +968,21 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 
 		if (join && join != falseNext) {
 			const test = (falseBlock, a) => {
-				const ig = findNext(falseBlock); // we want .trueNext so findNext gives just that (or just .next if it's a goto)
+				const ig = findNext(falseBlock);  
 
 				if (ig && isBetween(join, ig.range.min, ig.range.max)) {
-					// the next block after this is where they join
+					 
 					if (nextVisited.has(join))
-						// meow
+						 
 						return stats.concat(ifStmt);
 
-					/*if (falseBlock.type == "conditional") {
-                        ifStmt.clauses.push({
-                            type: "ElseClause",
-                            body: falseBlock.stats.concat(reconstruct(ig, nextVisited, stopVal, isInLoop, currId))
-                        })
-                        return stats.concat([ifStmt])
-                    }*/
+					
+
+
+
+
+
+
 
 					ifStmt.clauses.push({
 						type: "ElseClause",
@@ -994,41 +994,41 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 						reconstruct(ig, nextVisited, stopVal, isInLoop, currId),
 					);
 				} else {
-					/*else if (falseBlock.type == "conditional") { // elseif maybe .. but it could also be `and` or `or`?
-                    let currBlock = falseBlock
-                    while (currBlock.type == "conditional") {
-                        const newStats = [
-                            ...currBlock.stats,
-                            {
-                                type: "AssignmentStatement",
-                                variables: [{
-                                    type: "Identifier",
-                                    name: "_"
-                                }],
-                                init: [currBlock.condition]
-                            }
-                        ]
-                        
-                        inline(newStats)
+					
 
-                        const condition = getInit(newStats)
 
-                        nextVisited.add(join)
 
-                        ifStmt.clauses.push({
-                            type: "IfClause",
-                            condition: condition,
-                            body: reconstruct(findBlock(currBlock.trueNext), nextVisited, stopAt, isInLoop, currBlock)
-                        })
-                        currBlock = findBlock(currBlock.falseNext)
-                    }
 
-                    print("curr block:",currBlock,join)
 
-                    return test(currBlock, true)
-                } */
-					//if (nextVisited.has(falseBlock.range.min))
-					//    nextVisited.delete(falseBlock.range.min)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+					 
+					 
 					if (!nextVisited.has(falseBlock.range.min))
 						ifStmt.clauses.push({
 							type: "ElseClause",
@@ -1049,7 +1049,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 
 		if(condition.name=="Z")print("sorry bud",stopAt,falseNext,trueNext)
 
-		//return stats.concat([ifStmt], reconstruct(falseBlock, nextVisited, stopVal, isInLoop, currId))
+		 
 		return stats.concat(
 			[ifStmt],
 			reconstruct(falseBlock, nextVisited, stopVal, isInLoop, currId),
@@ -1060,7 +1060,7 @@ function reconstruct(block, visited, stopVal, isInLoop, previous) {
 }
 
 function findJoin(trueNext, falseNext, ...extra) {
-	// where trueNext and falseNext touch
+	 
 	function GetSuccessors(id) {
 		const b = data.findBlock(id);
 		if (!b) return [];
@@ -1086,7 +1086,7 @@ function findJoin(trueNext, falseNext, ...extra) {
 	while (iT < qTrue.length || iF < qFalse.length) {
 		if (iT < qTrue.length) {
 			for (const s of GetSuccessors(qTrue[iT++])) {
-				if (seenFalse.has(s)) return s; // false frontier already saw this → join
+				if (seenFalse.has(s)) return s;  
 				if (!seenTrue.has(s)) {
 					seenTrue.add(s);
 					qTrue.push(s);
@@ -1095,7 +1095,7 @@ function findJoin(trueNext, falseNext, ...extra) {
 		}
 		if (iF < qFalse.length) {
 			for (const s of GetSuccessors(qFalse[iF++])) {
-				if (seenTrue.has(s)) return s; // true frontier already saw this → join
+				if (seenTrue.has(s)) return s;  
 				if (!seenFalse.has(s)) {
 					seenFalse.add(s);
 					qFalse.push(s);
@@ -1105,21 +1105,21 @@ function findJoin(trueNext, falseNext, ...extra) {
 	}
 }
 
-//function isReachable(start, targetRange, visited, blocked = new Set(), seen = new Set()) {
+ 
 function isReachable(start, min, visited, blocked = new Set(), seen = new Set()) {
 	const q = [start];
 
-	//print("Started from",start,"minimum:",min)
+	 
 
 	while (q.length) {
 		const v = q.shift();
-		//print("Current element:", v)
+		 
 		if (seen.has(v) || blocked.has(v)) continue;
 
 		seen.add(v);
 
-		//if (isBetween(v, targetRange.min, targetRange.max)) return true;
-		//if (v === targetRange.min) return true;
+		 
+		 
 		if (v == min) return true;
 
 		const b = data.findBlock(v);
@@ -1129,7 +1129,7 @@ function isReachable(start, min, visited, blocked = new Set(), seen = new Set())
 		else if (b.type === "conditional") {
 			if (b.trueNext == start || b.falseNext == start)
 				return true;
-			//print("Hit conditional, trueNext:", b.trueNext,"falseNext:",b.falseNext)
+			 
 			q.push(b.trueNext);
 			q.push(b.falseNext);
 		}

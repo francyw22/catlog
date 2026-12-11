@@ -28,9 +28,9 @@ V1SEXY = ROOT / "v1sexy"
 
 _local = ("lune.exe" if sys.platform == "win32" else "lune")
 _LUNE_EMBEDDED = ROOT / _local
-# LUNE_BIN lets a deployment override where the runtime lives: the bundled
-# binary is x86_64 Linux only, so a phone (aarch64, Termux/proot) points this
-# at its own aarch64 build of the same Lune 0.8.9 release instead.
+ 
+ 
+ 
 LUNE = (pathlib.Path(os.environ.get("LUNE_BIN"))
         if os.environ.get("LUNE_BIN")
         else _LUNE_EMBEDDED if _LUNE_EMBEDDED.is_file()
@@ -38,15 +38,15 @@ LUNE = (pathlib.Path(os.environ.get("LUNE_BIN"))
 
 TIME_RE = re.compile(r"Finished processing in ([\d.]+) seconds", re.I)
 
-# Node prints a version banner and stack frames after the real message, so the
-# last log line is almost never the useful one.
+ 
+ 
 ERR_RE = re.compile(r"^(?:\w*Error|error|panic|Uncaught)\b.*", re.M)
 NOISE_RE = re.compile(r"^\s*(?:at\s|\^+\s*$|Node\.js v|$)")
 
 
 def _reason(log: str) -> str:
-    # Lune writes a stack footer after the real failure. Reporting the last
-    # line used to expose only "[Stack End]" and no useful explanation.
+     
+     
     low = log.lower()
     if "error requiring module" in low or "no file exists at the path" in low:
         return "Catmio could not load its runtime files. Update the complete project and restart the bot."
@@ -59,8 +59,8 @@ def _reason(log: str) -> str:
              if l.strip() and not NOISE_RE.match(l)]
     return lines[-1][:300] if lines else "unknown error"
 
-# Prometheus wraps the whole payload in `return(function(...)` and builds a
-# string table that it then un-reverses with an ipairs loop over index pairs.
+ 
+ 
 PROM_WRAPPER = re.compile(r"return\s*\(\s*function\s*\(\s*\.\.\.\s*\)", re.I)
 PROM_STRTABLE = re.compile(r"local\s+\w+\s*=\s*\{\s*[\"'`\\]", re.I)
 PROM_REVERSE = re.compile(r"for\s+\w+\s*,\s*\w+\s+in\s+ipairs\s*\(\s*\{\s*\{", re.I)
@@ -75,8 +75,8 @@ def _kill_tree(pid: int):
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
     else:
-        # The shared async runner creates its own session for the engine.
-        # On Linux include descendants in other sessions before killing the bridge.
+         
+         
         descendants = []
         pending = [pid]
         while pending:
@@ -112,8 +112,8 @@ def _spawn(cmd, cwd, timeout, env=None):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kwargs,
         )
     except OSError:
-        # Do not send host paths or raw exceptions to Discord. ENOENT may also
-        # mean an ELF interpreter is missing even when the file is present.
+         
+         
         return 127, ("Unable to start the selected runtime. Check its CPU architecture "
                      "and system loader; on Android use the Debian/proot installer.")
     try:
@@ -165,10 +165,10 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     lune_path = pathlib.Path(LUNE)
     if engine == 'envlog' and not static_only:
         lune_path = pathlib.Path(LUNE)
-        # A mobile-only path is often accidentally exported in a PC shell or
-        # Docker container. If it is absent, use the bundled runtime only when
-        # it is executable and its CPU and loader match; warn the operator.
-        # Other explicit LUNE_BIN values are never silently overridden.
+         
+         
+         
+         
         if (str(lune_path) == "/opt/crock-bin/lune" and not lune_path.is_file()
                 and _LUNE_EMBEDDED.is_file() and os.access(_LUNE_EMBEDDED, os.X_OK)
                 and not binpath.arch_problem(str(_LUNE_EMBEDDED))
@@ -205,16 +205,16 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
             try:
                 report = json.loads(marker)
                 status = report['status']
-                # Keep the runner's stop reason, even when a partial trace
-                # exists. Delivery sanitizes it before writing the Lua footer.
+                 
+                 
                 return bool(report['ok']), None if report['ok'] else status, float(report['seconds']), engine
             except (ValueError, TypeError, KeyError):
                 return False, 'invalid engine result', time.perf_counter() - started, engine
 
     if code is None:
-        # The tracer can save a useful partial file before the external
-        # deadline (for example while finalizing lingering tasks). Do not
-        # mistake an old file for output from this run.
+         
+         
+         
         if engine == "envlog":
             try:
                 current = out_path.stat()
@@ -233,8 +233,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     if code != 0 or not out_path.exists():
         return False, _reason(log), took, engine
 
-    # The engine may exit 0 and save a partial trace even when the sandbox
-    # coroutine failed. Do not label it as a completed deobfuscation.
+     
+     
     if engine == "envlog" and "STATIC LOADER ONLY: an HTTP request was not executed;" in log:
         return False, STATIC_LOADER_ONLY, took, engine
     if engine == "envlog" and ("COROUTINE ERROR:" in log or "TASK COROUTINE ERROR:" in log or "TASK LIMIT REACHED:" in log
@@ -248,7 +248,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     if engine == "envlog" and "run status: script compilation failed" in log:
         return False, "Script compilation failed.", took, engine
 
-    # The Luau engine signals failure in-band by prefixing the output file.
+     
     if engine == "envlog":
         head = out_path.read_text(errors="ignore")[:6]
         if head.startswith("--err"):

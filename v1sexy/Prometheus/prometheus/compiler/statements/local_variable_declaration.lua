@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- local_variable_declaration.lua
---
--- This Script contains the statement handler for the LocalVariableDeclaration
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local AstKind = Ast.AstKind;

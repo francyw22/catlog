@@ -7,7 +7,10 @@ from catlog.volt.backend import unpack
 from lupa.lua51 import LuaRuntime
 from catlog.volt.recovered import INPUT_SHA256
 import hashlib
-raw = (ROOT / 'tests/fixtures/volt-8.1.lua').read_bytes()
+import argparse
+parser = argparse.ArgumentParser(description='Audit an explicitly supplied, hash-verified Volt specimen')
+parser.add_argument('source', type=Path)
+raw = parser.parse_args().source.read_bytes()
 if hashlib.sha256(raw).hexdigest() != INPUT_SHA256:
  raise ValueError('Audit only accepts the exact reviewed fixture')
 s,_=unpack(raw.decode('utf-8'))

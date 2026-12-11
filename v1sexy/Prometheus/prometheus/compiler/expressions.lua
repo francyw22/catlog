@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- expressions.lua
---
--- This Script contains the expression handlers: exports handler table keyed by AstKind.
+ 
+ 
+ 
+ 
+ 
 
 local Ast = require("prometheus.ast");
 local AstKind = Ast.AstKind;
@@ -29,7 +29,7 @@ handlers[AstKind.TableConstructorExpression] = requireExpression("table_construc
 handlers[AstKind.FunctionLiteralExpression] = requireExpression("function_literal");
 handlers[AstKind.VarargExpression] = requireExpression("vararg");
 
--- Binary ops share one handler
+ 
 local binaryHandler = requireExpression("binary");
 handlers[AstKind.LessThanExpression] = binaryHandler;
 handlers[AstKind.GreaterThanExpression] = binaryHandler;

@@ -25,7 +25,7 @@ from catlog import daylimit
 from catlog.delivery import prepare_delivery
 from catlog.safe_io import read_regular
 
-# ------------------------------------------------------------------ config from .env
+ 
 LOG = logging.getLogger("catlog.legacy_bot")
 ROOT = pathlib.Path(__file__).resolve().parent
 ENV  = ROOT / ".env"
@@ -41,7 +41,7 @@ def _env(key: str, default: str = "") -> str:
     return os.environ.get(key, default)
 
 TOKEN      = _env("DISCORD_TOKEN", "ur bot token")
-# Configure the channel explicitly in .env; do not embed a real channel ID in source.
+ 
 CHANNEL_ID = int(_env("CHANNEL_ID", "0") or "0")
 try:
     CHANNEL_IDS = channel_ids("", _env("CHANNEL_IDS", ""))
@@ -67,38 +67,38 @@ OK_EXT  = (".lua", ".luau", ".txt")
 
 ENGINE_LABEL = {"envlog": "env logger", "prom": "prometheus", "orvyn": "orvyn devirtualizer", "volt": "voltfuscator unpacker"}
 
-# .l uses the execution tracer; .d prompts and .prom forces Prometheus.
+ 
 CMD_ENGINE = {PREFIX: None, ".prom": "prom"}
 
-# many script hosts 403 the default aiohttp UA — look like a browser
+ 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
       "AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0 Safari/537.36")
 
 def _raw_url(url: str) -> str:
     """Turn common share links into their raw/plaintext form."""
-    # github.com/u/r/blob/... -> raw.githubusercontent.com/u/r/...
+     
     m = re.match(r"https?://github\.com/([^/]+/[^/]+)/blob/(.+)", url, re.I)
     if m:
         return f"https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}"
-    # pastebin.com/xxxx -> pastebin.com/raw/xxxx
+     
     m = re.match(r"https?://pastebin\.com/(?!raw/)([A-Za-z0-9]+)$", url, re.I)
     if m:
         return f"https://pastebin.com/raw/{m.group(1)}"
-    # pastes.dev/xxxx -> api.pastes.dev/xxxx (the site is an SPA)
+     
     m = re.match(r"https?://pastes\.dev/([A-Za-z0-9]+)$", url, re.I)
     if m:
         return f"https://api.pastes.dev/{m.group(1)}"
     return url
 
-# ------------------------------------------------------------------ engine
+ 
 def _dump_blocking(in_path: pathlib.Path, out_path: pathlib.Path, engine=None):
     """Route to the right engine. Returns (ok, reason, took, engine)."""
     return router.run(in_path, out_path, engine=engine,
                       timeout=TIMEOUT, lute_bin=LUTE,
                       stellar_post=_env("CATMIO_STELLAR_POST", "0") == "1")
 
-# ------------------------------------------------------------------ bot
+ 
 intents = discord.Intents.default()
 intents.message_content = True
 bot = discord.Client(intents=intents)
@@ -144,8 +144,8 @@ async def gather_jobs(message) -> list[dict]:
                 jobs.append({"name": att.filename, "att": att, "url": None})
 
         text = getattr(src, "content", "") or ""
-        # Accept pasted Discord code blocks (including blocks in a reply).
-        # The URL search must not treat URLs *inside* a script as more jobs.
+         
+         
         code = extract_code(text, ".")
         if code and len(code.encode("utf-8")) <= MAX_DL:
             key = ("code", code)
@@ -197,8 +197,8 @@ async def worker():
                 await safe_reply(message, content=None, files=files)
             delivered = True
         except Exception as exc:
-            # Never send a second result on upload failure: Discord may have
-            # accepted the first request even when its response was lost.
+             
+             
             LOG.warning("Result upload failed (%s)", type(exc).__name__)
         finally:
             if timer is not None:
@@ -244,9 +244,9 @@ async def worker():
                         "preparation": "result preparation failed",
                     }.get(step, "job processing failed before an engine result was available")
                     data = prepare_delivery(None, reason, ok=False)
-                # Overlap the NEXT job's processing with this job's upload.
-                # One pending upload plus one computed result bounds memory;
-                # native engines remain strictly serial on limited hosting.
+                 
+                 
+                 
                 if pending_send is not None:
                     await pending_send
                 pending_send = asyncio.create_task(deliver(message, data, timer))
@@ -299,7 +299,7 @@ async def enqueue(message, jobs, engine):
         j["message"] = message
         j["engine"] = engine
         await queue.put(j)
-    # The timer is background-only; no status request is awaited here.
+     
 
 
 class EnginePicker(discord.ui.View):
@@ -379,7 +379,7 @@ async def on_message(message):
         await safe_reply(message, result)
         return
 
-    # -- help and support --
+     
     if content == ".help":
         e = discord.Embed(title="Catmio · Help", color=ACCENT,
                           description=f"`{PREFIX}`\n`.d`\n`.prom`\n`.help`")
@@ -394,7 +394,7 @@ async def on_message(message):
 
     cmd = content.split(None, 1)[0].lower() if content else ""
 
-    # -- .d command: pick the engine from a menu --
+     
     if cmd == ".d":
         jobs = await gather_jobs(message)
         if not jobs:
@@ -525,7 +525,7 @@ def menu():
 
 
 if __name__ == "__main__":
-    # `python bot.py bot` skips the menu (used by Docker).
+     
     if len(sys.argv) > 1 and sys.argv[1] == "bot":
         bot.run(TOKEN)
     else:

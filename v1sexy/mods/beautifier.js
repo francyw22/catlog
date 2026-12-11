@@ -19,13 +19,13 @@ var PRECEDENCE = {
     '==': 3,
     '..': 5,
     '+': 6,
-    '-': 6, // binary -
+    '-': 6,  
     '*': 7,
     '/': 7,
     '%': 7,
     'unarynot': 8,
     'unary#': 8,
-    'unary-': 8, // unary -
+    'unary-': 8,  
     '^': 10
 };
 
@@ -53,7 +53,7 @@ var extend = function(destination, source) {
     return destination;
 };
 
-/*--------------------------------------------------------------------------*/
+ 
 
 const joinStatements = (a, b, separator) => a + (separator ?? " ") + b;
 const formatBase = function(base, indent = 0) {
@@ -141,10 +141,10 @@ var _formatExpression = function(expression, options, indent = 0) {
     } else if (
         expressionType == 'LogicalExpression' ||
         expressionType == 'BinaryExpression'
-    ) { // binaryop
-        // If an expression with precedence x
-        // contains an expression with precedence < x,
-        // the inner expression must be wrapped in parens.
+    ) {  
+         
+         
+         
         operator = expression.operator;
         currentPrecedence = PRECEDENCE[operator];
         associativity = 'left';
@@ -158,7 +158,7 @@ var _formatExpression = function(expression, options, indent = 0) {
                 return "0 / 0"
             if (typeof solved == "object")
                 return formatExpression(solved, null, indent)
-            return '' + solved; // tostring i guess
+            return '' + solved;  
         }
 
         result = formatExpression(expression.left, {
@@ -186,17 +186,17 @@ var _formatExpression = function(expression, options, indent = 0) {
                 !(options.parent == '*' && (operator == '/' || operator == '*'))
             )
         ) {
-            // The most simple case here is that of
-            // protecting the parentheses on the RHS of
-            // `1 - (2 - 3)` but deleting them from `(1 - 2) - 3`.
-            // This is generally the right thing to do. The
-            // semantics of `+` are special however: `1 + (2 - 3)`
-            // == `1 + 2 - 3`. `-` and `+` are the only two operators
-            // who share their precedence level. `*` also can
-            // commute in such a way with `/`, but not with `%`
-            // (all three share a precedence). So we test for
-            // all of these conditions and avoid emitting
-            // parentheses in the cases where we don’t have to.
+             
+             
+             
+             
+             
+             
+             
+             
+             
+             
+             
             result = '(' + result + ')';
         }
 
@@ -209,12 +209,12 @@ var _formatExpression = function(expression, options, indent = 0) {
 
         if (
             currentPrecedence < options.precedence &&
-            // In principle, we should parenthesize the RHS of an
-            // expression like `3^-2`, because `^` has higher precedence
-            // than unary `-` according to the manual. But that is
-            // misleading on the RHS of `^`, since the parser will
-            // always try to find a unary operator regardless of
-            // precedence.
+             
+             
+             
+             
+             
+             
             !(
                 (options.parent == '^') &&
                 options.direction == 'right'
@@ -243,12 +243,12 @@ var _formatExpression = function(expression, options, indent = 0) {
         result = formatBase(argument, indent) +
             formatExpression(expression.argument, null, indent);
 
-    } else if (expressionType == 'IndexExpression') { // a[b]
+    } else if (expressionType == 'IndexExpression') {  
         const base = expression.base, index = expression.index;
         if (base.type == "TableConstructorExpression" && index.type == "NumericLiteral") {
             const f = base.fields[index.value - 1]
             if (f?.type == "TableValue")
-                return formatExpression(f.value, null, indent) // optimizing it
+                return formatExpression(f.value, null, indent)  
         }
 
         result = formatBase(base, indent)
@@ -256,7 +256,7 @@ var _formatExpression = function(expression, options, indent = 0) {
             formatExpression(index, null, indent) + ']';
 
     }
-    else if (expressionType == 'MemberExpression') { // a.b | a:b
+    else if (expressionType == 'MemberExpression') {  
         result = formatBase(expression.base, indent) + expression.indexer + 
             formatExpression(expression.identifier, null, indent);
 
@@ -279,14 +279,14 @@ var _formatExpression = function(expression, options, indent = 0) {
         result = 'function(';
         if (expression.parameters.length) {
             each(expression.parameters, function(parameter, needsComma) {
-                // `Identifier`s have a `name`, `VarargLiteral`s have a `value`
+                 
                 result += parameter.name || parameter.value;
                 if (needsComma) result += ', ';
             });
         }
 
         result += ')';
-        result = joinStatements(result, formatStatementList(expression.body, indent + 1), "\n"); // the body
+        result = joinStatements(result, formatStatementList(expression.body, indent + 1), "\n");  
         result = joinStatements(result, "\n" + tab + "end");
 
     } else if (expressionType == 'TableConstructorExpression') {
@@ -297,17 +297,17 @@ var _formatExpression = function(expression, options, indent = 0) {
         const stuff = []
 
         each(expression.fields, function(field) {
-            if (field.type == 'TableKey') { // [1] = 123
+            if (field.type == 'TableKey') {  
                 stuff.push('[' + formatExpression(field.key, null, indent + 1) + '] = ' +
                     formatExpression(field.value, null, indent + 1))
-            } else if (field.type == 'TableValue') { // 123, array type
+            } else if (field.type == 'TableValue') {  
                 stuff.push(formatExpression(field.value, null, indent + 1));
-            } else { // at this point, `field.type == 'TableKeyString'` (a = 123)
+            } else {  
                 stuff.push(formatExpression(field.key) + ' = ' + formatExpression(field.value, null, indent + 1))
             }
         });
 
-        //result += (expression.fields.length > 0 ? newline + tab : "") + '}';
+         
         const line = "\n" + nextTab
         result = stuff.length == 0 ? "{}" : `{${line}${stuff.join("," + line)}\n${tab}}`
     } else if (expressionType == "InterpolatedStringExpression") {
@@ -349,13 +349,13 @@ var formatStatementList = function(body, indent = 0) {
         joined += stat + (!isComment ? ";" : "") + (i == length ? "" : "\n" + tab)
     }
 
-    //console.log(joined.substring(0, joined.length - ("\n" + tab).length))
+     
     
-	return tab + joined//tab + joined + (stats.length > 0 && joined.substring(joined.length - 1) != ";" ? ";" : "")
+	return tab + joined 
 };
 
 var formatStatement = function(statement, indent=0) {
-    if (!statement || !statement.type) return '' // null object or something
+    if (!statement || !statement.type) return ''  
 
     var result = '';
     var statementType = statement.type;
@@ -365,13 +365,13 @@ var formatStatement = function(statement, indent=0) {
 	const end = newline + "end"
 
     if (statementType == 'AssignmentStatement') {
-        // left-hand side
+         
         each(statement.variables, function(variable, needsComma) {
             result += formatExpression(variable, null, indent);
             if (needsComma) result += ', ';
         });
 
-        // right-hand side
+         
         result += ' = ';
         each(statement.init, function(init, needsComma) {
             result += formatExpression(init, null, indent);
@@ -382,16 +382,16 @@ var formatStatement = function(statement, indent=0) {
 
         result = 'local ';
 
-        // left-hand side
+         
         each(statement.variables, function(variable, needsComma) {
-            // Variables in a `LocalStatement` are always local, duh
+             
             result += variable.name;
             if (needsComma) {
                 result += ', ';
             }
         });
 
-        // right-hand side
+         
         if (statement.init.length) {
             result += ' = ';
             each(statement.init, function(init, needsComma) {
@@ -465,9 +465,9 @@ var formatStatement = function(statement, indent=0) {
         result = `${formatExpression(statement.variable)} ${statement.op}= ${formatExpression(statement.value)}`
     }
     else if (statementType == 'RepeatStatement') {
-		// repeat
-		// 	   wait()
-		// until game:IsLoaded()
+		 
+		 
+		 
 
         result = joinStatements('repeat', formatStatementList(statement.body, indent + 1), "\n");
         result = joinStatements(result, 'until', newline);
@@ -481,7 +481,7 @@ var formatStatement = function(statement, indent=0) {
 
         if (statement.parameters.length) {
             each(statement.parameters, function(parameter, needsComma) {
-                // `Identifier`s have a `name`, `VarargLiteral`s have a `value`
+                 
                 result += parameter.name || parameter.value;
                 if (needsComma)
 					result += ', ';
@@ -496,7 +496,7 @@ var formatStatement = function(statement, indent=0) {
         result = 'for ';
 
         each(statement.variables, function(variable, needsComma) {
-            // The variables in a `ForGenericStatement` are always local
+             
             result += variable.name;
             if (needsComma) 
 				result += ', ';
@@ -516,12 +516,12 @@ var formatStatement = function(statement, indent=0) {
 
     } else if (statementType == 'ForNumericStatement') {
 
-        // The variables in a `ForNumericStatement` are always 1 local
+         
         result = 'for ' + statement.variable.name + ' = ';
         result += formatExpression(statement.start, null, indent) + ', ' +
             formatExpression(statement.end, null, indent);
 
-        if (statement.step && statement.step.value != 1) { // no need to add step if it's 1
+        if (statement.step && statement.step.value != 1) {  
             result += ', ' + formatExpression(statement.step, null, indent);
         }
 
@@ -542,8 +542,8 @@ var formatStatement = function(statement, indent=0) {
 };
 
 const beautify = (argument, opt) => {
-    // `argument` can be a Lua code snippet (string)
-    // or a luaparse-compatible AST (object)
+     
+     
     var ast = typeof argument == 'string' ?
         parse(argument) :
         argument;

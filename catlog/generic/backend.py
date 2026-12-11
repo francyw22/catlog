@@ -40,8 +40,8 @@ def quote(value):
     return ''.join(out) + '"'
 
 
-# Shared bounded literal-expression extractor. It only extracts data; it does
-# not assume that string/table/loadstring globals have their stock meanings.
+ 
+ 
 from catlog.static_loaders import literal_loader
 
 
@@ -146,8 +146,8 @@ def analyze(raw: bytes) -> Analysis:
                                   'sha256': sha(value), 'base64': base64.b64encode(value).decode('ascii')})
             if len(value) >= 24 and depth < MAX_DEPTH:
                 for codec, decoded in decoded_forms(value): add(decoded, codec, f'{parent}:literal@{t.start}', depth+1)
-            # Literal numeric char calls are extracted only, never rewritten:
-            # string/char can be replaced or shadowed by the uploaded program.
+             
+             
         for i in range(len(ts)-4):
             if [t.text for t in ts[i:i+4]] != ['string', '.', 'char', '(']: continue
             vals=[]; j=i+4; want_number=True
@@ -165,7 +165,7 @@ def analyze(raw: bytes) -> Analysis:
                     break
                 else: break
                 j+=1
-    # Data-only family plugin: decrypt literal containers, not the source VM.
+     
     from .chacha import extract as extract_chacha
     from .vmcontainer import parse as parse_vm_container
     for blob, provenance in extract_chacha(source, tokens):
@@ -187,7 +187,7 @@ def analyze(raw: bytes) -> Analysis:
         if t.kind == 'string' and t.text[:1] in ('"', "'") and '\\' in t.text:
             canonical=quote(t.value)
             if canonical != t.text:
-                # Reparse to verify the exact byte value before editing.
+                 
                 check=tokenize(canonical)
                 if len(check)==1 and check[0].value==t.value: edits.append((t.start,t.end,canonical))
     report['normalized_literals']=len(edits)
@@ -201,8 +201,8 @@ def analyze(raw: bytes) -> Analysis:
         if looks_like_source(blob):
             try: scan(tokenize(blob.decode('utf-8')),parent,depth)
             except (ValueError, RecursionError): pass
-    # Main output is the original chunk with byte-equivalent string spelling.
-    # Candidate stage inputs remain separate to avoid losing wrapper semantics.
+     
+     
     output=brand_lua(normalized.encode('utf-8')) if edits else None
     report.update(literal_count=len(inventory), token_count=len(tokens), artifact_bytes=used,
                   output_role='lexically-normalized-input' if output else None,

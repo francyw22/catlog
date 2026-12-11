@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- compile_core.lua
--- This Script contains the core compilation functions: compileTopNode, compileFunction, compileBlock,
--- compileStatement, and compileExpression
+ 
+ 
+ 
+ 
+ 
 
 local compileTop = require("prometheus.compiler.compile_top");
 local statementHandlers = require("prometheus.compiler.statements");

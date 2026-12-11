@@ -307,7 +307,7 @@ def lift(functions, entry):
     for fid, fn in functions.items():
         lower = {i["pc"]: lower_instruction(fid, fn, i) for i in fn["instructions"]}
         all_lowered[fid] = lower
-        # Blocks are inferred from semantic branches rather than encryption page boundaries.
+         
         starts = {1}
         last = len(lower)
         for pc, (code, flow) in lower.items():

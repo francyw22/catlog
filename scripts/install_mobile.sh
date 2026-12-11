@@ -1,45 +1,45 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Install the Crock envlogger on a phone (Android + Termux).
-#
-#   sh scripts/install_mobile.sh        (from the repo root, in Termux)
-#
-# Why proot-distro: the repo's bundled `lune` and `lute` are x86_64, and the
-# official aarch64 builds of both are glibc binaries — Termux is Bionic, so
-# they can never run natively no matter what. Inside a proot Debian 12
-# container they run exactly as released (same binaries, same versions,
-# verified by sha256) without compiling anything and without rooting the
-# phone. The exact same binaries were tested end to end before this script
-# was written (a real dump of a probe script came out correct).
-#
-# How it stays simple: the container's rootfs is an ordinary directory on
-# the phone ($PREFIX/var/lib/proot-distro/installed-rootfs/debian), so repo
-# files and wrappers are written straight into it from Termux. Only what
-# truly needs the container (apt, ARM binaries, the self-test) goes through
-# `proot-distro login debian -- ...`, with the script carried as a file —
-# nothing depends on stdin surviving the login.
-#
-# Steps: [1] Termux packages  [2] Debian 12 container  [3] Debian packages
-#        [4] official aarch64 lune+lute, sha256-verified  [5] repo placed
-#        [6] self-test inside the container  [7] `crock` command + smoke test
-#
-# Needs: Termux from F-Droid (the Play Store build is abandoned), ~2.5 GB
-# free, wifi. Expect 15-25 min (downloads: ~90 MB Debian + ~25 MB binaries).
-# Termux sessions die with the terminal app: run this inside tmux to survive.
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
 set -e
 
 DISTRO=debian
 LUNE_URL="https://github.com/lune-org/lune/releases/download/v0.8.9/lune-0.8.9-linux-aarch64.zip"
 LUTE_URL="https://github.com/luau-lang/lute/releases/download/v1.0.0/lute-linux-aarch64.zip"
-# sha256 of the release ZIPs (what GitHub actually serves).
+ 
 LUNE_ZIP_SHA="913b07e1c42b8f8fc9e11a1f9d8b07e903e97efcf42b109d60326e85f5cc3cb7"
 LUTE_ZIP_SHA="78638a2013f38e365b31272b60853eb74dc0e0e425a71d806c4930ebd004b318"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX_="${PREFIX:-/data/data/com.termux/files/usr}"
-# proot-distro >= 5 keeps containers at containers/<name>/rootfs; older
-# releases used installed-rootfs/<name>. Check both: guessing only the legacy
-# path made the script try to re-install an existing container ("already
-# exists", exit 1 under set -e) instead of reusing it.
+ 
+ 
+ 
+ 
 PD_STATE="$PREFIX_/var/lib/proot-distro"
 ROOTFS="$PD_STATE/containers/$DISTRO/rootfs"
 LEGACY_ROOTFS="$PD_STATE/installed-rootfs/$DISTRO"
@@ -60,8 +60,8 @@ if [ -d "$ROOTFS" ] || [ -d "$LEGACY_ROOTFS" ]; then
 else
     say "[2/7] creating the Debian 12 container (downloads ~90 MB)"
     proot-distro install "$DISTRO"
-    # The new layout (containers/<name>/rootfs) is created by current
-    # releases; fall back to the legacy one for older proot-distro.
+     
+     
     [ -d "$ROOTFS" ] || ROOTFS="$LEGACY_ROOTFS"
 fi
 [ -d "$ROOTFS" ] || die "container rootfs not found under $PD_STATE
@@ -101,10 +101,10 @@ chmod +x /opt/crock-bin/lune /opt/crock-bin/lute
 /opt/crock-bin/lute --version"
 
 say "[5/7] placing the repo and the wrappers into the container"
-# Straight into the rootfs directory — no login needed for plain file copies.
-# The x86_64 binaries stay out: the aarch64 ones in /opt/crock-bin are used.
-# Overlay updates instead of deleting the checkout: it may contain a user's
-# bot configuration and data. Never copy a host .env over the guest's .env.
+ 
+ 
+ 
+ 
 mkdir -p "$ROOTFS/opt/crock/catlog" "$ROOTFS/usr/local/bin" "$ROOTFS/tmp"
 tar -C "$REPO_ROOT" --exclude=.git --exclude=lune --exclude=lute \
         --exclude='./.env' --exclude=bot_tmp --exclude=__pycache__ -cf - . \
@@ -125,10 +125,10 @@ case "x$1" in
 esac
 EOF
 chmod +x "$ROOTFS/usr/local/bin/crock"
-# New name; keep the old executable as a compatibility alias.
+ 
 ln -sf crock "$ROOTFS/usr/local/bin/catmio"
-# `lute` and `lune` as plain commands inside the container, pointing at the
-# aarch64 binaries (the repo's x86_64 ones never enter the container).
+ 
+ 
 ln -sf /opt/crock-bin/lute "$ROOTFS/usr/local/bin/lute"
 ln -sf /opt/crock-bin/lune "$ROOTFS/usr/local/bin/lune"
 
@@ -162,7 +162,7 @@ guest sh /tmp/crock-selftest.sh
 rm -f "$ROOTFS/tmp/crock-selftest.sh"
 
 say "[7/7] the catmio command on the Termux side + smoke test"
-# bash for proper quoting of phone paths (Termux ships bash).
+ 
 cat > "$PREFIX_/bin/crock" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/bash
 # crock (Termux): dump a script without typing the container login.

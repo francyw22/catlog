@@ -11,9 +11,9 @@ import discord
 from . import ui
 from catlog.output import random_name
 
-# ---------------------------------------------------------------------------
-# Result panel
-# ---------------------------------------------------------------------------
+ 
+ 
+ 
 
 
 class ResultView(discord.ui.View):
@@ -63,9 +63,9 @@ class ResultView(discord.ui.View):
             embed=support_embed(self.links, status=self.status), ephemeral=True)
 
 
-# ---------------------------------------------------------------------------
-# Help
-# ---------------------------------------------------------------------------
+ 
+ 
+ 
 
 
 class HelpView(discord.ui.View):
@@ -119,9 +119,9 @@ class HelpView(discord.ui.View):
         await interaction.response.edit_message(embed=self.page_embed(), view=self)
 
 
-# ---------------------------------------------------------------------------
-# Support
-# ---------------------------------------------------------------------------
+ 
+ 
+ 
 
 
 def support_embed(links: dict[str, str], *, status: str = "") -> discord.Embed:

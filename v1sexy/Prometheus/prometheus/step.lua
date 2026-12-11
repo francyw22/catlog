@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- step.lua
---
--- This Script provides the base class for Obfuscation Steps
+ 
+ 
+ 
+ 
+ 
 
 local logger = require("logger");
 local util = require("prometheus.util");

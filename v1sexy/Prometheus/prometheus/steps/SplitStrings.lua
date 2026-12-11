@@ -1,8 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
---
--- SplitStrings.lua
---
--- This Script provides a Simple Obfuscation Step for splitting Strings
+ 
+ 
+ 
+ 
+ 
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");
@@ -87,7 +87,7 @@ local function generateTableConcatNode(chunks, data)
 end
 
 local function generateStrCatNode(chunks)
-	-- Put Together Expression for Concatenating String
+	 
 	local generatedNode = nil;
 	for i, chunk in ipairs(chunks) do
 		if generatedNode then
@@ -132,7 +132,7 @@ local function generateCustomNodeArgs(chunks, data, variant)
 		shuffled[v] = chunks[i];
 	end
 
-	-- Custom Function Type 1
+	 
 	if variant == 1 then
 		local args = {};
 		local tbNodes = {};
@@ -150,7 +150,7 @@ local function generateCustomNodeArgs(chunks, data, variant)
 		table.insert(args, Ast.TableEntry(tb));
 		return {Ast.TableConstructorExpression(args)};
 
-	-- Custom Function Type 2
+	 
 	else
 
 		local args = {};
@@ -170,7 +170,7 @@ local function generateCustomFunctionLiteral(parentScope, variant)
 		LuaVersion = LuaVersion.Lua52;
 	});
 
-	-- Custom Function Type 1
+	 
 	if variant == 1 then
 		local funcDeclNode = parser:parse(custom1Code).body.statements[1];
 		local funcBody = funcDeclNode.body;
@@ -178,7 +178,7 @@ local function generateCustomFunctionLiteral(parentScope, variant)
 		funcBody.scope:setParent(parentScope);
 		return Ast.FunctionLiteralExpression(funcArgs, funcBody);
 
-		-- Custom Function Type 2
+		 
 	else
 		local funcDeclNode = parser:parse(custom2Code).body.statements[1];
 		local funcBody = funcDeclNode.body;
@@ -193,7 +193,7 @@ local function generateGlobalCustomFunctionDeclaration(ast, data)
 		LuaVersion = LuaVersion.Lua52;
 	});
 
-	-- Custom Function Type 1
+	 
 	if data.customFunctionVariant == 1 then
 		local astScope = ast.body.scope;
 		local funcDeclNode = parser:parse(custom1Code).body.statements[1];
@@ -202,7 +202,7 @@ local function generateGlobalCustomFunctionDeclaration(ast, data)
 		funcBody.scope:setParent(astScope);
 		return Ast.LocalVariableDeclaration(astScope, {data.customFuncId},
 		{Ast.FunctionLiteralExpression(funcArgs, funcBody)});
-	-- Custom Function Type 2
+	 
 	else
 		local astScope = ast.body.scope;
 		local funcDeclNode = parser:parse(custom2Code).body.statements[1];
@@ -243,9 +243,9 @@ function SplitStrings:apply(ast, pipeline)
 	local self2 = self;
 
 	visitAst(ast, function(node, data)
-		-- Previsit Function
+		 
 
-		-- Create Local Function declarations
+		 
 		if(self.ConcatenationType == "custom" and data.customFunctionType == "local" and node.kind == Ast.AstKind.Block and node.isFunctionBlock) then
 			data.functionData.localFunctions = {};
 			for i = 1, customLocalFunctionsCount, 1 do
@@ -262,9 +262,9 @@ function SplitStrings:apply(ast, pipeline)
 		end
 
 	end, function(node, data)
-		-- PostVisit Function
+		 
 
-		-- Create actual function literals for local customFunctionType
+		 
 		if(self.ConcatenationType == "custom" and data.customFunctionType == "local" and node.kind == Ast.AstKind.Block and node.isFunctionBlock) then
 			for i, func in ipairs(data.functionData.localFunctions) do
 				if func.used then
@@ -275,13 +275,13 @@ function SplitStrings:apply(ast, pipeline)
 		end
 
 
-		-- Apply Only to String nodes
+		 
 		if(node.kind == Ast.AstKind.StringExpression) then
 			local str = node.value;
 			local chunks = {};
 			local i = 1;
 
-			-- Split String into Parts of length between MinLength and MaxLength
+			 
 			while i <= string.len(str) do
 				local len = math.random(self.MinLength, self.MaxLength);
 				table.insert(chunks, string.sub(str, i, i + len - 1));
@@ -297,7 +297,7 @@ function SplitStrings:apply(ast, pipeline)
 					elseif self.ConcatenationType == "custom" then
 						if self.CustomFunctionType == "global" then
 							local args = generateCustomNodeArgs(chunks, data, data.customFunctionVariant);
-							-- Add Reference for Variable Renaming
+							 
 							data.scope:addReferenceToHigherScope(data.customFuncScope, data.customFuncId);
 							node = Ast.FunctionCallExpression(Ast.VariableExpression(data.customFuncScope, data.customFuncId), args);
 						elseif self.CustomFunctionType == "local" then
@@ -306,7 +306,7 @@ function SplitStrings:apply(ast, pipeline)
 							local func = lfuncs[idx];
 							local args = generateCustomNodeArgs(chunks, data, func.variant);
 							func.used = true;
-							-- Add Reference for Variable Renaming
+							 
 							data.scope:addReferenceToHigherScope(func.scope, func.id);
 							node = Ast.FunctionCallExpression(Ast.VariableExpression(func.scope, func.id), args);
 						elseif self.CustomFunctionType == "inline" then
