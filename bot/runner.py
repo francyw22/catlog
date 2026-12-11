@@ -651,23 +651,61 @@ async def _run_backend(source, *, engine, timeout, max_output):
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def _audited_result(source: bytes, *, max_output: int, started: float,
+                    captured_stage: str | None = None) -> JobResult | None:
+    """Static specimen/literal-stage recovery; never executes unknown input."""
+    import json
+    import time
+    from catlog.recovery import recover_source
+    try:
+        recovery = recover_source(source, max_output=max_output)
+    except (ValueError, OSError):
+        return JobResult(False, 'audited recovery unavailable or exceeds output budget',
+                         None, '', [], time.monotonic() - started)
+    if recovery is None:
+        return None
+    metadata = dict(recovery.metadata)
+    if captured_stage is not None:
+        metadata['captured_stage'] = captured_stage
+        metadata['outer_wrapper_equivalence'] = False
+    report = json.dumps(metadata, sort_keys=True).encode('utf-8')
+    recovered = [('recovery_audit.json', report)] if len(report) + len(recovery.output) <= max_output else []
+    return JobResult(recovery.ok, recovery.status, recovery.output, 'catlog_result.lua',
+                     recovered, time.monotonic() - started)
+
+
 async def run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
                   engine: str | None = None, runtime_bin=None, lute_bin=None,
                   stellar_post=None, extra_args=()) -> JobResult:
-    """Preserve specialized engines, with a static-only rescue for failed traces.
+    """Use audited exact specimens first, then retain the existing backends.
 
-    The rescue cannot turn failure into success, never runs the upload, and
-    retains diagnostics. Explicit generic mode skips every execution backend.
+    Audited payload reconstruction is not wrapper-error equivalence. Unknown
+    inputs keep their real partial status. Explicit generic mode never executes
+    Lua. Captured audited stages can replace a weaker observed trace.
     """
     import time
     started = time.monotonic()
+    if engine in (None, 'envlog', 'generic'):
+        audited = await asyncio.to_thread(_audited_result, source, max_output=max_output, started=started)
+        if audited is not None:
+            return audited
     selected = detect(source.decode('utf-8', 'replace'))
     if engine == 'generic': selected = 'generic'
     elif selected not in {'orvyn', 'volt', 'generic'}: selected = engine or selected
     result = await _run_job(source, timeout=timeout, max_output=max_output, name=name,
                             engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
                             stellar_post=stellar_post, extra_args=extra_args)
+    # A captured loadstring stage may match an audited specimen even when
+    # the submitted outer wrapper does not. Do not execute that stage again.
+    if selected == 'envlog':
+        for stage_name, blob in result.recovered:
+            if not re.fullmatch(r'stage_[0-9]{3}\.lua', stage_name):
+                continue
+            audited = await asyncio.to_thread(_audited_result, blob, max_output=max_output,
+                                               started=started, captured_stage=stage_name)
+            if audited is not None and audited.output and (audited.ok or not result.output):
+                return audited
     # Unsupported audited scaffolds must not be silently rerouted to execution.
     # Static rescue is restricted to an envlog failure with no surviving trace.
     budget = timeout - (time.monotonic() - started)

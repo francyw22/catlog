@@ -207,7 +207,7 @@ async def worker():
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
-            # Preserve both observed output and captured dynamic stages.
+            # Send only the primary Lua result. Recovered artifacts stay internal.
             files = []
             if (out_path.is_file() and out_path.stat().st_size > 0
                     and (used != "envlog" or payload_has_code(out_path.read_bytes()))):
@@ -216,11 +216,6 @@ async def worker():
                     prepare_output, raw, reason if not ok else ""
                 ) if used == "envlog" else brand_lua(await asyncio.to_thread(format_trace, raw))
                 files.append(discord.File(io.BytesIO(data), filename=random_name("result.lua")))
-            archive_path = out_path.with_suffix('.artifacts.zip')
-            if (not archive_path.is_symlink() and archive_path.is_file()
-                    and 0 < archive_path.stat().st_size <= 8 * 1024 * 1024 + 65536):
-                files.append(discord.File(io.BytesIO(archive_path.read_bytes()),
-                                          filename=random_name('recovered_artifacts.zip')))
             if files:
                 await safe_reply(message, content=None, files=files)
                 await unreact(message, "⏳")

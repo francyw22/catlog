@@ -1,5 +1,6 @@
 """Delivery-only regressions; no Discord login or Lua/native runtime execution."""
 import ast
+from datetime import datetime
 import asyncio
 import io
 import logging
@@ -32,18 +33,19 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             return ok,'test failure'if not ok else None,0.1,'envlog'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'bot_tmp').mkdir()
-            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename)),'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
+            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename),Embed=lambda **kw:types.SimpleNamespace(set_footer=lambda **kw:None),HTTPException=RuntimeError),'datetime':datetime,'TIMEOUT':300,'WARN':0,'BAD':0,'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
             exec(compile(ast.Module(body=[worker],type_ignores=[]),'worker-only','exec'),ns)
             with self.assertRaises(Finished):await ns['worker']()
             send.assert_awaited_once()
-            self.assertIsNone(send.call_args.kwargs['content'])
-            files=send.call_args.kwargs['files']
-            self.assertEqual(len(files),int(trace)+int(artifacts))
             if trace:
+                self.assertIsNone(send.call_args.kwargs['content'])
+                files=send.call_args.kwargs['files']
+                self.assertEqual(len(files),1)
                 self.assertEqual(files[0].data,b'print("retained fixture")')
-            if artifacts:
-                self.assertEqual(files[-1].filename,'recovered_artifacts.zip')
-                self.assertTrue(files[-1].data.startswith(b'PK'))
+                self.assertTrue(files[0].filename.endswith('.lua'))
+            else:
+                self.assertNotIn('files',send.call_args.kwargs)
+                self.assertNotIn('file',send.call_args.kwargs)
             self.assertEqual(list((root/'bot_tmp').iterdir()),[])
 
     async def test_partial_output_is_file_only(self):
@@ -58,15 +60,66 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_only_delivery_and_archive_cleanup(self):
         await self.exercise_worker(False, artifacts=True, trace=False)
 
-    async def test_static_artifacts_are_file_only(self):
-        source=ast.parse((ROOT/'bot/main.py').read_text())
-        helper=next(n for n in source.body if isinstance(n,ast.AsyncFunctionDef)and n.name=='_send_static_artifacts')
-        send=AsyncMock();ctx=types.SimpleNamespace(reply=send)
-        ns={'io':io,'Path':Path,'protected_name':lambda name:False,'random_name':lambda name:name,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename))}
-        exec(compile(ast.Module(body=[helper],type_ignores=[]),'static-delivery-only','exec'),ns)
-        await ns['_send_static_artifacts'](ctx,[('fixture.lua',b'return 1')])
-        send.assert_awaited_once();self.assertIsNone(send.call_args.kwargs['content'])
-        self.assertTrue(send.call_args.kwargs['file'].data.startswith(b'PK'))
+    async def exercise_alternate(self, output=True, generic=False):
+        tree=ast.parse((ROOT/'bot/main.py').read_text())
+        register=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='register')
+        dump=next(n for n in register.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='dump')
+        dump.decorator_list=[]
+        dump.args.args[0].annotation=None
+        dump.returns=None
+        thinking=types.SimpleNamespace(delete=AsyncMock(),edit=AsyncMock())
+        send=AsyncMock(return_value=thinking)
+        ctx=types.SimpleNamespace(message=types.SimpleNamespace(content='.l print(1)'),
+                                  author=types.SimpleNamespace(id=123),reply=send)
+        cfg=types.SimpleNamespace(job_timeout=5,max_output_bytes=1024)
+        bot=types.SimpleNamespace(check_user=lambda _:None,busy=set(),sem=asyncio.Semaphore(1),
+                                  cfg=cfg,cooldown={})
+        payload=b'print("unchanged Lua result")' if output else None
+        result=types.SimpleNamespace(output=payload,output_name='result.lua',recovered=[
+            ('stage_001.lua',b'return 1'),('static_report.json',b'{}')],
+            status='Generic static partial: test' if generic else 'fixture')
+        def result_files(blob,name):
+            return [types.SimpleNamespace(data=blob,filename=name)]
+        ns={'asyncio':asyncio,'time':time,'b':bot,'has_code':lambda _:True,
+            '_attachment_of':lambda _:None,'find_url':lambda _:None,
+            '_reserve_job':AsyncMock(return_value=True),
+            '_source_of':AsyncMock(return_value=(b'print(1)','input.lua','')),
+            'is_zip':lambda _:False,'select_engine':lambda _:'envlog',
+            'engine_problem':lambda:None,'known_input':lambda _:False,'run_job':AsyncMock(return_value=result),
+            '_delivery_payload':lambda r:r.output,'protected_name':lambda _:False,
+            '_result_embed':lambda *args:object(),'_result_files':result_files,
+            '_send_archive_extras':AsyncMock(),
+            'ui':types.SimpleNamespace(embed=lambda *args,**kw:object(),human_bytes=str)}
+        exec(compile(ast.Module(body=[dump],type_ignores=[]),'alternate-only','exec'),ns)
+        await ns['dump'](ctx)
+        attachments=[c.kwargs for c in send.await_args_list if 'files' in c.kwargs or 'file' in c.kwargs]
+        self.assertEqual(len(attachments),int(output))
+        if output:
+            self.assertIsNone(attachments[0]['content'])
+            self.assertEqual(len(attachments[0]['files']),1)
+            self.assertEqual(attachments[0]['files'][0].data,payload)
+            self.assertEqual(attachments[0]['files'][0].filename,'result.lua')
+            thinking.delete.assert_awaited_once()
+        else:
+            thinking.edit.assert_awaited_once()
+        self.assertEqual(bot.busy,set())
+
+    async def test_alternate_keeps_lua_drops_additional_artifacts(self):
+        await self.exercise_alternate()
+
+    async def test_alternate_generic_keeps_lua_drops_zip(self):
+        await self.exercise_alternate(generic=True)
+
+    async def test_alternate_no_lua_does_not_substitute_other_files(self):
+        await self.exercise_alternate(output=False)
+
+    async def test_alternate_generic_no_lua_does_not_send_zip(self):
+        await self.exercise_alternate(output=False,generic=True)
+
+    async def test_output_archive_sender_removed(self):
+        source=(ROOT/'bot/main.py').read_text()
+        self.assertNotIn('_send_static_artifacts',source)
+        self.assertNotIn('recovered_artifacts.zip',source)
 
     async def test_both_entrypoints_do_not_call_failure_message(self):
         for name in ['bot.py','bot/main.py']:

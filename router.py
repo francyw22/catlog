@@ -131,7 +131,17 @@ def _spawn(cmd, cwd, timeout, env=None):
 def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         timeout=100, extra_args=(), lute_bin=None, stellar_post=None):
     """Run the appropriate engine. Returns (ok, reason, took, engine)."""
-    src = in_path.read_text(encoding="utf-8", errors="ignore")
+    raw_source = in_path.read_bytes()
+    if engine in (None, 'envlog', 'generic'):
+        from catlog.recovery import recover_source
+        try:
+            audited = recover_source(raw_source)
+        except (ValueError, OSError):
+            return False, 'audited recovery unavailable', 0.0, engine or 'envlog'
+        if audited is not None:
+            out_path.write_bytes(audited.output)
+            return audited.ok, None if audited.ok else audited.status, 0.0, engine or 'envlog'
+    src = raw_source.decode('utf-8', errors='ignore')
     detected = detect(src)
     engine = detected if engine != 'generic' and detected in {'orvyn', 'volt', 'generic'} else (engine or detected)
 

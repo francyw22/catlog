@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "engine": "hash-locked audited payload reconstruction plus bounded literal-loader extraction",
+  "generic_vm_backend": false,
+  "original_text_exact": false,
+  "authorization_checks_bypassed": false,
+  "MoonVeil": {
+    "prototypes": 7,
+    "instructions": 116,
+    "input_sha256": "f66618f72a9cf1ee030d0aa6da3691cb550e9337714c3c1cf3fd480b6ec1c350",
+    "ir_sha256": "f705a885c740502931e921450e59bec80052646b084a27367a53dbc6c0abdd89",
+    "validation": {
+      "cases": [
+        {
+          "denyKick": false,
+          "denyTeleport": false,
+          "matched": true,
+          "traceEntries": 37
+        },
+        {
+          "denyKick": false,
+          "denyTeleport": true,
+          "matched": true,
+          "traceEntries": 37
+        },
+        {
+          "denyKick": true,
+          "denyTeleport": false,
+          "matched": true,
+          "traceEntries": 36
+        },
+        {
+          "denyKick": true,
+          "denyTeleport": true,
+          "matched": true,
+          "traceEntries": 36
+        }
+      ],
+      "scope": "isolated mocked behavior; not live Roblox equivalence"
+    },
+    "scope": "audited payload; not generic MoonVeil support"
+  },
+  "HoneyLUA": {
+    "prototypes": 4,
+    "instructions": 106,
+    "input_sha256": "7b71eef699f04fb8619145c0b3f569e74e2ef4f6a27180643c0eb0d9e2117ea2",
+    "decoded_ir_sha256": "2fd1564cf8ceb2eba2a8f9057d5cc9eae3af66dd08c7d59c42aa2c2107709701",
+    "validation": {
+      "instructions": 106,
+      "matched": true,
+      "prototypes": 4,
+      "scope": "decoded IR versus reconstructed source; not full obfuscated-wrapper or live Roblox equivalence",
+      "steps": 4710,
+      "trace": [
+        "Hello from a protected script",
+        "name:\tHoneyLUA Sample\tversion:\t1.0.0",
+        "counter:\t41\t42\t43",
+        "sum 1..100 =\t5050",
+        "fib(12) =\t144",
+        "1\tALPHA\t5",
+        "2\tBRAVO\t5",
+        "3\tCHARLIE\t7",
+        "4\tDELTA\t5",
+        "HoneyLUA Sample loaded successfully (retries=3)"
+      ]
+    },
+    "scope": "audited payload; decoded-IR behavioral check, not full-wrapper equivalence or generic HoneyLUA support"
+  },
+  "BRNL": {
+    "program_reconstructed": false,
+    "scope": "Previously observed public dispatcher snapshot only; game-specific children not recovered or fetched."
+  },
+  "delivery": "Only the existing primary Lua output; no additional ZIP, audit, or stage attachments.",
+  "deployment": "Live Discord-host deployment and Roblox behavior are not verified by this audit."
+}

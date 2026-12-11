@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catlog.output import prepare_output, random_name, brand_lua  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
+from catlog.recovery import known_input  # noqa: E402
 from catlog.engines import detect as select_engine  # noqa: E402
 
 from . import ui, views  # noqa: E402
@@ -277,20 +278,6 @@ def _preview_text(payload: bytes) -> str:
     return "```lua\n" + "\n".join(lines) + "\n```"
 
 
-async def _send_static_artifacts(ctx, recovered):
-    """One archive retains candidate filenames and all report/hash associations."""
-    import zipfile
-    archive_buffer = io.BytesIO()
-    with zipfile.ZipFile(archive_buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name, blob in recovered:
-            if Path(name).name == name and not protected_name(name):
-                archive.writestr(name, blob)
-    archive_buffer.seek(0)
-    await ctx.reply(content=None,
-                    file=discord.File(archive_buffer, filename=random_name('recovered_artifacts.zip')),
-                    mention_author=False)
-
-
 def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.Embed:
     colour = ui.OK if result.ok and result.status.startswith("finished") else ui.WARN
     fields = [
@@ -386,7 +373,7 @@ def register(b: CatLogBot) -> None:
             extras = archive.extras(main_entry)
 
         selected_engine = select_engine(source.decode('utf-8', 'replace'))
-        if selected_engine == 'envlog':
+        if selected_engine == 'envlog' and not known_input(source):
             problem = engine_problem()
             if problem:
                 await ctx.reply(embed=ui.embed('Engine unavailable', problem, colour=ui.BAD))
@@ -436,20 +423,12 @@ def register(b: CatLogBot) -> None:
                     content = None
                     await ctx.reply(content=content, files=files, mention_author=False)
                     await _send_archive_extras(ctx, remaining_extras)
-                    if result.recovered:
-                        await _send_static_artifacts(ctx, result.recovered)
                     await thinking.delete()
                 else:
                     await _send_archive_extras(ctx, extras)
-                    if result.status.startswith('Generic static partial:') and result.recovered:
-                        await _send_static_artifacts(ctx, result.recovered)
-                    elif result.recovered:
-                        files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
-                                 for name, blob in result.recovered[:10] if not protected_name(name)]
-                        if files:
-                            await ctx.reply(content=None,
-                                            files=files, mention_author=False)
-                    if result.recovered or extras:
+                    # No primary result: do not replace the removed ZIP with
+                    # additional recovered-stage attachments.
+                    if extras:
                         await thinking.delete()
                     else:
                         await thinking.edit(embed=embed)
