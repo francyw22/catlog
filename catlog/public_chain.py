@@ -154,7 +154,8 @@ async def resolve(source: bytes, *, timeout: float, max_output: int,
                 continue
             if not _source_candidate(current):
                 return finish('the remaining stage is still obfuscated or unsupported; source recovery stopped')
-            return finish('static source recovered; runtime behavior and final payload completeness were not verified', current)
+            status = recovery.status if recovery is not None else 'static source recovered; runtime behavior and final payload completeness were not verified'
+            return finish(status, current)
         except (ValueError, UnicodeError, RecursionError, OSError):
             return finish('the downloaded stage could not be decoded safely; source recovery stopped')
     return finish('loader chain depth limit reached; source recovery stopped')

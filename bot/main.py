@@ -348,6 +348,9 @@ def register(b: CatLogBot) -> None:
             return
         timer = DeliveryTimer(lambda text: ctx.reply(content=text, mention_author=False)).start()
         delivered = False
+        async def send_result(files):
+            if not await timer.attach(files):
+                await ctx.reply(content=None, files=files, mention_author=False)
         try:
             data, file_name, problem = await _source_of(ctx)
             if data is None:
@@ -378,7 +381,7 @@ def register(b: CatLogBot) -> None:
                 problem = engine_problem()
                 if problem:
                     payload = prepare_delivery(None, problem, ok=False)
-                    await ctx.reply(content=None, files=_result_files(payload), mention_author=False)
+                    await send_result(_result_files(payload))
                     delivered = True
                     return
             b.busy.add(ctx.author.id)
@@ -398,7 +401,7 @@ def register(b: CatLogBot) -> None:
                         files = _result_files(payload, result.output_name or "catlog_result.lua")
                     except ValueError:
                         diagnostic = prepare_delivery(None, "output exceeds the configured size limit", ok=False)
-                        await ctx.reply(content=None, files=_result_files(diagnostic, "catlog_result.lua"), mention_author=False)
+                        await send_result(_result_files(diagnostic, "catlog_result.lua"))
                         delivered = True
                         return
                     # Input-ZIP extras retain their existing handling. Generated
@@ -406,7 +409,7 @@ def register(b: CatLogBot) -> None:
                     room = max(0, 10 - len(files))
                     for name, blob in extras[:room]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
-                    await ctx.reply(content=None, files=files, mention_author=False)
+                    await send_result(files)
                     delivered = True
                     if extras[room:]:
                         await _send_archive_extras(ctx, extras[room:])

@@ -66,7 +66,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_only_delivery_and_archive_cleanup(self):
         await self.exercise_worker(False, artifacts=True, trace=False)
 
-    async def exercise_alternate(self, output=True, generic=False):
+    async def exercise_alternate(self, output=True, generic=False, same_message=False):
         tree=ast.parse((ROOT/'bot/main.py').read_text())
         register=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='register')
         dump=next(n for n in register.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='dump')
@@ -96,10 +96,16 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             '_result_embed':lambda *args:object(),'_result_files':result_files,
             '_send_archive_extras':AsyncMock(),
             'ui':types.SimpleNamespace(embed=lambda *args,**kw:object(),human_bytes=str)}
+        ns['DeliveryTimer'].return_value.start.return_value.attach=AsyncMock(return_value=same_message)
         exec(compile(ast.Module(body=[dump],type_ignores=[]),'alternate-only','exec'),ns)
         with patch('catlog.delivery.prepare_output',side_effect=lambda data,status:data):
             await ns['dump'](ctx)
         attachments=[c.kwargs for c in send.await_args_list if 'files' in c.kwargs or 'file' in c.kwargs]
+        if same_message:
+            self.assertEqual(attachments, [])
+            routed=ns['DeliveryTimer'].return_value.start.return_value.attach
+            routed.assert_awaited_once()
+            attachments=[{'content':None,'files':routed.call_args.args[0]}]
         self.assertEqual(len(attachments),1)
         self.assertIsNone(attachments[0]['content'])
         self.assertEqual(len(attachments[0]['files']),1)
@@ -111,12 +117,18 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(FOOTER.encode(),data)
             self.assertNotIn(b'unchanged Lua result',data)
         self.assertEqual(attachments[0]['files'][0].filename,'result.lua')
-        send.assert_awaited_once()
+        if same_message:
+            send.assert_not_awaited()
+        else:
+            send.assert_awaited_once()
         thinking.delete.assert_not_awaited()
         thinking.edit.assert_not_awaited()
         self.assertEqual(bot.busy,set())
         ns['DeliveryTimer'].return_value.start.return_value.activate.assert_called_once()
         ns['DeliveryTimer'].return_value.start.return_value.finish_one.assert_called_once_with(True)
+
+    async def test_alternate_routes_file_to_existing_counter(self):
+        await self.exercise_alternate(same_message=True)
 
     async def test_alternate_keeps_lua_drops_additional_artifacts(self):
         await self.exercise_alternate()

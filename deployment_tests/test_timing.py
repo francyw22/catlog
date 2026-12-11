@@ -13,11 +13,11 @@ class CounterTests(unittest.TestCase):
     def setUp(self):
         timing._SAMPLES.clear()
 
-    def test_no_history_does_not_invent_eta(self):
+    def test_no_history_uses_labeled_initial_heuristic(self):
         with patch.object(timing.time, 'monotonic', return_value=100):
             counter=timing.DeliveryTimer(None)
         with patch.object(timing.time, 'monotonic', return_value=112):
-            self.assertEqual(counter.text(), '⏱ Elapsed: 00:12 · Estimated remaining: Calculating…')
+            self.assertEqual(counter.text(), '⏱ Elapsed: 00:12 · Estimated remaining: ~00:18')
 
     def test_countdown_uses_duration_history(self):
         timing._SAMPLES.extend([10,20,30])
@@ -29,12 +29,12 @@ class CounterTests(unittest.TestCase):
         with patch.object(timing.time, 'monotonic', return_value=122):
             self.assertIn('~00:30',counter.text())
 
-    def test_overrun_not_false_zero_or_new_invented_deadline(self):
+    def test_overrun_keeps_numeric_approximation_not_false_zero(self):
         timing._SAMPLES.append(5)
         with patch.object(timing.time, 'monotonic', return_value=0):
             counter=timing.DeliveryTimer(None)
         with patch.object(timing.time, 'monotonic', return_value=20):
-            self.assertIn('Recalculating…',counter.text())
+            self.assertIn('~00:05',counter.text())
             self.assertNotIn('~00:00',counter.text())
 
     def test_group_completes_only_after_all_files(self):
@@ -135,6 +135,7 @@ class AsyncCounterTests(unittest.IsolatedAsyncioTestCase):
                 root=Path(tmp);(root/'bot_tmp').mkdir()
                 queue=helper.jobs(1)
                 timer=Mock()
+                timer.attach=AsyncMock(return_value=False)
                 queue._queue[0]['timer']=timer
                 started,release=asyncio.Event(),asyncio.Event()
                 async def send(*args,**kwargs):

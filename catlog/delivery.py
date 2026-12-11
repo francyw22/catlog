@@ -61,6 +61,14 @@ def failure_reason(status: str = '', raw: bytes = b'', *, bootstrap_only=False) 
         return 'static data was extracted but the source VM was not devirtualized'
     if any(word in status for word in ('not installed', 'not executable', 'runtime preflight', 'unable to start', 'engine is missing', 'architecture', 'runtime files')):
         return 'the required runtime is unavailable or incompatible'
+    if 'job workspace could not be written' in status:
+        return 'the hosting job workspace could not be written'
+    if 'job processing failed before' in status:
+        return 'job processing failed before an engine result was available'
+    if 'job output could not be read' in status:
+        return 'the generated job output could not be read'
+    if 'result preparation failed' in status:
+        return 'the generated result could not be prepared for delivery'
     if 'input could not be read' in status or 'download failed' in status:
         return 'the input could not be read or downloaded'
     if 'larger than' in status or 'output budget' in status or 'output exceeds' in status:

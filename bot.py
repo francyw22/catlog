@@ -192,8 +192,9 @@ async def worker():
     async def deliver(message, data, timer=None):
         delivered = False
         try:
-            await safe_reply(message, content=None,
-                             files=[discord.File(io.BytesIO(data), filename=random_name("result.lua"))])
+            files = [discord.File(io.BytesIO(data), filename=random_name("result.lua"))]
+            if timer is None or not await timer.attach(files):
+                await safe_reply(message, content=None, files=files)
             delivered = True
         except Exception as exc:
             # Never send a second result on upload failure: Discord may have
@@ -218,19 +219,31 @@ async def worker():
             handed_off = False
             try:
                 try:
+                    step = "input"
                     src = await fetch_source(job)
+                    step = "workspace"
                     in_path.write_text(src, encoding="utf-8", errors="surrogateescape")
+                    step = "engine"
                     ok, reason, took, used = await asyncio.to_thread(
                         _dump_blocking, in_path, out_path, job.get("engine"))
+                    step = "output"
                     raw = await asyncio.to_thread(read_regular, out_path, 8 * 1024 * 1024)
                     if raw is None:
                         raw = b''
                         ok, reason = False, "output exceeds the configured limit or is not a regular file"
+                    step = "preparation"
                     data = await asyncio.to_thread(prepare_delivery, raw, reason or "",
                                                    ok=ok, engine=used)
                 except Exception as exc:
-                    LOG.warning("Job processing failed (%s)", type(exc).__name__)
-                    data = prepare_delivery(None, "input could not be read or processed", ok=False)
+                    LOG.warning("[CATLOG-JOB] failed step=%s error_type=%s", step, type(exc).__name__)
+                    reason = {
+                        "input": "input could not be read or downloaded",
+                        "workspace": "job workspace could not be written",
+                        "engine": "job processing failed before an engine result was available",
+                        "output": "job output could not be read",
+                        "preparation": "result preparation failed",
+                    }.get(step, "job processing failed before an engine result was available")
+                    data = prepare_delivery(None, reason, ok=False)
                 # Overlap the NEXT job's processing with this job's upload.
                 # One pending upload plus one computed result bounds memory;
                 # native engines remain strictly serial on limited hosting.
