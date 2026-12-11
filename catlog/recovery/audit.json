@@ -71,5 +71,58 @@
     "scope": "Previously observed public dispatcher snapshot only; game-specific children not recovered or fetched."
   },
   "delivery": "Only the existing primary Lua output; no additional ZIP, audit, or stage attachments.",
-  "deployment": "Live Discord-host deployment and Roblox behavior are not verified by this audit."
+  "deployment": "Live Discord-host deployment and Roblox behavior are not verified by this audit.",
+  "HelioDuelingGrounds": {
+    "input_sha256": "18dc9b4a0c4c69c4eda1642a29ab976d2ea609d7edb6e1e881342f2377ae93db",
+    "input_bytes": 393677,
+    "output_sha256": "f0eaba33475521486e539a2859813f23b43f80258065558cffb8a103bc892fb0",
+    "output_bytes": 84551,
+    "array_entries": 3102,
+    "constant_replacements": 3191,
+    "decrypted_string_references": 3191,
+    "rotation_ranges": [
+      [
+        1,
+        3102
+      ],
+      [
+        1,
+        2932
+      ],
+      [
+        2933,
+        3102
+      ]
+    ],
+    "numeric_parameters": {
+      "modulus": 35184372088832,
+      "lcg_add": 31420420176393,
+      "bit_offset": 13
+    },
+    "startup_logic_retained": true,
+    "residual_decoder_identifiers": 0,
+    "whole_program_equivalence_claimed": false,
+    "live_roblox_verified": false,
+    "literal_concatenation_and_group_folds": 5185,
+    "formatting_lexical_roundtrip": true,
+    "native_scalar_decoder_oracle": {
+      "cases": 3191,
+      "all_identical": true,
+      "network_disabled": true,
+      "startup_and_gameplay_not_executed": true
+    },
+    "native_compilation": "passed; recovered source not executed",
+    "scope": "Exact 393677-byte public specimen only; string layers reconstructed, startup/access logic retained. No claim of original names, generic support, whole-program equivalence or live Roblox behavior.",
+    "decoder_rng_draws_preserved": 256,
+    "main_control_flow_keywords_preserved": true,
+    "main_control_flow_keyword_count": 1110,
+    "main_function_keyword_count": 146,
+    "native_rng_preservation": {
+      "matching_post_decoder_random_values": true,
+      "draws_preserved": 256,
+      "fixed_seed": 789123,
+      "startup_and_game_logic_executed": false,
+      "network_disabled": true
+    }
+  }
 }

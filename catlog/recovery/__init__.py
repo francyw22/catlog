@@ -22,6 +22,10 @@ class Profile:
     program_reconstructed: bool
     prototypes: int = 0
     instructions: int = 0
+    partial_status: str = ''
+    scope: str = ''
+    vm_remaining: bool | None = None
+    recovered_strings: int = 0
 
 
 PROFILES = (
@@ -41,6 +45,13 @@ PROFILES = (
         'e44d4c5be354e2992464f175174744a1ff3afccc0dabc47d9fd4c1dcb231247b',
     }), 'brnl-dispatcher.lua',
         'e44d4c5be354e2992464f175174744a1ff3afccc0dabc47d9fd4c1dcb231247b', False),
+    Profile('Helio Dueling Grounds audited string-layer sample', frozenset({
+        '18dc9b4a0c4c69c4eda1642a29ab976d2ea609d7edb6e1e881342f2377ae93db',
+    }), 'helio-dueling-grounds.lua',
+        'f0eaba33475521486e539a2859813f23b43f80258065558cffb8a103bc892fb0', False,
+        partial_status='static source recovered; audited Helio string layers reconstructed; runtime behavior and final payload completeness were not verified',
+        scope='audited source string-layer reconstruction; startup and access logic retained; not original names or generic family support',
+        vm_remaining=False, recovered_strings=3191),
 )
 
 
@@ -82,16 +93,18 @@ def recover_exact(source: bytes, *, max_output=8 * 1024 * 1024) -> Recovery | No
     complete = profile.program_reconstructed
     status = ('finished: audited payload reconstruction; ' + profile.name
               if complete else
-              'static loader recovered; audited BRNL dispatcher only; final game payload not recovered')
+              profile.partial_status or 'static loader recovered; audited BRNL dispatcher only; final game payload not recovered')
     return Recovery(output, status, {
         'schema': 1, 'profile': profile.name, 'input_sha256': digest,
         'output_sha256': profile.output_sha256, 'payload_executed': False,
         'generic_vm_backend': False, 'exact_specimen_match': True,
-        'program_reconstructed': complete, 'vm_remaining': not complete,
+        'program_reconstructed': complete, 'vm_remaining': not complete if profile.vm_remaining is None else profile.vm_remaining,
         'complete_original_text': False, 'wrapper_error_equivalence': False,
         'live_roblox_verified': False, 'prototypes': profile.prototypes,
         'instructions': profile.instructions,
-        'scope': 'audited payload only' if complete else 'dispatcher only; child payloads not retrieved',
+        'scope': profile.scope or ('audited payload only' if complete else 'dispatcher only; child payloads not retrieved'),
+        'recovered_string_references': profile.recovered_strings,
+        'authorization_checks_bypassed': False,
         'public_loader_url': ('https://cdn.luaprotect.dev/p/8926cb/brnl'
                               if digest == 'ae79bb1fc49bc81775cbe26a57d67a6eaf21fbfb17f5db8e5cd60dd97b4cb288' else ''),
     })

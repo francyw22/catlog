@@ -6,17 +6,18 @@
   "router.py": "29188418f22353be3f645f4d65e0bd0043b474415bbd55640ae5553389d6dbca",
   "bot/main.py": "3675a761824deb11224de9e1bfe4f7d30b4fe772cfc5217efc524db3541a6e3f",
   "bot/runner.py": "b730c70aa4fd48b1d530b9846f3a2d4e624dea747356ce00e27830804b200e1c",
-  "catlog/recovery/__init__.py": "e9ee7a63763feaa9616c77cb1f520acddeb50ec503b72c146ec3cfc9fe76ef58",
+  "catlog/recovery/__init__.py": "132f44faae765a9ce8c2eedae60233c3988b10b150eb694dc7d0927e65bb8639",
   "catlog/recovery/payloads/moonveil-sample.lua": "326e0e063f1df9dae40ae9521c2dcb5e889ef48d3ee2890c562f77b37a6b666f",
   "catlog/recovery/payloads/honeylua-sample.lua": "52f1e61dd0fe0da11cdd9d81e3c510c8bf6624feb51cf766a6777b9078151e4e",
   "catlog/recovery/payloads/brnl-dispatcher.lua": "e44d4c5be354e2992464f175174744a1ff3afccc0dabc47d9fd4c1dcb231247b",
-  "catlog/recovery/audit.json": "3d1d17e2411cfd9f43af4290a1c0da898555d53a6c1c9395857fe5282f657c84",
+  "catlog/recovery/audit.json": "bed9c40fe53d9a06e03472885244bfe2aa3eff392e684ef7dbfb13ec701f1692",
   "catlog/delivery.py": "0c3b6915885efc9ca0272059da4126cea48d880879254d55a5f1628e667c5202",
   "catlog/static_loaders.py": "0697e62d477c5ab0bf48ee10168bc15f27d2ea6a5747367caae75011cb15b138",
-  "catlog/public_chain.py": "d21f17d7ac36ca2d5c1196e6a1bb0fd9b2524590659a98d94ebdaed8f03f9095",
+  "catlog/public_chain.py": "d930aaf177b2def1a3ba7499ae76d58f91f8d97973eaa7d80716053c90e4ca84",
   "catlog/safe_io.py": "9ac3e480f9300ab29493c4bce6eae08434ea79d806351cac202a69a9802b0c69",
   "catlog/generic/backend.py": "d3760ff8691b6691a75ca2d04cee45661280964dc47db8d2a240eec9fe25e78a",
   "catlog/output.py": "464d8207541290d41234ccf7d8bceea0f39f8a405f92efdc515e10b6dd41a090",
   "catlog/redact.py": "e7fd7380459ca7d53d73d740f1ec077bf447678a7636e328e7184466a1416233",
-  "bot/timing.py": "7f67755ae529e656ef9bf8e8c2a8da6457f37b994c4e849f31685529bbddbd9d"
+  "bot/timing.py": "7f67755ae529e656ef9bf8e8c2a8da6457f37b994c4e849f31685529bbddbd9d",
+  "catlog/recovery/payloads/helio-dueling-grounds.lua": "f0eaba33475521486e539a2859813f23b43f80258065558cffb8a103bc892fb0"
 }

@@ -145,6 +145,8 @@ async def resolve(source: bytes, *, timeout: float, max_output: int,
                         kept = recovery.output
                     url = refresh
                     continue
+                if recovery.metadata.get('exact_specimen_match'):
+                    return finish(recovery.status, recovery.output)
                 current = recovery.output
             else:
                 current = raw
