@@ -41,7 +41,7 @@ from catlog.output import prepare_output, random_name, brand_lua  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
 from catlog.delivery import prepare_delivery  # noqa: E402
-from catlog.recovery import known_input  # noqa: E402
+from catlog.recovery import known_input, can_recover_without_runtime  # noqa: E402
 from catlog.engines import detect as select_engine  # noqa: E402
 
 from . import ui, views  # noqa: E402
@@ -370,7 +370,7 @@ def register(b: CatLogBot) -> None:
             extras = archive.extras(main_entry)
 
         selected_engine = select_engine(source.decode('utf-8', 'replace'))
-        if selected_engine == 'envlog' and not known_input(source):
+        if selected_engine == 'envlog' and not (known_input(source) or can_recover_without_runtime(source)):
             problem = engine_problem()
             if problem:
                 payload = prepare_delivery(None, problem, ok=False)

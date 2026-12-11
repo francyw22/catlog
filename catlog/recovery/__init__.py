@@ -92,6 +92,8 @@ def recover_exact(source: bytes, *, max_output=8 * 1024 * 1024) -> Recovery | No
         'live_roblox_verified': False, 'prototypes': profile.prototypes,
         'instructions': profile.instructions,
         'scope': 'audited payload only' if complete else 'dispatcher only; child payloads not retrieved',
+        'public_loader_url': ('https://cdn.luaprotect.dev/p/8926cb/brnl'
+                              if digest == 'ae79bb1fc49bc81775cbe26a57d67a6eaf21fbfb17f5db8e5cd60dd97b4cb288' else ''),
     })
 
 
@@ -107,9 +109,10 @@ def recover_source(source: bytes, *, max_output=8 * 1024 * 1024) -> Recovery | N
     if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE:
         return None
     stripped = source.lstrip(b'\xef\xbb\xbf \t\r\n')
-    if not stripped.startswith((b'loadstring', b'load(', b'load ', b'return')):
+    if not stripped.startswith((b'loadstring', b'load(', b'load ', b'return', b'assert')):
         return None
-    from catlog.generic.backend import literal_loader, looks_like_source
+    from catlog.generic.backend import looks_like_source
+    from catlog.static_loaders import literal_loader
     from catlog.generic.lexer import tokenize
     current = source
     depth = 0
@@ -143,3 +146,21 @@ def recover_source(source: bytes, *, max_output=8 * 1024 * 1024) -> Recovery | N
             'live_roblox_verified': False, 'literal_loader_depth': depth,
             'scope': 'literal loader input; no source VM devirtualized',
         })
+
+
+def can_recover_without_runtime(source: bytes) -> bool:
+    """Preflight gate only; the runner still validates every byte and limit."""
+    if known_input(source):
+        return True
+    if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE:
+        return False
+    stripped = source.lstrip(b'\xef\xbb\xbf \t\r\n')
+    if not stripped.startswith((b'loadstring', b'load(', b'load ', b'return', b'assert')):
+        return False
+    try:
+        from catlog.generic.lexer import tokenize
+        from catlog.static_loaders import http_loader, literal_loader
+        tokens = tokenize(source.decode('utf-8-sig'))
+        return http_loader(tokens) is not None or literal_loader(tokens) is not None
+    except (ValueError, UnicodeError, RecursionError):
+        return False

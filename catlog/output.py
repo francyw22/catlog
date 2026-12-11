@@ -86,7 +86,7 @@ def format_trace(data: bytes) -> bytes:
 
 def prepare_output(data: bytes, status: str = "") -> bytes:
     """Preserve static source; otherwise remove tracer comments when safe."""
-    if (status or "").lower().startswith(("static loader recovered;", "generic static partial:")):
+    if (status or "").lower().startswith(("static loader recovered;", "generic static partial:", "static source recovered;")):
         return brand_lua(data)
     try:
         from catlog.redact import clean_output

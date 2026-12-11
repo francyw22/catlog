@@ -22,6 +22,7 @@ from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
 from catlog import daylimit
 from catlog.delivery import prepare_delivery
+from catlog.safe_io import read_regular
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -209,12 +210,10 @@ async def worker():
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
             # One Lua file: recovered code first, sanitized stop reason last.
-            raw = b""
-            if not out_path.is_symlink() and out_path.is_file():
-                if out_path.stat().st_size <= 8 * 1024 * 1024:
-                    raw = out_path.read_bytes()
-                else:
-                    ok, reason = False, "output exceeds the configured limit"
+            raw = await asyncio.to_thread(read_regular, out_path, 8 * 1024 * 1024)
+            if raw is None:
+                raw = b''
+                ok, reason = False, "output exceeds the configured limit or is not a regular file"
             data = await asyncio.to_thread(prepare_delivery, raw, reason or "",
                                            ok=ok, engine=used)
             await safe_reply(message, content=None,

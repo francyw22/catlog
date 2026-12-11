@@ -13,6 +13,7 @@ import unittest
 import zipfile
 from unittest.mock import AsyncMock, Mock, patch
 from catlog.delivery import prepare_delivery, FOOTER
+from catlog.safe_io import read_regular
 
 ROOT=Path(__file__).resolve().parent.parent
 
@@ -34,7 +35,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             return ok,'test failure'if not ok else None,0.1,'envlog'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'bot_tmp').mkdir()
-            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_delivery':prepare_delivery,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename),Embed=lambda **kw:types.SimpleNamespace(set_footer=lambda **kw:None),HTTPException=RuntimeError),'datetime':datetime,'TIMEOUT':300,'WARN':0,'BAD':0,'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
+            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_delivery':prepare_delivery,'read_regular':read_regular,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename),Embed=lambda **kw:types.SimpleNamespace(set_footer=lambda **kw:None),HTTPException=RuntimeError),'datetime':datetime,'TIMEOUT':300,'WARN':0,'BAD':0,'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
             exec(compile(ast.Module(body=[worker],type_ignores=[]),'worker-only','exec'),ns)
             with patch('catlog.delivery.prepare_output',side_effect=lambda data,status:data):
                 with self.assertRaises(Finished):await ns['worker']()
@@ -90,7 +91,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             '_reserve_job':AsyncMock(return_value=True),
             '_source_of':AsyncMock(return_value=(b'print(1)','input.lua','')),
             'is_zip':lambda _:False,'select_engine':lambda _:'envlog',
-            'engine_problem':lambda:None,'known_input':lambda _:False,'run_job':AsyncMock(return_value=result),
+            'engine_problem':lambda:None,'known_input':lambda _:False,'can_recover_without_runtime':lambda _:False,'run_job':AsyncMock(return_value=result),
             '_delivery_payload':lambda r:prepare_delivery(r.output,r.status,ok=r.ok),'protected_name':lambda _:False,
             '_result_embed':lambda *args:object(),'_result_files':result_files,
             '_send_archive_extras':AsyncMock(),

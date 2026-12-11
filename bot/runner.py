@@ -23,6 +23,7 @@ from pathlib import Path
 import logging
 
 from catlog.output import payload_has_code
+from catlog.safe_io import read_regular
 from catlog.engines import detect
 from catlog.process_policy import child_environment, validate_engine_args
 
@@ -106,12 +107,20 @@ def _apply_limits(cpu_cap: int):
         _LIMIT_POLICY_REPORTED = True
     def apply():
         import resource
+        def cap(kind, target):
+            # Providers can inherit a lower hard OR soft limit. Never try to
+            # raise either; preexec must not fail merely because our default
+            # budget is higher than the hosting container's permitted budget.
+            soft, hard = resource.getrlimit(kind)
+            finite = [v for v in (soft, hard, target) if v != resource.RLIM_INFINITY]
+            selected = min(finite)
+            resource.setrlimit(kind, (selected, selected))
         if not android:
-            resource.setrlimit(resource.RLIMIT_AS, (4 * 1024 ** 3, 4 * 1024 ** 3))
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_cap, cpu_cap))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (20 * 1024 ** 2, 20 * 1024 ** 2))
+            cap(resource.RLIMIT_AS, 4 * 1024 ** 3)
+        cap(resource.RLIMIT_CPU, cpu_cap)
+        cap(resource.RLIMIT_FSIZE, 20 * 1024 ** 2)
         if not android and container_pids is None:
-            resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+            cap(resource.RLIMIT_NPROC, 64)
     apply.__wrapped_android__ = android
     apply.__wrapped_container_pids__ = container_pids
     return apply
@@ -163,18 +172,11 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
     remaining = max_bytes
     stage_paths = tuple(f'core/misc/stage_{number:03d}.lua' for number in range(1, 9))
     for rel in stage_paths + _DIAGNOSTICS:
-        path = workdir / rel
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            size = path.stat().st_size
-            if size > remaining or size == 0:
-                continue
-            data = path.read_bytes()
-        except OSError:
+        data = _bounded_output(workdir / rel, remaining)
+        if not data:
             continue
         remaining -= len(data)
-        out.append((path.name, data))
+        out.append((Path(rel).name, data))
     return out
 
 
@@ -472,20 +474,7 @@ def engine_available() -> bool:
 
 def _bounded_output(path: Path, maximum: int):
     """Never follow an output symlink or allocate an unbounded result."""
-    import stat
-    try:
-        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-        fd = os.open(path, flags)
-    except FileNotFoundError:
-        return b''
-    except OSError:
-        return None
-    with os.fdopen(fd, 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > maximum:
-            return None
-        data = stream.read(maximum + 1)
-        return data if len(data) <= maximum else None
+    return read_regular(path, maximum)
 
 
 async def _communicate_bounded(proc, maximum=512 * 1024):
@@ -688,14 +677,45 @@ async def run_job(source: bytes, *, timeout: int = 180,
     """
     import time
     started = time.monotonic()
+    if not isinstance(source, bytes) or not 0 < len(source) <= 4 * 1024 * 1024:
+        return JobResult(False, 'input exceeds the configured size limit or is empty', None, '', [], 0.0)
+    if (isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 1800
+            or isinstance(max_output, bool) or not isinstance(max_output, int)
+            or not 1 <= max_output <= 64 * 1024 * 1024):
+        return JobResult(False, 'invalid job resource budget', None, '', [], 0.0)
     if engine in (None, 'envlog', 'generic'):
         audited = await asyncio.to_thread(_audited_result, source, max_output=max_output, started=started)
+        if audited is not None and audited.ok:
+            return audited
+        if engine != 'generic':
+            import json
+            from catlog.public_chain import resolve
+            public_url = ''
+            if audited is not None:
+                try:
+                    audit = json.loads(dict(audited.recovered).get('recovery_audit.json', b'{}'))
+                    public_url = audit.get('public_loader_url', '')
+                except (ValueError, TypeError):
+                    pass
+            # No Lua interpreter or engine service is started on this path.
+            chain = await resolve(source, timeout=max(0, timeout-(time.monotonic()-started)),
+                                  max_output=max_output,
+                                  http_enabled=child_environment(timeout)['CATLOG_HTTP']=='on',
+                                  public_url=public_url, fallback=audited.output if audited else None)
+            if chain is not None:
+                report = json.dumps(chain.metadata, sort_keys=True).encode()
+                extras = [('recovery_audit.json', report)] if len(report)+len(chain.output or b'') <= max_output else []
+                return JobResult(chain.ok, chain.status, chain.output,
+                                 'catlog_result.lua' if chain.output else '', extras, time.monotonic()-started)
         if audited is not None:
             return audited
     selected = detect(source.decode('utf-8', 'replace'))
     if engine == 'generic': selected = 'generic'
     elif selected not in {'orvyn', 'volt', 'generic'}: selected = engine or selected
-    result = await _run_job(source, timeout=timeout, max_output=max_output, name=name,
+    remaining = timeout - (time.monotonic() - started)
+    if remaining <= 0:
+        return JobResult(False, 'execution time limit reached during static recovery', None, '', [], time.monotonic()-started)
+    result = await _run_job(source, timeout=max(1, int(remaining)), max_output=max_output, name=name,
                             engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
                             stellar_post=stellar_post, extra_args=extra_args)
     # A captured loadstring stage may match an audited specimen even when

@@ -96,7 +96,7 @@ class RunnerPolicyTests(unittest.TestCase):
             self.assertIsNone(self.ns['_cgroup_pids_limit']())
 
     def test_provider_limit_preserves_other_caps(self):
-        with patch.object(Path,'is_file',return_value=False),patch.dict(self.ns,{'_cgroup_pids_limit':lambda:512}),patch.object(resource,'setrlimit') as limit:
+        with patch.object(Path,'is_file',return_value=False),patch.dict(self.ns,{'_cgroup_pids_limit':lambda:512}),patch.object(resource,'getrlimit',return_value=(resource.RLIM_INFINITY,resource.RLIM_INFINITY)),patch.object(resource,'setrlimit') as limit:
             self.ns['_apply_limits'](62)()
             calls=[c.args for c in limit.call_args_list]
             self.assertNotIn(resource.RLIMIT_NPROC,[c[0] for c in calls])
@@ -105,7 +105,7 @@ class RunnerPolicyTests(unittest.TestCase):
             self.assertIn((resource.RLIMIT_FSIZE,(20*1024**2,20*1024**2)),calls)
 
     def test_no_verified_limit_keeps_nproc64(self):
-        with patch.object(Path,'is_file',return_value=False),patch.dict(self.ns,{'_cgroup_pids_limit':lambda:None}),patch.object(resource,'setrlimit') as limit:
+        with patch.object(Path,'is_file',return_value=False),patch.dict(self.ns,{'_cgroup_pids_limit':lambda:None}),patch.object(resource,'getrlimit',return_value=(resource.RLIM_INFINITY,resource.RLIM_INFINITY)),patch.object(resource,'setrlimit') as limit:
             self.ns['_apply_limits'](62)()
             self.assertIn((resource.RLIMIT_NPROC,(64,64)),[c.args for c in limit.call_args_list])
 

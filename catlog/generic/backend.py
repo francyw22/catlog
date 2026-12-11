@@ -40,32 +40,9 @@ def quote(value):
     return ''.join(out) + '"'
 
 
-def literal_loader(tokens):
-    """Recognize only a whole chunk consisting of a direct literal loader call.
-
-    This extracts its input; it does NOT assert that loadstring is the stock
-    compiler, validate the embedded language, or execute the resulting function.
-    """
-    ts = list(tokens)
-    while ts and ts[-1].text == ';': ts.pop()
-    if ts and ts[0].text == 'return': ts.pop(0)
-    if not ts or ts[0].text not in ('loadstring', 'load'): return None
-    p = 1
-    if p < len(ts) and ts[p].text == '(':
-        p += 1
-        if p >= len(ts) or ts[p].kind != 'string': return None
-        blob = ts[p].value; p += 1
-        while p + 1 < len(ts) and ts[p].text == '..' and ts[p+1].kind == 'string':
-            blob += ts[p+1].value; p += 2
-            if len(blob) > MAX_BLOB: return None
-        if p >= len(ts) or ts[p].text != ')': return None
-        p += 1
-    elif p < len(ts) and ts[p].kind == 'string':
-        blob = ts[p].value; p += 1
-    else: return None
-    suffix = [t.text for t in ts[p:]]
-    if suffix not in (['(', ')'], ['(', '...', ')']): return None
-    return blob
+# Shared bounded literal-expression extractor. It only extracts data; it does
+# not assume that string/table/loadstring globals have their stock meanings.
+from catlog.static_loaders import literal_loader
 
 
 def looks_like_source(blob):

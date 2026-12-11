@@ -131,14 +131,22 @@ def _spawn(cmd, cwd, timeout, env=None):
 def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
         timeout=100, extra_args=(), lute_bin=None, stellar_post=None):
     """Run the appropriate engine. Returns (ok, reason, took, engine)."""
-    raw_source = in_path.read_bytes()
+    from catlog.safe_io import read_regular
+    raw_source = read_regular(in_path, 4 * 1024 * 1024)
+    if not raw_source:
+        return False, 'input exceeds the configured size limit or is not a regular source file', 0.0, engine or 'envlog'
+    static_only = False
     if engine in (None, 'envlog', 'generic'):
-        from catlog.recovery import recover_source
+        from catlog.recovery import recover_source, can_recover_without_runtime
         try:
             audited = recover_source(raw_source)
         except (ValueError, OSError):
             return False, 'audited recovery unavailable', 0.0, engine or 'envlog'
-        if audited is not None:
+        static_only = can_recover_without_runtime(raw_source)
+        from catlog.public_chain import request_url
+        refresh = bool(engine != 'generic' and child_environment(timeout).get('CATLOG_HTTP') == 'on'
+                       and (request_url(raw_source) or (audited and audited.metadata.get('public_loader_url'))))
+        if audited is not None and not refresh:
             out_path.write_bytes(audited.output)
             return audited.ok, None if audited.ok else audited.status, 0.0, engine or 'envlog'
     src = raw_source.decode('utf-8', errors='ignore')
@@ -155,7 +163,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     if engine not in {'envlog', 'prom', 'orvyn', 'volt', 'generic'}:
         return False, 'unknown engine', 0.0, engine
     lune_path = pathlib.Path(LUNE)
-    if engine == 'envlog':
+    if engine == 'envlog' and not static_only:
         lune_path = pathlib.Path(LUNE)
         # A mobile-only path is often accidentally exported in a PC shell or
         # Docker container. If it is absent, use the bundled runtime only when

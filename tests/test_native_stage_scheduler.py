@@ -29,6 +29,18 @@ FIXTURES={
 FIXTURES.update({'payload_only': ('loadstring(\'local PACKED_ONLY_MARKER = "unused"; print("FIXTURE_OK")\')()', 1), 'unused_chunk': ('local f=loadstring(\'print("NEVER_RUN_PAYLOAD")\'); assert(type(f)=="function"); print("FIXTURE_OK")', 1), 'failed_compile_text': ('local f,e=loadstring("local FAILED_COMPILE_FRAGMENT = ;"); assert(f==nil and type(e)=="string"); print("FIXTURE_OK")', 1), 'literal_text': ('print(\'literal loadstring("keep this string")\'); print("FIXTURE_OK")', 0)})
 
 
+# Serialization is observation, not an implicit call to user code.
+FIXTURES.update({
+    'unused_chunk_assert': ('local f=assert(loadstring(\'print("NEVER_RUN_PAYLOAD")\')); assert(type(f)=="function"); print("FIXTURE_OK")', 1),
+    'function_argument': ('local hits=0; local function unused() hits+=1; print("NEVER_RUN_PAYLOAD") end; print(unused); assert(hits==0); print("FIXTURE_OK")', 0),
+    'assert_function': ('local hits=0; local function unused() hits+=1; print("NEVER_RUN_PAYLOAD") end; assert(unused); assert(hits==0); print("FIXTURE_OK")', 0),
+    'warn_function': ('local hits=0; local function unused() hits+=1; warn("NEVER_RUN_PAYLOAD") end; warn(unused); assert(hits==0); print("FIXTURE_OK")', 0),
+    'nil_print_arguments': ('print("FIRST",nil,"LAST"); warn(nil,"WARN_LAST"); print("FIXTURE_OK")', 0),
+    'function_table': ('local hits=0; print({callback=function() hits+=1; print("NEVER_RUN_PAYLOAD") end}); assert(hits==0); print("FIXTURE_OK")', 0),
+    'remote_function_argument': ('local hits=0; game:GetService("ReplicatedStorage"):WaitForChild("Recorder"):FireServer(function() hits+=1; print("NEVER_RUN_PAYLOAD") end); assert(hits==0); print("FIXTURE_OK")', 0),
+})
+
+
 @unittest.skipUnless(os.environ.get('CATLOG_RUN_NATIVE_STAGE_TESTS')=='1','native synthetic-fixture tests are opt-in')
 class NativeStageSchedulerTests(unittest.TestCase):
     def test_synthetic_stage_fixtures(self):
@@ -49,6 +61,9 @@ class NativeStageSchedulerTests(unittest.TestCase):
                 self.assertNotRegex(trace,r'(?m)^\s*local\s+cat_[0-9]+(?:,\s*__lerr_cat_[0-9]+)?\s*=\s*loadstring\s*\(')
                 for marker in ('PACKED_ONLY_MARKER','NEVER_RUN_PAYLOAD','FAILED_COMPILE_FRAGMENT'):
                     self.assertNotIn(marker,trace)
+                if name=='nil_print_arguments':
+                    self.assertIn('print("FIRST", nil, "LAST")',trace)
+                    self.assertIn('warn(nil, "WARN_LAST")',trace)
                 if name=='literal_text':
                     self.assertIn('keep this string',trace)
                     self.assertIn('loadstring',trace)

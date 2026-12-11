@@ -33,6 +33,24 @@ def failure_reason(status: str = '', raw: bytes = b'', *, bootstrap_only=False) 
         return 'execution time limit reached (' + match[1].decode('ascii') + 's)'
     if any(word in status for word in ('timeout', 'timed out', 'ran out of time', 'time budget', 'time limit')):
         return 'execution time limit reached'
+    if 'key verification' in status:
+        return 'the next stage requires key verification; game-specific source was not recovered'
+    if 'loader chain cycle' in status:
+        return 'a repeated loader stage was detected; recovery stopped to prevent a loop'
+    if 'loader chain depth' in status:
+        return 'the loader chain depth limit was reached'
+    if 'public https stage' in status:
+        return 'the next public HTTPS stage could not be downloaded'
+    if 'could not be decoded safely' in status:
+        return 'the downloaded stage could not be decoded safely'
+    if 'http response was not lua' in status:
+        return 'the server returned non-Lua content instead of the next script'
+    if 'static source recovered;' in status:
+        return 'static source was recovered but runtime behavior and final payload completeness were not verified'
+    if 'invalid job resource budget' in status:
+        return 'the configured job resource budget is invalid'
+    if 'input exceeds' in status:
+        return 'the input is empty, unsafe, or exceeds the configured size limit'
     if 'compilation failed' in status or 'syntax error' in status:
         return 'script compilation failed'
     if 'dispatcher' in status:

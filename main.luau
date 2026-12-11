@@ -4109,30 +4109,15 @@ local function ser(val, depth, seen, inline)
     elseif t == "boolean" then
         return _tostring(val)
     elseif t == "function" then
-        if depth > 0 then
-            -- Table members are data, not callbacks to invoke while printing.
-            -- Running them changes script state and can create fake tasks.
-            if not st.function_body_unobserved then
-                st.function_body_unobserved = true
-                _print("FUNCTION BODY NOT OBSERVED: trace is incomplete")
-            end
-            return "function(...) --[[ body not observed ]] end"
+        -- Formatting a value is never an invocation. In particular,
+        -- assert(loadstring(...)), print(fn) and remote arguments must not
+        -- execute callbacks or compiled chunks merely to guess their bodies.
+        -- Real task/event execution is handled by the explicit schedulers.
+        if not st.function_body_unobserved then
+            st.function_body_unobserved = true
+            _print("FUNCTION BODY NOT OBSERVED: trace is incomplete")
         end
-        local saved_len = #st.out
-        _pcall(val)
-        local new_lines = {}
-        for i = saved_len + 1, #st.out do
-            table.insert(new_lines, table.remove(st.out, saved_len + 1))
-        end
-        if #new_lines > 0 then
-            local indented = {}
-            for _, line in _ipairs(new_lines) do
-                table.insert(indented, "    " .. line)
-            end
-            return "function(...)\n" .. table.concat(indented, "\n") .. "\nend"
-        else
-            return "function(...)\nend"
-        end
+        return "function(...) --[[ body not observed ]] end"
     elseif t == "table" then
         if isproxy(val) then
             local reg = st.reg[val]
@@ -17927,40 +17912,25 @@ require = function(weird_input_arg)
     return cursed_proxy_guy
 end
 print = function(...)
-    local args = { ... }
+    local args = _pack(...)
     local parts = {}
 
     local function is_G_table(val)
-        return val == _G or (st and (val == st._renv_G or val == st._renv or val == st._user_shared_global))
+        return _type(val) == "table" and (val == _G or (st and (val == st._renv_G or val == st._renv or val == st._user_shared_global)))
     end
 
-    if #args == 1 and is_G_table(args[1]) then
+    if args.n == 1 and is_G_table(args[1]) then
         _print(args[1])
         out("print(_G)")
         return
     end
     -- Mirror real prints to the real console so user output is visible
     -- in the terminal (the dump keeps its own trace of every print).
-    if #args > 0 and args[1] ~= nil and _type(args[1]) ~= "function" then
-        _print(_unpack(args))
+    if args.n > 0 and args[1] ~= nil and _type(args[1]) ~= "function" then
+        _print(_unpack(args, 1, args.n))
     end
-    if
-        #args == 0
-        or (#args == 1 and (args[1] == nil or _type(args[1]) == "function"))
-    then
-        local l, line_code = get_current_script_line()
-        if l and line_code then
-            local inner = line_code:match("print%s*(%b())")
-            if inner then
-                inner = inner:sub(2, -2)
-                if inner:match("%S") then
-                    out(string.format("print(%s)", inner))
-                    return
-                end
-            end
-        end
-    end
-    for _, v in _ipairs(args) do
+    for i = 1, args.n do
+        local v = args[i]
         if is_G_table(v) then
             table.insert(parts, "_G")
         elseif isproxy(v) then
@@ -17972,30 +17942,15 @@ print = function(...)
     out(string.format("print(%s)", table.concat(parts, ", ")))
 end
 warn = function(...)
-    local args = { ... }
+    local args = _pack(...)
     local parts = {}
 
     local function is_G_table(val)
-        return val == _G or (st and (val == st._renv_G or val == st._renv or val == st._user_shared_global))
+        return _type(val) == "table" and (val == _G or (st and (val == st._renv_G or val == st._renv or val == st._user_shared_global)))
     end
 
-    if
-        #args == 0
-        or (#args == 1 and (args[1] == nil or _type(args[1]) == "function"))
-    then
-        local l, line_code = get_current_script_line()
-        if l and line_code then
-            local inner = line_code:match("warn%s*(%b())")
-            if inner then
-                inner = inner:sub(2, -2)
-                if inner:match("%S") then
-                    out(string.format("warn(%s)", inner))
-                    return
-                end
-            end
-        end
-    end
-    for _, v in _ipairs(args) do
+    for i = 1, args.n do
+        local v = args[i]
         if is_G_table(v) then
             table.insert(parts, "_G")
         else
