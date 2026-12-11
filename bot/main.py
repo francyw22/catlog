@@ -379,9 +379,8 @@ def register(b: CatLogBot) -> None:
         b.busy.add(ctx.author.id)
         try:
             async with b.sem:
-                thinking = await ctx.reply(embed=ui.embed(
-                    "Running CatLog…", f"`{source_name}` · "
-                    f"{ui.human_bytes(len(source))} · usually a few seconds."))
+                # Start work immediately: progress embeds add a Discord round
+                # trip before execution and another deletion after delivery.
                 result = await run_job(source, timeout=b.cfg.job_timeout,
                                       max_output=b.cfg.max_output_bytes,
                                       name=source_name if "." in source_name else "input.lua",
@@ -390,46 +389,20 @@ def register(b: CatLogBot) -> None:
                 # dumps; do not block unrelated Discord jobs on the event loop.
                 payload = await asyncio.to_thread(_delivery_payload, result)
                 extras = [(name, blob) for name, blob in extras if not protected_name(name)]
-                embed = _result_embed(result, source_name, b.cfg)
-                if extras:
-                    embed.add_field(
-                        name="From the same zip",
-                        value=ui.clip("\n".join(f"• `{n}`" for n, _ in extras), 1024),
-                        inline=False)
-                if skipped:
-                    embed.add_field(
-                        name="Not read",
-                        value=ui.clip("\n".join(f"• {s}" for s in skipped[:6]), 1024),
-                        inline=False)
-                if payload:
-                    try:
-                        files = _result_files(payload, result.output_name or "catlog_result.lua")
-                    except ValueError:
-                        await thinking.edit(embed=ui.embed(
-                            "Output too large to attach",
-                            "The output needs more than ten attachment parts; no complete file was sent.",
-                            colour=ui.WARN))
-                        return
-                    # Discord allows 10 files per message. Do not silently
-                    # discard entries that do not fit in the first batch.
-                    room = max(0, 10 - len(files))
-                    for name, blob in extras[:room]:
-                        files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
-                    remaining_extras = extras[room:]
-                    # An attached partial result is not a success claim. Keep
-                    # diagnostics internal and send no status text with files.
-                    content = None
-                    await ctx.reply(content=content, files=files, mention_author=False)
-                    await _send_archive_extras(ctx, remaining_extras)
-                    await thinking.delete()
-                else:
-                    await _send_archive_extras(ctx, extras)
-                    # No primary result: do not replace the removed ZIP with
-                    # additional recovered-stage attachments.
-                    if extras:
-                        await thinking.delete()
-                    else:
-                        await thinking.edit(embed=embed)
+                try:
+                    files = _result_files(payload, result.output_name or "catlog_result.lua")
+                except ValueError:
+                    diagnostic = prepare_delivery(None, "output exceeds the configured size limit", ok=False)
+                    await ctx.reply(content=None, files=_result_files(diagnostic, "catlog_result.lua"), mention_author=False)
+                    return
+                # Input-ZIP extras retain their existing handling. Generated
+                # stage/audit archives remain internal and are never sent.
+                room = max(0, 10 - len(files))
+                for name, blob in extras[:room]:
+                    files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
+                await ctx.reply(content=None, files=files, mention_author=False)
+                if extras[room:]:
+                    await _send_archive_extras(ctx, extras[room:])
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()

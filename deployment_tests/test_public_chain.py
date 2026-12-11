@@ -10,7 +10,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from catlog.public_chain import resolve, key_gate
+from catlog.public_chain import resolve
 from catlog.script_http import ScriptHTTPBroker
 from catlog.delivery import prepare_delivery
 from catlog import recovery
@@ -74,23 +74,29 @@ class ChainTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.output)
         self.assertIn('not Lua',result.status)
 
-    async def test_key_gate_never_executes_or_delivers_stub_keys(self):
-        stub='local _LP_CONFIG={SCRIPT_ID="fixture",RUNNER_KEY_PROMPT="1",RUNNER_KEY="DUMMY_PRIVATE_KEY"};print("stub")'
-        result,fetch=await self.resolve([reply(stub)],fallback=b'print("retained source")')
-        self.assertEqual(result.output,b'print("retained source")')
-        self.assertIn('key verification',result.status)
+    async def test_public_config_is_processed_without_product_specific_filter(self):
+        stub='local _LP_CONFIG={SCRIPT_ID="fixture",RUNNER_KEY_PROMPT="1",RUNNER_KEY="DUMMY_PUBLIC_CONFIG"};print("stub")'
+        result,fetch=await self.resolve([reply(stub)],fallback=b'print("older source")')
+        self.assertEqual(result.output,stub.encode())
+        self.assertFalse(result.ok)
+        self.assertIn('static source recovered;',result.status)
+        self.assertNotIn('key verification',result.status)
         delivered=prepare_delivery(result.output,result.status,ok=False)
-        self.assertNotIn(b'DUMMY_PRIVATE_KEY',delivered)
-        self.assertTrue(delivered.rstrip().endswith(b'game-specific source was not recovered'))
+        self.assertIn(b'_LP_CONFIG',delivered)
+        self.assertIn(b'completeness were not verified',delivered)
         self.assertEqual(fetch.await_count,1)
 
-    async def test_key_gate_without_previous_source_only_diagnostic(self):
-        result,_=await self.resolve([reply('local _LP_CONFIG={SCRIPT_ID="x",KEY_FLOW_URL="https://example.com/key"}')])
-        self.assertIsNone(result.output)
-        self.assertIn('key verification',result.status)
+    async def test_key_flow_url_is_source_data_not_a_request_instruction(self):
+        stub='local _LP_CONFIG={SCRIPT_ID="x",KEY_FLOW_URL="https://example.com/key"}'
+        result,fetch=await self.resolve([reply(stub)])
+        self.assertEqual(result.output,stub.encode())
+        self.assertFalse(result.ok)
+        self.assertEqual(fetch.await_count,1)
 
-    async def test_generic_key_comment_does_not_block_real_code(self):
-        self.assertFalse(key_gate(b'-- key verification\nprint(1)'))
+    async def test_comment_mentioning_keys_keeps_original_source(self):
+        raw='-- key verification\nprint(1)'
+        result,_=await self.resolve([reply(raw)])
+        self.assertEqual(result.output,raw.encode())
 
     async def test_http_off_never_fetches(self):
         with patch.object(ScriptHTTPBroker,'perform',AsyncMock())as fetch:

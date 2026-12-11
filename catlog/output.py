@@ -61,9 +61,13 @@ def format_trace(data: bytes) -> bytes:
     """Format long, non-binary trace lines with StyLua, or retain input on failure.
 
     This is presentation only; static/verbatim loaders must not pass here.
+    Disabled by default for immediate delivery. Set CATLOG_FORMAT_OUTPUT=on
+    to explicitly opt into the external formatter's bounded extra work.
     Bounded size and timeout keep Discord delivery responsive. StyLua's
     --verify checks its own AST round-trip, not program equivalence.
     """
+    if os.environ.get("CATLOG_FORMAT_OUTPUT", "off").strip().lower() != "on":
+        return data
     if len(data) > 512 * 1024 or b"\x00" in data:
         return data
     if not any(len(line) > 160 and not line.lstrip().startswith(b"buffer.writestring(")

@@ -111,7 +111,8 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(FOOTER.encode(),data)
             self.assertNotIn(b'unchanged Lua result',data)
         self.assertEqual(attachments[0]['files'][0].filename,'result.lua')
-        thinking.delete.assert_awaited_once()
+        send.assert_awaited_once()
+        thinking.delete.assert_not_awaited()
         thinking.edit.assert_not_awaited()
         self.assertEqual(bot.busy,set())
 

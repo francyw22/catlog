@@ -115,6 +115,11 @@ def strip_unused_packed_prefix(raw: bytes) -> tuple[bytes, bool, bool]:
     If a buffer identifier is used anywhere else, retain the declaration.
     Return (remaining trace, prefix removed, remaining code exists).
     """
+    # A removable declaration MUST contain these identifiers. Most clean
+    # traces do not; a bytes search avoids constructing hundreds of thousands
+    # of tokens just to discover that no packed buffer prefix exists.
+    if b'buffer' not in raw or b'fromstring' not in raw:
+        return raw, False, payload_has_code(raw)
     try:
         from catlog.generic.lexer import tokenize
         source = raw.decode('utf-8')

@@ -35,6 +35,11 @@ def _hash(data):
 def _unwrap(raw):
     current = raw
     for _ in range(MAX_DEPTH):
+        # A chunk beginning with a declaration/statement cannot be a whole
+        # literal compiler invocation. Avoid tokenizing it twice; the final
+        # source-candidate check still validates its lexical structure.
+        if re.match(rb'\s*(?:local|function|if|for|while|repeat|do|print|warn|game|workspace|getgenv)\b', current):
+            break
         tokens = tokenize(current.decode('utf-8-sig'))
         url = http_loader(tokens)
         if url is not None:
@@ -59,15 +64,6 @@ def request_url(source):
         return None
 
 
-def key_gate(raw):
-    # Recognize a concrete public runner stub, not a comment mentioning keys.
-    text = raw[:32768].decode('utf-8', 'ignore')
-    return bool(re.search(r'\blocal\s+_LP_CONFIG\s*=\s*\{', text)
-                and re.search(r'\bSCRIPT_ID\s*=', text)
-                and (re.search(r'\bRUNNER_KEY_PROMPT\s*=\s*["\']?1', text)
-                     or re.search(r'\bKEY_FLOW_URL\s*=\s*["\']https://', text)))
-
-
 def _source_candidate(raw):
     if not raw or b'\x00' in raw or script_body_error(raw):
         return False
@@ -87,7 +83,7 @@ async def resolve(source: bytes, *, timeout: float, max_output: int,
     """Return None unless input is an explicitly recognized linear loader.
 
     A public_url is allowed only for a caller-authenticated audited profile.
-    Incomplete results retain the last meaningful source, never an auth stub.
+    Incomplete results retain readable source without product-specific filters.
     """
     if not isinstance(source, bytes) or not 0 < len(source) <= MAX_INPUT:
         return None
@@ -136,8 +132,6 @@ async def resolve(source: bytes, *, timeout: float, max_output: int,
             return finish('loader chain cycle detected; source recovery stopped')
         seen_bodies.add(digest)
         metadata['stages'].append({'bytes':len(raw),'sha256':digest})
-        if key_gate(raw):
-            return finish('key verification is required by the next stage; game source was not recovered')
         if script_body_error(raw):
             return finish('the HTTP response was not Lua source; source recovery stopped')
         try:
@@ -155,8 +149,6 @@ async def resolve(source: bytes, *, timeout: float, max_output: int,
             else:
                 current = raw
             current, next_url = _unwrap(current)
-            if key_gate(current):
-                return finish('key verification is required by the next stage; game source was not recovered')
             if next_url:
                 url = next_url
                 continue
