@@ -287,7 +287,7 @@ async def _send_static_artifacts(ctx, recovered):
                 archive.writestr(name, blob)
     archive_buffer.seek(0)
     await ctx.reply(content=None,
-                    file=discord.File(archive_buffer, filename=random_name('static_artifacts.zip')),
+                    file=discord.File(archive_buffer, filename=random_name('recovered_artifacts.zip')),
                     mention_author=False)
 
 
@@ -436,7 +436,7 @@ def register(b: CatLogBot) -> None:
                     content = None
                     await ctx.reply(content=content, files=files, mention_author=False)
                     await _send_archive_extras(ctx, remaining_extras)
-                    if result.status.startswith('Generic static partial:') and result.recovered:
+                    if result.recovered:
                         await _send_static_artifacts(ctx, result.recovered)
                     await thinking.delete()
                 else:

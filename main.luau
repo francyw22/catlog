@@ -17849,6 +17849,21 @@ loadstring = function(code, cname)
     if code:find("%z") then
         return nil, "binary bytecode is not supported"
     end
+    -- Retain unique text stages before compiling or invoking them. This does
+    -- not bypass checks, execute extra branches, or assert complete recovery.
+    st._stage_seen = st._stage_seen or {}
+    st._stage_count = st._stage_count or 0
+    st._stage_bytes = st._stage_bytes or 0
+    if #code > 0 and #code <= 2 * 1024 * 1024 and st._stage_count < 8
+        and st._stage_bytes + #code <= 4 * 1024 * 1024 and not st._stage_seen[code] then
+        local number = st._stage_count + 1
+        local saved = _pcall(fs.writeFile, string.format("core/misc/stage_%03d.lua", number), code)
+        if saved then
+            st._stage_seen[code] = true
+            st._stage_count = number
+            st._stage_bytes = st._stage_bytes + #code
+        end
+    end
     local env = st._script_env or st.sandbox or _G
     -- Do not rewrite loops inside dynamically loaded source: that changes
     -- its behaviour and can silently fake the result of a protection check.

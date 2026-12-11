@@ -161,7 +161,8 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
     """Diagnostic artifacts the engine wrote next to its result, bounded."""
     out: list[tuple[str, bytes]] = []
     remaining = max_bytes
-    for rel in _DIAGNOSTICS:
+    stage_paths = tuple(f'core/misc/stage_{number:03d}.lua' for number in range(1, 9))
+    for rel in stage_paths + _DIAGNOSTICS:
         path = workdir / rel
         if path.is_symlink() or not path.is_file():
             continue
@@ -205,6 +206,13 @@ async def _run_job(source: bytes, *, timeout: int = 180,
     started = time.monotonic()
     workdir = Path(tempfile.mkdtemp(prefix="catlog_job_"))
     http_broker = None
+
+    def finish(ok, status, output, output_name):
+        remaining = max(0, max_output - len(output or b""))
+        recovered = _read_recovered(workdir, remaining)
+        return JobResult(ok, status, output, output_name, recovered,
+                         time.monotonic() - started)
+
     try:
         safe_name = _safe_name(name)
         input_path = workdir / safe_name
@@ -267,8 +275,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
             if isinstance(exc, asyncio.CancelledError):
                 raise
             data = _bounded_output(output_path, max_output)
-            return JobResult(False, "the engine ran out of time", data, "result.lua", [],
-                             time.monotonic() - started)
+            return finish(False, "the engine ran out of time", data, "result.lua")
         exit_diagnostic = _failure_diagnostic(engine, proc.returncode, out, err)
         stdout_text = out.decode("utf-8", "replace")
         stderr_text = err.decode("utf-8", "replace")
@@ -276,58 +283,41 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         reason = _failure_reason(stdout_text, stderr_text)
         data = _bounded_output(output_path, max_output)
         if data is None:
-            return JobResult(False, "output exceeds the configured limit or is not a regular file",
-                             None, "", [], time.monotonic() - started)
+            return finish(False, "output exceeds the configured limit or is not a regular file", None, "")
         if proc.returncode:
-            return JobResult(False,
-                             reason or status or exit_diagnostic,
-                             data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
+            return finish(False, reason or status or exit_diagnostic, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         # A script that never compiled is not a dump. Aspect writes the load
         # failure itself into the dump as a `CRASH IN LOADSTR` line (followed
         # by a `terminated` note), so the engine's exit code alone cannot tell
         # a failed load from a real trace.
         if b"CRASH IN LOADSTR" in data:
-            return JobResult(False, "script compilation failed", None, "", [],
-                             time.monotonic() - started)
+            return finish(False, "script compilation failed", None, "")
         if re.search(rb"(?m)^\s*-- (?:timed out after|terminated |file size limit)", data):
-            return JobResult(False, "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [],
-                             time.monotonic() - started)
+            return finish(False, "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         # A script whose coroutine died on a runtime error is likewise not a
         # success: the engine exits 0 and can still save a partial trace, so
         # the exit code can't tell it from a clean run. The reason from the
         # COROUTINE ERROR line is the user-facing status.
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
         if any(line.startswith("STATIC LOADER ONLY: an HTTP request was not executed;") for line in diagnostics):
-            return JobResult(False, "static loader recovered; an HTTP request was not executed and the result is incomplete",
-                             data if len(data) <= max_output and payload_has_code(data) else None,
-                             "result.lua", [], time.monotonic() - started)
+            return finish(False, "static loader recovered; an HTTP request was not executed and the result is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         if any(line.strip().startswith(("COROUTINE ERROR:", "TASK COROUTINE ERROR:",
                                        "TASK LIMIT REACHED:", "FUNCTION BODY NOT OBSERVED:",
                                        "REPEAT LIMIT REACHED:", "UNSUPPORTED DEBUG API:",
                                        "UNSUPPORTED MOCK API:", "SIGNAL CALLBACK ERROR:",
                                        "SIMULATED BACKEND API:", "SIMULATED ENGINE API:",
                                        "ENGINE STEP LIMIT REACHED:")) for line in diagnostics):
-            return JobResult(False, reason or "execution stopped; the trace is incomplete",
-                             data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [], time.monotonic() - started)
+            return finish(False, reason or "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         if any(line.strip().startswith("UNVERIFIED PACKED TRACE:") for line in diagnostics):
-            return JobResult(False, "packed source: trace completeness could not be verified",
-                             data if len(data) <= max_output and payload_has_code(data) else None,
-                             "result.lua", [], time.monotonic() - started)
+            return finish(False, "packed source: trace completeness could not be verified", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         if reason and reason.startswith("script error:"):
-            return JobResult(False, reason, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua", [],
-                             time.monotonic() - started)
+            return finish(False, reason, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         if len(data) > max_output:
-            return JobResult(False,
-                             f"output is larger than the {max_output // (1024 * 1024)} MB limit",
-                             None, "", [], time.monotonic() - started)
+            return finish(False, f"output is larger than the {max_output // (1024 * 1024)} MB limit", None, "")
         payload = data                        # in memory from here on
-        recovered = _read_recovered(workdir, max_output)
         if not payload_has_code(payload):
-            return JobResult(False,
-                             reason or "no executable script code was observed; no dump produced",
-                             None, "", recovered, time.monotonic() - started)
-        return JobResult(True, "finished", payload, "catlog_result.lua",
-                          recovered, time.monotonic() - started)
+            return finish(False, reason or "no executable script code was observed; no dump produced", None, "")
+        return finish(True, "finished", payload, "catlog_result.lua")
     finally:
         try:
             if http_broker is not None:

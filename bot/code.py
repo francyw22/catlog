@@ -39,6 +39,24 @@ def _looks_like_lua(text: str) -> bool:
     return bool(re.search(r"\b(local|function|return|print|game|task|while|for|if)\b", text))
 
 
+def plain_code(content: str, prefix: str = ".") -> str:
+    """Keep bare Lua command bodies intact, including key setup before a URL.
+
+    This recognizes source syntax only; it never evaluates the text. A raw URL,
+    Markdown link, or ordinary prose remains on the existing URL/input path.
+    """
+    text = (content or "").strip()
+    if prefix and text.startswith(prefix):
+        parts = text.split(None, 1)
+        text = parts[1] if len(parts) > 1 else ""
+    if re.match(r"^(?:local\s|return\b|(?:getgenv|getrenv|getfenv)\s*\(|"
+                r"(?:_G|shared)\s*[.\[]|game\s*[:.]|"
+                r"(?:loadstring|load|print|warn|pcall|xpcall)\s*[(\"']|"
+                r"[A-Za-z_]\w*(?:\.\w+)+\s*=)", text):
+        return text
+    return ""
+
+
 def extract_code(content: str, prefix: str = ".") -> str:
     """The script inside ``content``, or '' when there is none.
 
@@ -64,6 +82,10 @@ def extract_code(content: str, prefix: str = ".") -> str:
         # the biggest block is the script; a tiny one is usually an example in prose
         blocks.sort(key=len, reverse=True)
         return blocks[0] if len(blocks[0]) >= MIN_CODE else ""
+
+    bare = plain_code(text, "")
+    if bare:
+        return bare
 
     inline = [m.strip() for m in INLINE.findall(text) if m.strip()]
     if inline:

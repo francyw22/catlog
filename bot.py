@@ -15,7 +15,7 @@ import aiohttp
 import discord
 
 import router
-from bot.code import extract_code, FENCE, INLINE
+from bot.code import extract_code, plain_code, FENCE, INLINE
 from bot.fetch import fetch as safe_fetch, find_urls, script_body_error
 from catlog.output import brand_lua, format_trace, prepare_output, random_name, payload_has_code
 from catlog.file_policy import protected_name, protected_url
@@ -149,7 +149,7 @@ async def gather_jobs(message) -> list[dict]:
             if key not in seen:
                 seen.add(key)
                 jobs.append({"name": "pasted.lua", "att": None, "url": None, "code": code})
-        outside_code = INLINE.sub("", FENCE.sub("", text))
+        outside_code = "" if code and plain_code(text) else INLINE.sub("", FENCE.sub("", text))
         for url in find_urls(outside_code):
             url = url.rstrip(".,)`'\"")
             if url in CMD_ENGINE or url in seen or protected_url(url):
@@ -207,19 +207,22 @@ async def worker():
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
-            # All dump engines and input types use the same result format.
+            # Preserve both observed output and captured dynamic stages.
+            files = []
             if (out_path.is_file() and out_path.stat().st_size > 0
                     and (used != "envlog" or payload_has_code(out_path.read_bytes()))):
                 raw = out_path.read_bytes()
                 data = await asyncio.to_thread(
                     prepare_output, raw, reason if not ok else ""
                 ) if used == "envlog" else brand_lua(await asyncio.to_thread(format_trace, raw))
-                out_name = random_name("result.lua")
-                # Deliver existing output only; partial status stays internal.
-                content = None
-                with io.BytesIO(data) as fh:
-                    await safe_reply(message, content=content,
-                                     file=discord.File(fh, filename=out_name))
+                files.append(discord.File(io.BytesIO(data), filename=random_name("result.lua")))
+            archive_path = out_path.with_suffix('.artifacts.zip')
+            if (not archive_path.is_symlink() and archive_path.is_file()
+                    and 0 < archive_path.stat().st_size <= 8 * 1024 * 1024 + 65536):
+                files.append(discord.File(io.BytesIO(archive_path.read_bytes()),
+                                          filename=random_name('recovered_artifacts.zip')))
+            if files:
+                await safe_reply(message, content=None, files=files)
                 await unreact(message, "⏳")
             else:
                 # There is nothing to attach: do not claim an output exists.
@@ -247,7 +250,7 @@ async def worker():
         finally:
             if not status_task.done():
                 status_task.cancel()
-            for p in (in_path, out_path):
+            for p in (in_path, out_path, out_path.with_suffix(".artifacts.zip")):
                 try: p.unlink()
                 except OSError: pass
             queue.task_done()

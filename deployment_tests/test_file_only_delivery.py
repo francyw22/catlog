@@ -9,13 +9,14 @@ import tempfile
 import time
 import types
 import unittest
+import zipfile
 from unittest.mock import AsyncMock, Mock
 
 ROOT=Path(__file__).resolve().parent.parent
 
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
-    async def exercise_worker(self, ok):
+    async def exercise_worker(self, ok, artifacts=False, trace=True):
         source=ast.parse((ROOT/'bot.py').read_text())
         worker=next(n for n in source.body if isinstance(n,ast.AsyncFunctionDef)and n.name=='worker')
         class Finished(Exception):pass
@@ -23,16 +24,26 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         queue=types.SimpleNamespace(get=AsyncMock(side_effect=[{'message':message,'name':'pasted.lua'},Finished()]),task_done=Mock())
         send=AsyncMock()
         def dump(_input,output,_engine):
-            output.write_bytes(b'print("retained fixture")')
+            if trace:
+                output.write_bytes(b'print("retained fixture")')
+            if artifacts:
+                with zipfile.ZipFile(output.with_suffix('.artifacts.zip'),'w')as archive:
+                    archive.writestr('stage_001.lua','return 1')
             return ok,'test failure'if not ok else None,0.1,'envlog'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'bot_tmp').mkdir()
-            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:'result.lua','io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename)),'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
+            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename)),'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
             exec(compile(ast.Module(body=[worker],type_ignores=[]),'worker-only','exec'),ns)
             with self.assertRaises(Finished):await ns['worker']()
             send.assert_awaited_once()
             self.assertIsNone(send.call_args.kwargs['content'])
-            self.assertEqual(send.call_args.kwargs['file'].data,b'print("retained fixture")')
+            files=send.call_args.kwargs['files']
+            self.assertEqual(len(files),int(trace)+int(artifacts))
+            if trace:
+                self.assertEqual(files[0].data,b'print("retained fixture")')
+            if artifacts:
+                self.assertEqual(files[-1].filename,'recovered_artifacts.zip')
+                self.assertTrue(files[-1].data.startswith(b'PK'))
             self.assertEqual(list((root/'bot_tmp').iterdir()),[])
 
     async def test_partial_output_is_file_only(self):
@@ -40,6 +51,12 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_success_output_is_file_only(self):
         await self.exercise_worker(True)
+
+    async def test_partial_trace_and_stages_are_file_only(self):
+        await self.exercise_worker(False, artifacts=True)
+
+    async def test_stage_only_delivery_and_archive_cleanup(self):
+        await self.exercise_worker(False, artifacts=True, trace=False)
 
     async def test_static_artifacts_are_file_only(self):
         source=ast.parse((ROOT/'bot/main.py').read_text())
