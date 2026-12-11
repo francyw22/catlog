@@ -17891,15 +17891,14 @@ loadstring = function(code, cname)
     local chunk, e = _loadstr(code, cname or "loadstring", "t", env)
     if chunk and _type(chunk) == "function" then
         _pcall(_setfenv, chunk, env)
-        _pcall_var_count = _pcall_var_count + 1
-        local varName = "cat_" .. _pcall_var_count
-        out(string.format("local %s = loadstring(%q)()", varName, code))
+        -- Compilation is not execution. The stage is retained internally
+        -- above; only effects observed when the caller runs chunk belong in
+        -- the primary output. Serializing code here prepended the packed
+        -- loader and falsely implied that even unused chunks were executed.
         return chunk
     end
-    _pcall_var_count = _pcall_var_count + 1
-    local varName = "cat_" .. _pcall_var_count
     local err_str = _type(e) == "string" and e or (_type(chunk) == "string" and chunk or "compile error")
-    out(string.format("local %s, __lerr_%s = loadstring(%q)", varName, varName, code:sub(1,200)))
+    -- A failed compilation has no executed source to add to the result.
     return nil, err_str
 end
 load = loadstring
