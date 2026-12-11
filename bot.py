@@ -21,6 +21,7 @@ from catlog.output import brand_lua, format_trace, prepare_output, random_name, 
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
 from catlog import daylimit
+from catlog.delivery import prepare_delivery
 
 # ------------------------------------------------------------------ config from .env
 LOG = logging.getLogger("catlog.legacy_bot")
@@ -207,37 +208,25 @@ async def worker():
             ok, reason, took, used = await asyncio.to_thread(
                 _dump_blocking, in_path, out_path, job.get("engine"))
 
-            # Send only the primary Lua result. Recovered artifacts stay internal.
-            files = []
-            if (out_path.is_file() and out_path.stat().st_size > 0
-                    and (used != "envlog" or payload_has_code(out_path.read_bytes()))):
-                raw = out_path.read_bytes()
-                data = await asyncio.to_thread(
-                    prepare_output, raw, reason if not ok else ""
-                ) if used == "envlog" else brand_lua(await asyncio.to_thread(format_trace, raw))
-                files.append(discord.File(io.BytesIO(data), filename=random_name("result.lua")))
-            if files:
-                await safe_reply(message, content=None, files=files)
-                await unreact(message, "⏳")
-            else:
-                # There is nothing to attach: do not claim an output exists.
-                label = f"skipped — took over {TIMEOUT}s" if reason == "timeout" else (reason or "no output was produced")
-                e = discord.Embed(color=WARN if reason == "timeout" else BAD,
-                                  timestamp=datetime.now())
-                e.description = f"**`{name}`**\n{label}"
-                e.set_footer(text="Catmio")
-                await safe_reply(message, embed=e)
-                await unreact(message, "⏳")
-                await react(message, "⏱️" if reason == "timeout" else "❌")
+            # One Lua file: recovered code first, sanitized stop reason last.
+            raw = b""
+            if not out_path.is_symlink() and out_path.is_file():
+                if out_path.stat().st_size <= 8 * 1024 * 1024:
+                    raw = out_path.read_bytes()
+                else:
+                    ok, reason = False, "output exceeds the configured limit"
+            data = await asyncio.to_thread(prepare_delivery, raw, reason or "",
+                                           ok=ok, engine=used)
+            await safe_reply(message, content=None,
+                             files=[discord.File(io.BytesIO(data), filename=random_name("result.lua"))])
+            await unreact(message, "⏳")
 
         except Exception as ex:
             LOG.warning("Job processing failed (%s)", type(ex).__name__)
-            e = discord.Embed(color=BAD, timestamp=datetime.now())
-            e.description = f"**`{name}`**\ncouldn't read or process that — check the bot logs."
-            e.set_footer(text="Catmio")
+            data = prepare_delivery(None, "input could not be read or processed", ok=False)
             try:
-                await safe_reply(message, content=message.author.mention, embed=e,
-                                 mention_author=True)
+                await safe_reply(message, content=None,
+                                 files=[discord.File(io.BytesIO(data), filename=random_name("result.lua"))])
             except discord.HTTPException:
                 pass
             await unreact(message, "⏳")

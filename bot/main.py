@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catlog.output import prepare_output, random_name, brand_lua  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
+from catlog.delivery import prepare_delivery  # noqa: E402
 from catlog.recovery import known_input  # noqa: E402
 from catlog.engines import detect as select_engine  # noqa: E402
 
@@ -257,14 +258,10 @@ async def _send_archive_extras(ctx: commands.Context, extras: list[tuple[str, by
                         files=files, mention_author=False)
 
 
-def _delivery_payload(result: JobResult) -> bytes | None:
-    """Clean tracer comments without rewriting static loader source or invalid bytes."""
-    payload = result.output
-    if not payload:
-        return payload
-    if result.status.startswith(("finished: orvyn", "finished: volt", "Voltfuscator partial:")):
-        return brand_lua(payload)
-    return prepare_output(payload, result.status if not result.ok else "")
+def _delivery_payload(result: JobResult) -> bytes:
+    """Keep recovered code; put a sanitized incompleteness reason at EOF."""
+    engine = 'source' if result.status.startswith(("finished: orvyn", "finished: volt", "Voltfuscator partial:")) else 'envlog'
+    return prepare_delivery(result.output, result.status, ok=result.ok, engine=engine)
 
 
 def _preview_text(payload: bytes) -> str:
@@ -376,7 +373,8 @@ def register(b: CatLogBot) -> None:
         if selected_engine == 'envlog' and not known_input(source):
             problem = engine_problem()
             if problem:
-                await ctx.reply(embed=ui.embed('Engine unavailable', problem, colour=ui.BAD))
+                payload = prepare_delivery(None, problem, ok=False)
+                await ctx.reply(content=None, files=_result_files(payload), mention_author=False)
                 return
         b.busy.add(ctx.author.id)
         try:

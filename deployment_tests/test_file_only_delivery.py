@@ -11,7 +11,8 @@ import time
 import types
 import unittest
 import zipfile
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
+from catlog.delivery import prepare_delivery, FOOTER
 
 ROOT=Path(__file__).resolve().parent.parent
 
@@ -33,19 +34,23 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             return ok,'test failure'if not ok else None,0.1,'envlog'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'bot_tmp').mkdir()
-            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename),Embed=lambda **kw:types.SimpleNamespace(set_footer=lambda **kw:None),HTTPException=RuntimeError),'datetime':datetime,'TIMEOUT':300,'WARN':0,'BAD':0,'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
+            ns={'asyncio':asyncio,'bot':types.SimpleNamespace(wait_until_ready=AsyncMock()),'queue':queue,'time':time,'os':os,'ROOT':root,'fetch_source':AsyncMock(return_value='print("fixture")'),'_dump_blocking':dump,'payload_has_code':lambda data:True,'prepare_delivery':prepare_delivery,'prepare_output':lambda data,status:data,'brand_lua':lambda data:data,'format_trace':lambda data:data,'random_name':lambda name:name,'io':io,'discord':types.SimpleNamespace(File=lambda fh,filename:types.SimpleNamespace(data=fh.getvalue(),filename=filename),Embed=lambda **kw:types.SimpleNamespace(set_footer=lambda **kw:None),HTTPException=RuntimeError),'datetime':datetime,'TIMEOUT':300,'WARN':0,'BAD':0,'safe_reply':send,'unreact':AsyncMock(),'react':AsyncMock(),'LOG':logging.getLogger('delivery-test')}
             exec(compile(ast.Module(body=[worker],type_ignores=[]),'worker-only','exec'),ns)
-            with self.assertRaises(Finished):await ns['worker']()
+            with patch('catlog.delivery.prepare_output',side_effect=lambda data,status:data):
+                with self.assertRaises(Finished):await ns['worker']()
             send.assert_awaited_once()
+            self.assertIsNone(send.call_args.kwargs['content'])
+            self.assertNotIn('embed',send.call_args.kwargs)
+            files=send.call_args.kwargs['files']
+            self.assertEqual(len(files),1)
+            self.assertTrue(files[0].filename.endswith('.lua'))
             if trace:
-                self.assertIsNone(send.call_args.kwargs['content'])
-                files=send.call_args.kwargs['files']
-                self.assertEqual(len(files),1)
-                self.assertEqual(files[0].data,b'print("retained fixture")')
-                self.assertTrue(files[0].filename.endswith('.lua'))
+                self.assertTrue(files[0].data.startswith(b'print("retained fixture")'))
+            if not ok or not trace:
+                self.assertIn(FOOTER.encode(),files[0].data)
             else:
-                self.assertNotIn('files',send.call_args.kwargs)
-                self.assertNotIn('file',send.call_args.kwargs)
+                self.assertEqual(files[0].data,b'print("retained fixture")')
+            self.assertFalse(files[0].data.startswith(b'PK'))
             self.assertEqual(list((root/'bot_tmp').iterdir()),[])
 
     async def test_partial_output_is_file_only(self):
@@ -77,7 +82,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         payload=b'print("unchanged Lua result")' if output else None
         result=types.SimpleNamespace(output=payload,output_name='result.lua',recovered=[
             ('stage_001.lua',b'return 1'),('static_report.json',b'{}')],
-            status='Generic static partial: test' if generic else 'fixture')
+            status='Generic static partial: test' if generic else 'fixture',ok=bool(output and not generic))
         def result_files(blob,name):
             return [types.SimpleNamespace(data=blob,filename=name)]
         ns={'asyncio':asyncio,'time':time,'b':bot,'has_code':lambda _:True,
@@ -86,22 +91,27 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             '_source_of':AsyncMock(return_value=(b'print(1)','input.lua','')),
             'is_zip':lambda _:False,'select_engine':lambda _:'envlog',
             'engine_problem':lambda:None,'known_input':lambda _:False,'run_job':AsyncMock(return_value=result),
-            '_delivery_payload':lambda r:r.output,'protected_name':lambda _:False,
+            '_delivery_payload':lambda r:prepare_delivery(r.output,r.status,ok=r.ok),'protected_name':lambda _:False,
             '_result_embed':lambda *args:object(),'_result_files':result_files,
             '_send_archive_extras':AsyncMock(),
             'ui':types.SimpleNamespace(embed=lambda *args,**kw:object(),human_bytes=str)}
         exec(compile(ast.Module(body=[dump],type_ignores=[]),'alternate-only','exec'),ns)
-        await ns['dump'](ctx)
+        with patch('catlog.delivery.prepare_output',side_effect=lambda data,status:data):
+            await ns['dump'](ctx)
         attachments=[c.kwargs for c in send.await_args_list if 'files' in c.kwargs or 'file' in c.kwargs]
-        self.assertEqual(len(attachments),int(output))
-        if output:
-            self.assertIsNone(attachments[0]['content'])
-            self.assertEqual(len(attachments[0]['files']),1)
-            self.assertEqual(attachments[0]['files'][0].data,payload)
-            self.assertEqual(attachments[0]['files'][0].filename,'result.lua')
-            thinking.delete.assert_awaited_once()
+        self.assertEqual(len(attachments),1)
+        self.assertIsNone(attachments[0]['content'])
+        self.assertEqual(len(attachments[0]['files']),1)
+        data=attachments[0]['files'][0].data
+        if output and not generic:
+            self.assertEqual(data,payload)
+            self.assertNotIn(FOOTER.encode(),data)
         else:
-            thinking.edit.assert_awaited_once()
+            self.assertIn(FOOTER.encode(),data)
+            self.assertNotIn(b'unchanged Lua result',data)
+        self.assertEqual(attachments[0]['files'][0].filename,'result.lua')
+        thinking.delete.assert_awaited_once()
+        thinking.edit.assert_not_awaited()
         self.assertEqual(bot.busy,set())
 
     async def test_alternate_keeps_lua_drops_additional_artifacts(self):

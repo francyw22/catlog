@@ -197,15 +197,8 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
             try:
                 report = json.loads(marker)
                 status = report['status']
-                if not report['ok'] and engine == 'envlog' and report.get('has_output'):
-                    if status.startswith('Generic static partial:'):
-                        pass
-                    elif status.startswith('static loader recovered;'):
-                        status = STATIC_LOADER_ONLY
-                    elif status.startswith('packed source:'):
-                        status = 'Packed source: trace completeness could not be verified.'
-                    else:
-                        status = INCOMPLETE_TRACE
+                # Keep the runner's stop reason, even when a partial trace
+                # exists. Delivery sanitizes it before writing the Lua footer.
                 return bool(report['ok']), None if report['ok'] else status, float(report['seconds']), engine
             except (ValueError, TypeError, KeyError):
                 return False, 'invalid engine result', time.perf_counter() - started, engine
@@ -219,7 +212,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
                 current = out_path.stat()
                 identity = (current.st_ino, current.st_size, current.st_mtime_ns)
                 if current.st_size > 0 and identity != old_output:
-                    return False, INCOMPLETE_TRACE, timeout, engine
+                    return False, "timeout", timeout, engine
             except FileNotFoundError:
                 pass
         return False, "timeout", timeout, engine

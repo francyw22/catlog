@@ -384,7 +384,8 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             detail = re.sub(r'^runtime error:\s*\[string[^\]]*\]:\d+:\s*', '', detail)
             return _classify_script_error(detail)
         if line.startswith("TASK COROUTINE ERROR:"):
-            return "a spawned task failed; the trace is incomplete"
+            classified = _classify_script_error(line.split(":", 1)[1])
+            return classified if classified.startswith("script error:") else "a spawned task failed; the trace is incomplete"
         if line.startswith("SIMULATED ENGINE API:"):
             if not simulation_reason:
                 simulation_reason = "an engine service used local simulation; live behavior is not verified"
@@ -395,7 +396,8 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
         if line.startswith("UNSUPPORTED MOCK API:"):
             return "an unimplemented Roblox API was approximated; the trace is incomplete"
         if line.startswith("SIGNAL CALLBACK ERROR:"):
-            return "an event callback failed; the trace is incomplete"
+            classified = _classify_script_error(line.split(":", 1)[1])
+            return classified if classified.startswith("script error:") else "an event callback failed; the trace is incomplete"
         if line.startswith("TASK LIMIT REACHED:"):
             return "the task limit was reached; the trace is incomplete"
         if line.startswith("FUNCTION BODY NOT OBSERVED:"):

@@ -2,13 +2,14 @@
   "lune": "d3f9b90b02ea2d0461b8a21db648a7f64a5becc80d0c4cf1133843f8cf4f2ba5",
   "lute": "93a37a76e9419079c65f2f5934537520041b201c934ad386eb4087311e32bf57",
   "main.luau": "66c00a6ff685fd87438fe3173191652e28c72728db29ae2efe00dadb4a0d74f7",
-  "bot.py": "0992b11280b198dfa63806b0ac15b5e0894f8cb3c18b7e9ad54331b6e9e6c566",
-  "router.py": "6076d857046c830b7459d1161fed2f0cb5fce8c7f66029cc67cdd0c05498b835",
-  "bot/main.py": "43ccd72af0cba816cbb40ce633747118d5687d4ae8b074906402caef26422871",
-  "bot/runner.py": "67f0d238e0ab9d59c620a885ccd58e736107b85e49c5a107fa77f9442e6ca99a",
+  "bot.py": "289a0b7345970db62b8106026ac0e9d266579c38844ebc10d71948e9fbebf14a",
+  "router.py": "ff63a17804ba2f3e58b15b4fa8db7aef3df5054adb64b7e135ff65b0ae68ca00",
+  "bot/main.py": "ffe1e9095753359c7e7b5d7372a84cc7556be9bba9ec7bffefdd3371484ea64b",
+  "bot/runner.py": "3f24099183b5cd2844e5672860f6b797eb4b0dce86b87b346ff969860a23ab10",
   "catlog/recovery/__init__.py": "1deba06ad7161371c724330029504d1780d2f2cf10089a1cb7cc5de9f213822b",
   "catlog/recovery/payloads/moonveil-sample.lua": "326e0e063f1df9dae40ae9521c2dcb5e889ef48d3ee2890c562f77b37a6b666f",
   "catlog/recovery/payloads/honeylua-sample.lua": "52f1e61dd0fe0da11cdd9d81e3c510c8bf6624feb51cf766a6777b9078151e4e",
   "catlog/recovery/payloads/brnl-dispatcher.lua": "e44d4c5be354e2992464f175174744a1ff3afccc0dabc47d9fd4c1dcb231247b",
-  "catlog/recovery/audit.json": "3d1d17e2411cfd9f43af4290a1c0da898555d53a6c1c9395857fe5282f657c84"
+  "catlog/recovery/audit.json": "3d1d17e2411cfd9f43af4290a1c0da898555d53a6c1c9395857fe5282f657c84",
+  "catlog/delivery.py": "467224c707ca619be8b263c096fbd94e2d2bde17bd0014328e5567cd9b3c8d6f"
 }
