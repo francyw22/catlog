@@ -17,7 +17,7 @@ import discord
 import router
 from bot.code import extract_code, FENCE, INLINE
 from bot.fetch import fetch as safe_fetch, find_urls, script_body_error
-from catlog.output import brand_lua, format_trace, prepare_output, random_name, failure_message, payload_has_code
+from catlog.output import brand_lua, format_trace, prepare_output, random_name, payload_has_code
 from catlog.file_policy import protected_name, protected_url
 from catlog.channel_policy import channel_ids
 from catlog import daylimit
@@ -215,15 +215,8 @@ async def worker():
                     prepare_output, raw, reason if not ok else ""
                 ) if used == "envlog" else brand_lua(await asyncio.to_thread(format_trace, raw))
                 out_name = random_name("result.lua")
-                lines = len(data.splitlines())
-                label = ENGINE_LABEL.get(used, str(used or "engine"))
-                if ok:
-                    content = (f"**`{out_name}`**\n\n"
-                               f"`{label}` · `{lines:,} lines` · "
-                               f"`{len(data)/1024:.1f} KB` · `{took:.2f}s`")
-                else:
-                    failure_text = failure_message(reason)
-                    content = f"**`{out_name}`**\n\n{failure_text}"
+                # Deliver existing output only; partial status stays internal.
+                content = None
                 with io.BytesIO(data) as fh:
                     await safe_reply(message, content=content,
                                      file=discord.File(fh, filename=out_name))

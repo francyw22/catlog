@@ -37,7 +37,7 @@ import discord
 from discord.ext import commands
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from catlog.output import prepare_output, random_name, failure_message, brand_lua  # noqa: E402
+from catlog.output import prepare_output, random_name, brand_lua  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
 from catlog.engines import detect as select_engine  # noqa: E402
@@ -252,7 +252,7 @@ async def _send_archive_extras(ctx: commands.Context, extras: list[tuple[str, by
         batch = extras[start:start + 10]
         files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
                  for name, blob in batch]
-        await ctx.reply(content="Additional files from the archive (unchanged, not dumped):",
+        await ctx.reply(content=None,
                         files=files, mention_author=False)
 
 
@@ -286,7 +286,7 @@ async def _send_static_artifacts(ctx, recovered):
             if Path(name).name == name and not protected_name(name):
                 archive.writestr(name, blob)
     archive_buffer.seek(0)
-    await ctx.reply(content='Static extraction candidates and provenance; not full source recovery.',
+    await ctx.reply(content=None,
                     file=discord.File(archive_buffer, filename=random_name('static_artifacts.zip')),
                     mention_author=False)
 
@@ -431,20 +431,9 @@ def register(b: CatLogBot) -> None:
                     for name, blob in extras[:room]:
                         files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
                     remaining_extras = extras[room:]
-                    if result.ok:
-                        label = {'envlog': 'env logger', 'orvyn': 'orvyn devirtualizer',
-                                 'prom': 'prometheus', 'volt': 'voltfuscator unpacker'}.get(selected_engine, selected_engine)
-                        content = (f"**`{files[0].filename}`**\n\n`{label}` · "
-                                   f"`{len(payload.splitlines()):,} lines` · "
-                                   f"`{len(payload)/1024:.1f} KB` · `{result.seconds:.2f}s`")
-                    else:
-                        content = f"**`{files[0].filename}`**\n\n{failure_message(result.status)}"
-                    if len(files) > 1 and files[0].filename.endswith(".part01"):
-                        content += "\nOrdered .part files must be concatenated to reconstruct the original result."
-                    if skipped:
-                        content += f"\n{len(skipped)} archive entries were not read; check archive limits and filenames."
-                    if remaining_extras:
-                        content += "\nAdditional archive files follow in separate messages."
+                    # An attached partial result is not a success claim. Keep
+                    # diagnostics internal and send no status text with files.
+                    content = None
                     await ctx.reply(content=content, files=files, mention_author=False)
                     await _send_archive_extras(ctx, remaining_extras)
                     if result.status.startswith('Generic static partial:') and result.recovered:
@@ -458,9 +447,12 @@ def register(b: CatLogBot) -> None:
                         files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
                                  for name, blob in result.recovered[:10] if not protected_name(name)]
                         if files:
-                            await ctx.reply(content="Recovered runtime artifacts (not necessarily original source):",
+                            await ctx.reply(content=None,
                                             files=files, mention_author=False)
-                    await thinking.edit(embed=embed)
+                    if result.recovered or extras:
+                        await thinking.delete()
+                    else:
+                        await thinking.edit(embed=embed)
         finally:
             b.busy.discard(ctx.author.id)
             b.cooldown[ctx.author.id] = time.monotonic()
