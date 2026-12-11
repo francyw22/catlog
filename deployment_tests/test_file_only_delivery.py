@@ -86,7 +86,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             status='Generic static partial: test' if generic else 'fixture',ok=bool(output and not generic))
         def result_files(blob,name):
             return [types.SimpleNamespace(data=blob,filename=name)]
-        ns={'asyncio':asyncio,'time':time,'b':bot,'has_code':lambda _:True,
+        ns={'DeliveryTimer':Mock(),'asyncio':asyncio,'time':time,'b':bot,'has_code':lambda _:True,
             '_attachment_of':lambda _:None,'find_url':lambda _:None,
             '_reserve_job':AsyncMock(return_value=True),
             '_source_of':AsyncMock(return_value=(b'print(1)','input.lua','')),
@@ -115,6 +115,8 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         thinking.delete.assert_not_awaited()
         thinking.edit.assert_not_awaited()
         self.assertEqual(bot.busy,set())
+        ns['DeliveryTimer'].return_value.start.return_value.activate.assert_called_once()
+        ns['DeliveryTimer'].return_value.start.return_value.finish_one.assert_called_once_with(True)
 
     async def test_alternate_keeps_lua_drops_additional_artifacts(self):
         await self.exercise_alternate()

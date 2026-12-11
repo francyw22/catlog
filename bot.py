@@ -15,6 +15,7 @@ import aiohttp
 import discord
 
 import router
+from bot.timing import DeliveryTimer
 from bot.code import extract_code, plain_code, FENCE, INLINE
 from bot.fetch import fetch as safe_fetch, find_urls, script_body_error
 from catlog.output import brand_lua, format_trace, prepare_output, random_name, payload_has_code
@@ -188,21 +189,28 @@ async def worker():
     await bot.wait_until_ready()
     pending_send = None
 
-    async def deliver(message, data):
+    async def deliver(message, data, timer=None):
+        delivered = False
         try:
             await safe_reply(message, content=None,
                              files=[discord.File(io.BytesIO(data), filename=random_name("result.lua"))])
+            delivered = True
         except Exception as exc:
             # Never send a second result on upload failure: Discord may have
             # accepted the first request even when its response was lost.
             LOG.warning("Result upload failed (%s)", type(exc).__name__)
         finally:
+            if timer is not None:
+                timer.finish_one(delivered)
             queue.task_done()
 
     try:
         while True:
             job = await queue.get()
             message, name = job["message"], job["name"]
+            timer = job.get("timer")
+            if timer is not None:
+                timer.activate()
             stamp = f"{time.time_ns()}_{os.getpid()}"
             in_rel = f"bot_tmp/{stamp}.lua"
             out_rel = f"bot_tmp/{stamp}_out.lua"
@@ -228,10 +236,12 @@ async def worker():
                 # native engines remain strictly serial on limited hosting.
                 if pending_send is not None:
                     await pending_send
-                pending_send = asyncio.create_task(deliver(message, data))
+                pending_send = asyncio.create_task(deliver(message, data, timer))
                 handed_off = True
             finally:
                 if not handed_off:
+                    if timer is not None:
+                        timer.finish_one(False)
                     queue.task_done()
                 for p in (in_path, out_path, out_path.with_suffix(".artifacts.zip")):
                     try: p.unlink()
@@ -269,11 +279,14 @@ async def enqueue(message, jobs, engine):
     if not allowed:
         await safe_reply(message, daylimit.LIMIT_MESSAGE)
         return
+    timer = DeliveryTimer(lambda text: safe_reply(message, content=text),
+                          jobs=len(jobs), ahead=getattr(queue, '_unfinished_tasks', queue.qsize())).start()
     for j in jobs:
+        j["timer"] = timer
         j["message"] = message
         j["engine"] = engine
         await queue.put(j)
-    # No reaction/queue-message requests compete with result file uploads.
+    # The timer is background-only; no status request is awaited here.
 
 
 class EnginePicker(discord.ui.View):

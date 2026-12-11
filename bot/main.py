@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catlog.output import prepare_output, random_name, brand_lua  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
+from bot.timing import DeliveryTimer
 from catlog.delivery import prepare_delivery  # noqa: E402
 from catlog.recovery import known_input, can_recover_without_runtime  # noqa: E402
 from catlog.engines import detect as select_engine  # noqa: E402
@@ -345,67 +346,75 @@ def register(b: CatLogBot) -> None:
             return
         if not await _reserve_job(ctx):
             return
-        data, file_name, problem = await _source_of(ctx)
-        if data is None:
-            await ctx.reply(embed=ui.embed("I cannot use that", problem, colour=ui.WARN))
-            return
-
-        # A zip is opened here, in memory, and its files are handed back to you
-        # as ordinary attachments. Nothing is extracted to disk.
-        source, source_name, extras, skipped = data, file_name, [], []
-        if is_zip(data):
-            archive = read_zip(data)
-            skipped = archive.skipped
-            main_entry = archive.pick_main()
-            if main_entry is None:
-                await ctx.reply(embed=ui.embed(
-                    "That zip has no script in it",
-                    "I look for `.lua`, `.luau` and `.txt` inside, and I will not "
-                    "follow paths that point outside the archive.",
-                    colour=ui.WARN,
-                    fields=[("Skipped", "\n".join(f"• {s}" for s in skipped[:8]) or "—", False)]))
-                return
-            source = main_entry.text.encode("utf-8", "surrogateescape")
-            source_name = main_entry.name
-            extras = archive.extras(main_entry)
-
-        selected_engine = select_engine(source.decode('utf-8', 'replace'))
-        if selected_engine == 'envlog' and not (known_input(source) or can_recover_without_runtime(source)):
-            problem = engine_problem()
-            if problem:
-                payload = prepare_delivery(None, problem, ok=False)
-                await ctx.reply(content=None, files=_result_files(payload), mention_author=False)
-                return
-        b.busy.add(ctx.author.id)
+        timer = DeliveryTimer(lambda text: ctx.reply(content=text, mention_author=False)).start()
+        delivered = False
         try:
-            async with b.sem:
-                # Start work immediately: progress embeds add a Discord round
-                # trip before execution and another deletion after delivery.
-                result = await run_job(source, timeout=b.cfg.job_timeout,
-                                      max_output=b.cfg.max_output_bytes,
-                                      name=source_name if "." in source_name else "input.lua",
-                                      engine=selected_engine)
-                # Comment lexing / optional compilation can take time on large
-                # dumps; do not block unrelated Discord jobs on the event loop.
-                payload = await asyncio.to_thread(_delivery_payload, result)
-                extras = [(name, blob) for name, blob in extras if not protected_name(name)]
-                try:
-                    files = _result_files(payload, result.output_name or "catlog_result.lua")
-                except ValueError:
-                    diagnostic = prepare_delivery(None, "output exceeds the configured size limit", ok=False)
-                    await ctx.reply(content=None, files=_result_files(diagnostic, "catlog_result.lua"), mention_author=False)
+            data, file_name, problem = await _source_of(ctx)
+            if data is None:
+                await ctx.reply(embed=ui.embed("I cannot use that", problem, colour=ui.WARN))
+                return
+
+            # A zip is opened here, in memory, and its files are handed back to you
+            # as ordinary attachments. Nothing is extracted to disk.
+            source, source_name, extras, skipped = data, file_name, [], []
+            if is_zip(data):
+                archive = read_zip(data)
+                skipped = archive.skipped
+                main_entry = archive.pick_main()
+                if main_entry is None:
+                    await ctx.reply(embed=ui.embed(
+                        "That zip has no script in it",
+                        "I look for `.lua`, `.luau` and `.txt` inside, and I will not "
+                        "follow paths that point outside the archive.",
+                        colour=ui.WARN,
+                        fields=[("Skipped", "\n".join(f"• {s}" for s in skipped[:8]) or "—", False)]))
                     return
-                # Input-ZIP extras retain their existing handling. Generated
-                # stage/audit archives remain internal and are never sent.
-                room = max(0, 10 - len(files))
-                for name, blob in extras[:room]:
-                    files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
-                await ctx.reply(content=None, files=files, mention_author=False)
-                if extras[room:]:
-                    await _send_archive_extras(ctx, extras[room:])
+                source = main_entry.text.encode("utf-8", "surrogateescape")
+                source_name = main_entry.name
+                extras = archive.extras(main_entry)
+
+            selected_engine = select_engine(source.decode('utf-8', 'replace'))
+            if selected_engine == 'envlog' and not (known_input(source) or can_recover_without_runtime(source)):
+                problem = engine_problem()
+                if problem:
+                    payload = prepare_delivery(None, problem, ok=False)
+                    await ctx.reply(content=None, files=_result_files(payload), mention_author=False)
+                    delivered = True
+                    return
+            b.busy.add(ctx.author.id)
+            try:
+                async with b.sem:
+                    timer.activate()
+                    # Counter updates never run in the file delivery path.
+                    result = await run_job(source, timeout=b.cfg.job_timeout,
+                                          max_output=b.cfg.max_output_bytes,
+                                          name=source_name if "." in source_name else "input.lua",
+                                          engine=selected_engine)
+                    # Comment lexing / optional compilation can take time on large
+                    # dumps; do not block unrelated Discord jobs on the event loop.
+                    payload = await asyncio.to_thread(_delivery_payload, result)
+                    extras = [(name, blob) for name, blob in extras if not protected_name(name)]
+                    try:
+                        files = _result_files(payload, result.output_name or "catlog_result.lua")
+                    except ValueError:
+                        diagnostic = prepare_delivery(None, "output exceeds the configured size limit", ok=False)
+                        await ctx.reply(content=None, files=_result_files(diagnostic, "catlog_result.lua"), mention_author=False)
+                        delivered = True
+                        return
+                    # Input-ZIP extras retain their existing handling. Generated
+                    # stage/audit archives remain internal and are never sent.
+                    room = max(0, 10 - len(files))
+                    for name, blob in extras[:room]:
+                        files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
+                    await ctx.reply(content=None, files=files, mention_author=False)
+                    delivered = True
+                    if extras[room:]:
+                        await _send_archive_extras(ctx, extras[room:])
+            finally:
+                b.busy.discard(ctx.author.id)
+                b.cooldown[ctx.author.id] = time.monotonic()
         finally:
-            b.busy.discard(ctx.author.id)
-            b.cooldown[ctx.author.id] = time.monotonic()
+            timer.finish_one(delivered)
 
     @b.command(name="detect")
     async def detect(ctx: commands.Context) -> None:
