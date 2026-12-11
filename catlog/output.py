@@ -34,7 +34,7 @@ def random_name(filename: str = "result.lua") -> str:
     return f"catmio'{secrets.randbelow(10_000_000):07d}{suffix}"
 
 
-def brand_lua(data: bytes) -> bytes:
+def brand_lua(data: bytes, *, _comments_cleaned: bool = False) -> bytes:
     """Keep one Catmio banner and remove Lua comments, not string data."""
     old_headers = {
         b"-- this was deobfuscated by catmio | https://discord.gg/2aDSEyhcq",
@@ -50,7 +50,8 @@ def brand_lua(data: bytes) -> bytes:
     body = b"".join(lines)
     try:
         from catlog.redact import strip_comments
-        body = strip_comments(body.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+        if not _comments_cleaned:
+            body = strip_comments(body.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
     except (ValueError, RecursionError):
         # Malformed source must not be corrupted by a guessed lexical rewrite.
         pass
@@ -92,13 +93,15 @@ def prepare_output(data: bytes, status: str = "") -> bytes:
     """Preserve static source; otherwise remove tracer comments when safe."""
     if (status or "").lower().startswith(("static loader recovered;", "generic static partial:", "static source recovered;")):
         return brand_lua(data)
+    comments_cleaned = False
     try:
         from catlog.redact import clean_output
         data = clean_output(data.decode("utf-8", "strict")).encode("utf-8")
+        comments_cleaned = True
     except (UnicodeError, ValueError, RecursionError):
         # Better to retain a diagnostic comment than silently corrupt code.
         pass
-    return brand_lua(format_trace(data))
+    return brand_lua(format_trace(data), _comments_cleaned=comments_cleaned)
 
 
 # Comment-only diagnostic output is not executable code either. Long bracket

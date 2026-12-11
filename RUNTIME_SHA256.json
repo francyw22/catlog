@@ -2,7 +2,7 @@
   "lune": "d3f9b90b02ea2d0461b8a21db648a7f64a5becc80d0c4cf1133843f8cf4f2ba5",
   "lute": "93a37a76e9419079c65f2f5934537520041b201c934ad386eb4087311e32bf57",
   "main.luau": "d280b9cf90c8c29587d2189c8e193a7ef033eeb4a43bdf38fa28c6f2800da54f",
-  "bot.py": "9d7581efd46daa7aa3ff7aac4e02944841db5854c5e550d47fd75d521ce75440",
+  "bot.py": "4e76ce7b34e8617853575ff05b2d68d4cb65346772a28f26fe7f904b7b097b05",
   "router.py": "29188418f22353be3f645f4d65e0bd0043b474415bbd55640ae5553389d6dbca",
   "bot/main.py": "f797c5965163a60bdb4ede75df25fa9a81a58e7d93dbe84c715bfa2976c00c2e",
   "bot/runner.py": "b730c70aa4fd48b1d530b9846f3a2d4e624dea747356ce00e27830804b200e1c",
@@ -11,10 +11,11 @@
   "catlog/recovery/payloads/honeylua-sample.lua": "52f1e61dd0fe0da11cdd9d81e3c510c8bf6624feb51cf766a6777b9078151e4e",
   "catlog/recovery/payloads/brnl-dispatcher.lua": "e44d4c5be354e2992464f175174744a1ff3afccc0dabc47d9fd4c1dcb231247b",
   "catlog/recovery/audit.json": "3d1d17e2411cfd9f43af4290a1c0da898555d53a6c1c9395857fe5282f657c84",
-  "catlog/delivery.py": "719daafc831d02098c901588fc33240a14420b33707e15be35883c169f5b79b2",
+  "catlog/delivery.py": "0749ff9ad03eb197b51475475c3d97195a7e73d99ca1865a1789252bda34faf9",
   "catlog/static_loaders.py": "0697e62d477c5ab0bf48ee10168bc15f27d2ea6a5747367caae75011cb15b138",
   "catlog/public_chain.py": "3aa9b334f4189808b8ea64f7f6de077994fbe5f4863269cc8baabd16e36e016c",
   "catlog/safe_io.py": "9ac3e480f9300ab29493c4bce6eae08434ea79d806351cac202a69a9802b0c69",
   "catlog/generic/backend.py": "d3760ff8691b6691a75ca2d04cee45661280964dc47db8d2a240eec9fe25e78a",
-  "catlog/output.py": "cda881569868a0dcbdacf522c0c7ed5c862bd0d58289e72b1380feb7b006a468"
+  "catlog/output.py": "464d8207541290d41234ccf7d8bceea0f39f8a405f92efdc515e10b6dd41a090",
+  "catlog/redact.py": "e7fd7380459ca7d53d73d740f1ec077bf447678a7636e328e7184466a1416233"
 }

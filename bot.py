@@ -186,57 +186,61 @@ async def fetch_source(job) -> str:
 
 async def worker():
     await bot.wait_until_ready()
-    while True:
-        job = await queue.get()
-        message, name = job["message"], job["name"]
-        stamp = f"{int(time.time()*1000)}_{os.getpid()}"
-        in_rel  = f"bot_tmp/{stamp}.lua"
-        out_rel = f"bot_tmp/{stamp}_out.lua"
-        in_path, out_path = ROOT / in_rel, ROOT / out_rel
+    pending_send = None
 
-        # Discord reaction round-trips must not delay the actual engine.
-        async def mark_running():
-            try:
-                await unreact(message, "🕓")
-                await react(message, "⏳")
-            except Exception as exc:
-                LOG.debug("Could not update job reaction: %s", type(exc).__name__)
-        status_task = asyncio.create_task(mark_running())
+    async def deliver(message, data):
         try:
-            src = await fetch_source(job)
-            in_path.write_text(src, encoding="utf-8", errors="surrogateescape")
-
-            ok, reason, took, used = await asyncio.to_thread(
-                _dump_blocking, in_path, out_path, job.get("engine"))
-
-            # One Lua file: recovered code first, sanitized stop reason last.
-            raw = await asyncio.to_thread(read_regular, out_path, 8 * 1024 * 1024)
-            if raw is None:
-                raw = b''
-                ok, reason = False, "output exceeds the configured limit or is not a regular file"
-            data = await asyncio.to_thread(prepare_delivery, raw, reason or "",
-                                           ok=ok, engine=used)
             await safe_reply(message, content=None,
                              files=[discord.File(io.BytesIO(data), filename=random_name("result.lua"))])
-            await unreact(message, "⏳")
-
-        except Exception as ex:
-            LOG.warning("Job processing failed (%s)", type(ex).__name__)
-            data = prepare_delivery(None, "input could not be read or processed", ok=False)
-            try:
-                await safe_reply(message, content=None,
-                                 files=[discord.File(io.BytesIO(data), filename=random_name("result.lua"))])
-            except discord.HTTPException:
-                pass
-            await unreact(message, "⏳")
-            await react(message, "❌")
+        except Exception as exc:
+            # Never send a second result on upload failure: Discord may have
+            # accepted the first request even when its response was lost.
+            LOG.warning("Result upload failed (%s)", type(exc).__name__)
         finally:
-            if not status_task.done():
-                status_task.cancel()
-            for p in (in_path, out_path, out_path.with_suffix(".artifacts.zip")):
-                try: p.unlink()
-                except OSError: pass
             queue.task_done()
+
+    try:
+        while True:
+            job = await queue.get()
+            message, name = job["message"], job["name"]
+            stamp = f"{time.time_ns()}_{os.getpid()}"
+            in_rel = f"bot_tmp/{stamp}.lua"
+            out_rel = f"bot_tmp/{stamp}_out.lua"
+            in_path, out_path = ROOT / in_rel, ROOT / out_rel
+            handed_off = False
+            try:
+                try:
+                    src = await fetch_source(job)
+                    in_path.write_text(src, encoding="utf-8", errors="surrogateescape")
+                    ok, reason, took, used = await asyncio.to_thread(
+                        _dump_blocking, in_path, out_path, job.get("engine"))
+                    raw = await asyncio.to_thread(read_regular, out_path, 8 * 1024 * 1024)
+                    if raw is None:
+                        raw = b''
+                        ok, reason = False, "output exceeds the configured limit or is not a regular file"
+                    data = await asyncio.to_thread(prepare_delivery, raw, reason or "",
+                                                   ok=ok, engine=used)
+                except Exception as exc:
+                    LOG.warning("Job processing failed (%s)", type(exc).__name__)
+                    data = prepare_delivery(None, "input could not be read or processed", ok=False)
+                # Overlap the NEXT job's processing with this job's upload.
+                # One pending upload plus one computed result bounds memory;
+                # native engines remain strictly serial on limited hosting.
+                if pending_send is not None:
+                    await pending_send
+                pending_send = asyncio.create_task(deliver(message, data))
+                handed_off = True
+            finally:
+                if not handed_off:
+                    queue.task_done()
+                for p in (in_path, out_path, out_path.with_suffix(".artifacts.zip")):
+                    try: p.unlink()
+                    except OSError: pass
+    finally:
+        if pending_send is not None:
+            if asyncio.current_task().cancelling():
+                pending_send.cancel()
+            await asyncio.gather(pending_send, return_exceptions=True)
 
 
 @bot.event
@@ -265,18 +269,11 @@ async def enqueue(message, jobs, engine):
     if not allowed:
         await safe_reply(message, daylimit.LIMIT_MESSAGE)
         return
-    pos = queue.qsize()
     for j in jobs:
         j["message"] = message
         j["engine"] = engine
         await queue.put(j)
-    await react(message, "🕓")
-    if pos or len(jobs) > 1:
-        note = f"queued `{len(jobs)}` · `{pos}` ahead" if pos else f"queued `{len(jobs)}`"
-        try:
-            await safe_reply(message, note, delete_after=6)
-        except discord.HTTPException:
-            pass
+    # No reaction/queue-message requests compete with result file uploads.
 
 
 class EnginePicker(discord.ui.View):

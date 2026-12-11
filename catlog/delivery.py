@@ -192,9 +192,10 @@ def prepare_delivery(raw: bytes | None, status: str = '', *, ok=True, engine='en
     original = raw or b''
     body = original
     removed = False
-    has_code = payload_has_code(body)
     if engine == 'envlog':
         body, removed, has_code = strip_unused_packed_prefix(body)
+    else:
+        has_code = payload_has_code(body)
     remaining_packed = not ok and _remaining_packed_source(body, status)
     compilation_failed = 'compilation failed' in (status or '').lower()
     if remaining_packed or compilation_failed:
