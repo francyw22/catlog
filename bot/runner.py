@@ -41,13 +41,14 @@ LUNE = ROOT / "lune"
 
 
 
+
 _LEAK = re.compile(r"(Traceback|File \"|/home/|/usr/|/tmp/|/root/|\\|Errno|"
                    r"[A-Za-z]:\\\\|<module>|line \d+, in )")
+
 
 def redact(text: str, *, limit: int = 160) -> str:
     """A status line safe to publish: no paths, no tracebacks, no errno soup."""
     first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
-
     first = re.sub(r"^\[\*\]\s*", "", first)
     if not first or _LEAK.search(first):
         return ""
@@ -107,6 +108,7 @@ def _apply_limits(cpu_cap: int):
     def apply():
         import resource
         def cap(kind, target):
+
 
 
             soft, hard = resource.getrlimit(kind)
@@ -238,6 +240,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
                                 workdir=workdir))
 
 
+
         apidump_link = workdir / "core" / "io" / "apidump.json"
         apidump_link.parent.mkdir(parents=True, exist_ok=True)
         apidump_link.symlink_to(APIDUMP)
@@ -260,7 +263,6 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         if not stellar_link.exists():
             stellar_link.symlink_to(ROOT / "core" / "io" / "stellar")
         (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
-
 
 
 
@@ -306,11 +308,11 @@ async def _run_job(source: bytes, *, timeout: int = 180,
 
 
 
-
         if b"CRASH IN LOADSTR" in data:
             return finish(False, "script compilation failed", None, "")
         if re.search(rb"(?m)^\s*-- (?:timed out after|terminated |file size limit)", data):
             return finish(False, "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
+
 
 
 
@@ -610,6 +612,7 @@ async def _run_backend(source, *, engine, timeout, max_output):
                 if (metadata['vm_remaining'] is False
                         and metadata['complete_devirtualization'] is True):
 
+
                     import hashlib
                     from catlog.volt.recovered import INPUT_SHA256, OUTPUT_SHA256, RECOVERY_ID
                     if (metadata.get('profile') != RECOVERY_ID
@@ -620,7 +623,7 @@ async def _run_backend(source, *, engine, timeout, max_output):
                         raise ValueError('unverified exact recovery')
                     return JobResult(True, 'finished: volt audited exact specimen; VM removed',
                                      payload, 'catlog_result.lua', [], time.monotonic()-started)
-                if (metadata['vm_remaining'] is True
+                if (metadata['vm_remaining'] is not True
                         or metadata['complete_devirtualization'] is not False):
                     raise ValueError('invalid unpacker report')
             except (TypeError, ValueError, KeyError):
@@ -760,7 +763,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
     budget = timeout - (time.monotonic() - started)
 
     candidates_likely = bool(re.search(
-        rb"\\\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\\{)|(?:loadstring|load)\\s*\\(\\s*['\"\\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
+        rb"\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\\{)|(?:loadstring|load)\\s*\\(\\s*['\"\\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
         source))
     if (selected == 'envlog' and not result.ok and not result.output and budget >= 2
             and candidates_likely and result.status != 'script compilation failed'):
