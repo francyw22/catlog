@@ -1,12 +1,16 @@
-"""One Lua output: recovered observations first, a safe failure comment last.
+"""One Lua output: clean original source only, a safe failure comment last.
 
-Never echo arbitrary exceptions, input snippets, keys, or host paths in the
-footer. This is presentation, not a claim of whole-program devirtualization.
+The attached result is never an obfuscated stage, a packed buffer, a loader
+stub or a VM-decode trace: catlog.clean_source gates every payload with a
+recoverable body. Never echo arbitrary exceptions, input snippets, keys, or
+host paths in the footer. This is presentation, not a claim of whole-program
+devirtualization.
 """
 from __future__ import annotations
 import re
 
 from .output import BANNER, brand_lua, format_trace, payload_has_code, prepare_output
+from .clean_source import delivery_gate
 
 FOOTER = '-- catmio couldnt dump it fully by reason: '
 _PACKED_MAGIC = (b'ANTI!!', b'SOTR>', b'SOTR?', b'LPH!')
@@ -194,6 +198,11 @@ def _remaining_packed_source(raw: bytes, status: str) -> bool:
 def prepare_delivery(raw: bytes | None, status: str = '', *, ok=True, engine='envlog') -> bytes:
     """Return the primary Lua bytes, including a last-line failure comment.
 
+    The result carries the script's clean original source, or nothing but a
+    banner and the incompleteness reason. Obfuscated stages, packed buffers
+    and decode traces are deliberately dropped at this boundary: only the
+    original source or a fixed explanation is ever delivered.
+
     The returned footer must not pass through brand_lua/prepare_output again:
     those helpers intentionally remove comments from normal recovered code.
     """
@@ -208,6 +217,15 @@ def prepare_delivery(raw: bytes | None, status: str = '', *, ok=True, engine='en
     compilation_failed = 'compilation failed' in (status or '').lower()
     if remaining_packed or compilation_failed:
         body, has_code = b'', False
+    # The gate judges real content only: an empty body keeps its run-status
+    # reason, which is more specific than any content verdict could be.
+    deliver, gate_reason = delivery_gate(status, body) if body else (True, None)
+    if not deliver:
+        body, has_code = b'', False
+        if gate_reason and not (remaining_packed or compilation_failed):
+            # the gate rejected real content; its fixed reason is the truth
+            return (BANNER.encode('utf-8') + b'\n\n'
+                    + (FOOTER + gate_reason).encode('utf-8') + b'\n')
     incomplete = not ok or not has_code
     if has_code:
         rendered = (prepare_output(body, status if not ok else '') if engine == 'envlog'
