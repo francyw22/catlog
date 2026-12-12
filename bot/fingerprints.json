@@ -2,7 +2,8 @@
   "_meta": {
     "sources": [
       "terrorlua/obfuscator-samples (25ms corpus): 11 families, 8140 files",
-      "in-house probes from earlier sessions (Agaric, GBvZ)"
+      "in-house probes from earlier sessions (Agaric, GBvZ)",
+      "live probes 2026-12: HoneyLUA V1.263, AntiLua v13.9, ObfuscatorNL v1.0.6, LuaProtect runners, Centurion 26.3"
     ],
     "generated_by": "hand-curated from corpus banners + tools/derive_signatures.py tokens",
     "rule": "a rule only goes in if it fires on the corpus files of its own family and on nothing else"
@@ -290,6 +291,71 @@
           "id": "volt_watermark",
           "weight": 1.0,
           "regex": "File protected by Voltfuscator v8\\.1|__voltfuscator_[A-Za-z0-9_]+"
+        }
+      ]
+    },
+    "honeylua": {
+      "display": "HoneyLUA",
+      "output": "environment trace; onion stages recovered as artifacts; anti-analysis waits can truncate the trace",
+      "patterns": [
+        {
+          "id": "honeylua_banner",
+          "weight": 0.99,
+          "regex": "Protected With HoneyLUA\\s+v?[\\d.]+|Protected With HoneyLUA"
+        },
+        {
+          "id": "honeylua_gate",
+          "weight": 0.85,
+          "regex": "local _di=debug and debug\\.getinfo"
+        }
+      ]
+    },
+    "antilua": {
+      "display": "AntiLua Obfuscator",
+      "output": "environment trace; buffer-decode runs collapsed in the trace; VM payload remains",
+      "patterns": [
+        {
+          "id": "antilua_banner",
+          "weight": 0.99,
+          "regex": "protected using AntiLua\\s+Obfuscator|obf\\.antilua\\.xyz"
+        }
+      ]
+    },
+    "obfuscatornl": {
+      "display": "ObfuscatorNL",
+      "output": "whole-chunk VM loader stub; the embedded HttpGet stage is recovered when the chain is followed",
+      "patterns": [
+        {
+          "id": "obfuscatornl_banner",
+          "weight": 0.99,
+          "regex": "generated using ObfuscatorNL"
+        }
+      ]
+    },
+    "luaprotect": {
+      "display": "LuaProtect",
+      "output": "static dispatcher/runner chain; literal URLs followed; terminal payload stays a VM",
+      "patterns": [
+        {
+          "id": "lp_config",
+          "weight": 0.95,
+          "regex": "local _LP_CONFIG\\s*=|-- LuaProtect loader|cdn\\.luaprotect\\.dev/api/runner-body/|cdn\\.luaprotect\\.dev/u/"
+        },
+        {
+          "id": "lp_gate",
+          "weight": 0.8,
+          "regex": "__LP_GATE_T"
+        }
+      ]
+    },
+    "centurion": {
+      "display": "Centurion",
+      "output": "behaviour trace; VM devirtualization not supported",
+      "patterns": [
+        {
+          "id": "centurion_banner",
+          "weight": 0.99,
+          "regex": "obfuscated with Centurion|centurion\\.best"
         }
       ]
     }

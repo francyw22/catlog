@@ -47,6 +47,7 @@ def _unwrap(raw):
     for _ in range(MAX_DEPTH):
 
 
+
         if re.match(rb'\s*(?:local|function|if|for|while|repeat|do|print|warn|game|workspace|getgenv)\b', current):
             break
         tokens = tokenize(current.decode('utf-8-sig'))

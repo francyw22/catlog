@@ -316,8 +316,6 @@ async def _run_job(source: bytes, *, timeout: int = 180,
 
 
 
-
-
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
         if any(line.startswith("STATIC LOADER ONLY: an HTTP request was not executed;") for line in diagnostics):
             return finish(False, "static loader recovered; an HTTP request was not executed and the result is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
@@ -763,9 +761,14 @@ async def run_job(source: bytes, *, timeout: int = 180,
 
     budget = timeout - (time.monotonic() - started)
 
-    candidates_likely = bool(re.search(
-        rb"\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\\{)|(?:loadstring|load)\\s*\\(\\s*['\"\\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
-        source))
+    # packed/escaped-source heuristic for the static rescue path: the
+    # backslash byte is built with bytes((92,)) and the classes avoid
+    # backslash escapes entirely, so the pattern survives hand-serialisation
+    _bs = bytes((92,))
+    candidates_likely = bool(
+        re.search(re.escape(_bs) + rb"[0-9xu]", source)
+        or re.search(rb"(?:loadstring|load)[ ]*[(]", source)
+        or re.search(rb"[A-Za-z0-9+/=_-]{64,}", source))
     if (selected == 'envlog' and not result.ok and not result.output and budget >= 2
             and candidates_likely and result.status != 'script compilation failed'):
         rescue = await _run_backend(source, engine='generic', timeout=min(10, int(budget)),
