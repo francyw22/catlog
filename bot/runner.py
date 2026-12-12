@@ -317,6 +317,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
 
 
 
+
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
         if any(line.startswith("STATIC LOADER ONLY: an HTTP request was not executed;") for line in diagnostics):
             return finish(False, "static loader recovered; an HTTP request was not executed and the result is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
