@@ -18,10 +18,14 @@ class ScriptHTTPBroker:
     MAX_REQUESTS = 16
     MAX_BODY = 2 * 1024 * 1024
     MAX_TOTAL = 4 * 1024 * 1024
+    REQUEST_TIMEOUT = 25
 
     def __init__(self, timeout=30):
         self.token = secrets.token_urlsafe(32)
-        self.deadline = time.monotonic() + min(30, max(1, timeout))
+        # A cold-starting script CDN (serverless hosts answering in >10s) must
+        # not kill a loader chain mid-hop, so the deadline scales with the job
+        # budget instead of dying 30 seconds in.
+        self.deadline = time.monotonic() + max(1, min(300, timeout))
         self.requests = 0
         self.total = 0
         self.url = ''
@@ -87,12 +91,10 @@ class ScriptHTTPBroker:
                 return self.response(message='Job HTTP budget exhausted')
             self.requests += 1
             try:
-                 
-                 
-                 
+                # Pinned-resolver fetch with SSRF checks; https_only enforced.
                 result = await asyncio.wait_for(
-                    fetch(url, max_bytes=budget, timeout=min(10, remaining), https_only=True),
-                    timeout=min(10, remaining))
+                    fetch(url, max_bytes=budget, timeout=min(self.REQUEST_TIMEOUT, remaining), https_only=True),
+                    timeout=min(self.REQUEST_TIMEOUT, remaining))
             except (asyncio.TimeoutError, OSError, ValueError):
                 return self.response(message='HTTPS download failed or timed out')
             if not result.ok or result.data is None:
