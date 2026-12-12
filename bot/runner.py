@@ -441,7 +441,7 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
             }
             return known.get(detail, "execution exceeded a tracing limit; trace is incomplete")
         if line.startswith("[*] run status: aborted: the runtime died during the run"):
-            return "the runtime crashed mid-run; the trace recovered so far is attached"
+            return "the runtime crashed mid-run; the trace recovered so far is not the original source"
         if line.startswith("[*] run status: the obfuscator anti-tamper triggered"):
             return "the script's anti-tamper check stopped execution"
         if line.startswith("[*] timed out after"):

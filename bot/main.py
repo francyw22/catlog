@@ -37,7 +37,7 @@ import discord
 from discord.ext import commands
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from catlog.output import prepare_output, random_name, brand_lua  # noqa: E402
+from catlog.output import random_name  # noqa: E402
 from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
 from bot.timing import DeliveryTimer
@@ -45,13 +45,13 @@ from catlog.delivery import prepare_delivery  # noqa: E402
 from catlog.recovery import known_input, can_recover_without_runtime  # noqa: E402
 from catlog.engines import detect as select_engine  # noqa: E402
 
-from . import ui, views  # noqa: E402
+from . import ui  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
 from .code import extract_code, has_code, FENCE, INLINE  # noqa: E402
 from .fetch import fetch, find_url, script_body_error  # noqa: E402
 from .config import Config
 from .detector import best as detect_obfuscator
-from .runner import JobResult, engine_available, engine_problem, run_job
+from .runner import JobResult, engine_problem, run_job
 
 LOG = logging.getLogger("catlog.bot")
 
@@ -249,66 +249,10 @@ def _result_files(payload: bytes, filename: str = "catlog_result.lua") -> list[d
                          filename=f"{base}.part{i + 1:02d}") for i in range(count)]
 
 
-async def _send_archive_extras(ctx: commands.Context, extras: list[tuple[str, bytes]]) -> None:
-    """Deliver every admitted archive entry in Discord-sized batches."""
-    for start in range(0, len(extras), 10):
-        batch = extras[start:start + 10]
-        files = [discord.File(fp=io.BytesIO(blob), filename=random_name(name))
-                 for name, blob in batch]
-        await ctx.reply(content=None,
-                        files=files, mention_author=False)
-
-
 def _delivery_payload(result: JobResult) -> bytes:
-    """Keep recovered code; put a sanitized incompleteness reason at EOF."""
+    """The one attached file: clean original source or banner plus reason."""
     engine = 'source' if result.status.startswith(("finished: orvyn", "finished: volt", "Voltfuscator partial:")) else 'envlog'
     return prepare_delivery(result.output, result.status, ok=result.ok, engine=engine)
-
-
-def _preview_text(payload: bytes) -> str:
-    """A short code preview to place immediately above the uploaded dump."""
-    lines = payload.decode("utf-8", "replace").splitlines()[:3]
-    if not lines:
-        return ""
-     
-     
-    lines = [line if len(line) <= 500 else line[:497] + "..." for line in lines]
-    return "```lua\n" + "\n".join(lines) + "\n```"
-
-
-def _result_embed(result: JobResult, source_name: str, cfg: Config) -> discord.Embed:
-    colour = ui.OK if result.ok and result.status.startswith("finished") else ui.WARN
-    fields = [
-        ("Run status", result.status or "unknown", False),
-        ("Time", ui.human_seconds(result.seconds), True),
-        ("Output", ui.human_bytes(len(result.output or b"")), True),
-    ]
-    if result.recovered and not result.output:
-         
-         
-        fields.append(("Recovered payloads",
-                       ", ".join(f"`{n}` ({ui.human_bytes(len(d))})" for n, d in result.recovered[:6]),
-                       False))
-    reason = result.status.replace("`", "'").replace("\n", " ")[:300]
-    attachment_note = ""
-    if result.output:
-        attachment_note = ("\nThe static loader is attached." if result.status.startswith("static loader recovered;")
-                           else "\nLexically normalized input is attached; candidates are separate."
-                           if result.status.startswith("Generic static partial:")
-                           else "\nA partial trace is attached.")
-    description = (f"Input: `{source_name}`\nThe result is attached." if result.ok else
-                   f"```\n-- CatLog could not finish: {reason or 'reason unavailable'}\n```\n"
-                   f"Input: `{source_name}`" + attachment_note)
-    return ui.embed(
-        "CatLog finished" if result.ok else "CatLog could not finish",
-        description,
-        colour=colour, fields=fields,
-        footer="Powered by CatLog · .help for commands")
-
-
- 
- 
- 
 
 
 def register(b: CatLogBot) -> None:
@@ -327,7 +271,7 @@ def register(b: CatLogBot) -> None:
     @b.command(name="l")
     @commands.max_concurrency(1, per=commands.BucketType.user, wait=False)
     async def dump(ctx: commands.Context) -> None:
-        """Dump an obfuscated script in a fake environment that tries to be as Roblox as possible."""
+        """Dump an obfuscated script; the result attached is its clean original source."""
         reference = getattr(ctx.message, "reference", None)
         replied = getattr(reference, "resolved", None)
         replied_code = has_code(getattr(replied, "content", "") or "")
@@ -359,7 +303,7 @@ def register(b: CatLogBot) -> None:
 
              
              
-            source, source_name, extras, skipped = data, file_name, [], []
+            source, source_name, skipped = data, file_name, []
             if is_zip(data):
                 archive = read_zip(data)
                 skipped = archive.skipped
@@ -374,7 +318,6 @@ def register(b: CatLogBot) -> None:
                     return
                 source = main_entry.text.encode("utf-8", "surrogateescape")
                 source_name = main_entry.name
-                extras = archive.extras(main_entry)
 
             selected_engine = select_engine(source.decode('utf-8', 'replace'))
             if selected_engine == 'envlog' and not (known_input(source) or can_recover_without_runtime(source)):
@@ -396,7 +339,10 @@ def register(b: CatLogBot) -> None:
                      
                      
                     payload = await asyncio.to_thread(_delivery_payload, result)
-                    extras = [(name, blob) for name, blob in extras if not protected_name(name)]
+                    # One result file only: the clean original source, or the
+                    # banner plus an honest reason. The other zip members are
+                    # the user's own obfuscated files; re-attaching them raw
+                    # would deliver obfuscator output as a "result".
                     try:
                         files = _result_files(payload, result.output_name or "catlog_result.lua")
                     except ValueError:
@@ -404,15 +350,8 @@ def register(b: CatLogBot) -> None:
                         await send_result(_result_files(diagnostic, "catlog_result.lua"))
                         delivered = True
                         return
-                     
-                     
-                    room = max(0, 10 - len(files))
-                    for name, blob in extras[:room]:
-                        files.append(discord.File(fp=io.BytesIO(blob), filename=random_name(name)))
                     await send_result(files)
                     delivered = True
-                    if extras[room:]:
-                        await _send_archive_extras(ctx, extras[room:])
             finally:
                 b.busy.discard(ctx.author.id)
                 b.cooldown[ctx.author.id] = time.monotonic()

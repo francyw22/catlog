@@ -1,4 +1,4 @@
-"""Interactive views: the result panel, the help menu and support links.
+"""Interactive views: the help menu and support links.
 
 Every view is explicit about ``timeout``: a view that outlives its message is a
 view whose buttons lie. Buttons that a user may not press answer with a short
@@ -9,59 +9,6 @@ from __future__ import annotations
 import discord
 
 from . import ui
-from catlog.output import random_name
-
- 
- 
- 
-
-
-class ResultView(discord.ui.View):
-    """Buttons under a finished job: download again, show details, ask for help."""
-
-    def __init__(self, *, owner_id: int, result_bytes: bytes, output_name: str,
-                 status: str, seconds: float, links: dict[str, str]) -> None:
-        super().__init__(timeout=900)
-        self.owner_id = owner_id
-        self.result_bytes = result_bytes
-        self.output_name = output_name
-        self.status = status
-        self.seconds = seconds
-        self.links = links
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.owner_id:
-            await interaction.response.send_message(
-                "That panel belongs to another job. Run `.l` yourself to get your own.",
-                ephemeral=True)
-            return False
-        return True
-
-    @discord.ui.button(label="Download again", style=discord.ButtonStyle.primary, emoji="📄")
-    async def download(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        await interaction.response.send_message(
-            file=discord.File(fp=_bytes_io(self.result_bytes), filename=random_name(self.output_name)),
-            ephemeral=True)
-
-    @discord.ui.button(label="Details", style=discord.ButtonStyle.secondary, emoji="🔎")
-    async def details(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        await interaction.response.send_message(
-            embed=ui.embed(
-                "Job details",
-                "What CatLog did with your file.",
-                fields=[
-                    ("Run status", self.status or "unknown", False),
-                    ("Time", ui.human_seconds(self.seconds), True),
-                    ("Output size", ui.human_bytes(len(self.result_bytes)), True),
-                    ("Links", ui.link_lines(self.links) or "—", False),
-                ]),
-            ephemeral=True)
-
-    @discord.ui.button(label="Get support", style=discord.ButtonStyle.success, emoji="🛟")
-    async def support(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        await interaction.response.send_message(
-            embed=support_embed(self.links, status=self.status), ephemeral=True)
-
 
  
  
@@ -82,8 +29,8 @@ class HelpView(discord.ui.View):
             return ui.embed(
                 "CatLog — what this bot does",
                 "CatLog dumps an obfuscated script in a fake environment built to be as "
-                "close to Roblox as possible, then writes back everything the script "
-                "actually did.",
+                "close to Roblox as possible. The attached result is the script's clean "
+                "original source — or a short reason when it could not be recovered.",
                 fields=[
                     (".l", "Dump a script. Attach it, paste it in a code block, "
                            "reply `.l` to a message that has one, or paste a link — a whole "
@@ -136,8 +83,3 @@ def support_embed(links: dict[str, str], *, status: str = "") -> discord.Embed:
                    "the script you uploaded and a short description of what you expected.",
                    False))
     return ui.embed("CatLog support", "Here is how to reach a human.", fields=fields)
-
-
-def _bytes_io(data: bytes):
-    import io
-    return io.BytesIO(data)

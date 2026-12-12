@@ -38,13 +38,9 @@ def main():
         )
         if result.output:
             Path(args.output).write_bytes(result.output)
-        if result.recovered:
-            import zipfile
-            archive = Path(args.output).with_suffix('.artifacts.zip')
-            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-                for name, data in result.recovered:
-                    if Path(name).name == name:
-                        bundle.writestr(name, data)
+        # Deliberately no artifacts zip: the job result must be the clean
+        # original source only. Intermediate stages, audit reports and VM
+        # buffers that the runner collected are not user deliverables.
         report = dict(
             ok=result.ok,
             status=result.status,

@@ -55,15 +55,6 @@ class Archive:
         scripts = [e for e in self.entries if e.name.lower().endswith(SCRIPT_SUFFIXES)]
         return max(scripts, key=lambda e: e.size) if scripts else (self.entries[0] if self.entries else None)
 
-    def extras(self, main: Entry | None) -> list[tuple[str, bytes]]:
-        """Every other file, as ``(filename, bytes)`` for a Discord message."""
-        out = []
-        for e in self.entries:
-            if main is not None and e.name == main.name:
-                continue
-            out.append((PurePosixPath(e.name).name, e.text.encode("utf-8", "surrogateescape")))
-        return out
-
 
 def is_zip(data: bytes) -> bool:
     return data[:2] == b"PK" or data[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
