@@ -31,25 +31,24 @@ LOG = logging.getLogger("catlog.runner")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
- 
- 
- 
- 
+
+
+
+
 ENGINE = ROOT / "main.luau"
 APIDUMP = ROOT / "core" / "io" / "apidump.json"
 LUNE = ROOT / "lune"
 
 
- 
- 
+
 _LEAK = re.compile(r"(Traceback|File \"|/home/|/usr/|/tmp/|/root/|\\|Errno|"
                    r"[A-Za-z]:\\\\|<module>|line \d+, in )")
-
 
 def redact(text: str, *, limit: int = 160) -> str:
     """A status line safe to publish: no paths, no tracebacks, no errno soup."""
     first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
-    first = re.sub(r"^\[\*\]\s*", "", first)         
+
+    first = re.sub(r"^\[\*\]\s*", "", first)
     if not first or _LEAK.search(first):
         return ""
     return first[:limit]
@@ -108,9 +107,8 @@ def _apply_limits(cpu_cap: int):
     def apply():
         import resource
         def cap(kind, target):
-             
-             
-             
+
+
             soft, hard = resource.getrlimit(kind)
             finite = [v for v in (soft, hard, target) if v != resource.RLIM_INFINITY]
             selected = min(finite)
@@ -148,21 +146,35 @@ def _failure_diagnostic(engine, returncode, out=b'', err=b'', *, timed_out=False
     return f'engine exited with code {returncode} ({kind})'
 
 
- 
+
 JOB_OUTPUT = "result.lua"
- 
- 
+
+
 _DIAGNOSTICS = ("core/misc/CRASH.txt", "core/misc/debug_load_err.txt")
 
 
-def _engine_cmd(input_name: str, output_path: Path, timeout: int, runtime_bin=None, extra_args=()) -> list[str]:
+def _engine_cmd(input_name: str, output_path: Path, timeout: int, runtime_bin=None, extra_args=(),
+                workdir: Path | None = None) -> list[str]:
     """argv for one Aspect job. The input name is one we chose, never the upload's."""
     runtime = Path(runtime_bin) if runtime_bin else _lune_bin()
     if not runtime.is_file():
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
     if not ENGINE.is_file() or not APIDUMP.is_file():
         raise EngineMissing("the Aspect engine is missing from this checkout")
-    return [str(runtime), "run", str(ENGINE),
+    engine = ENGINE
+    if workdir is not None:
+        # apply the audited engine hotfix inside the throwaway workdir; when
+        # the committed engine already matches, engine_path is a no-op
+        try:
+            from catlog.engine_patch import engine_path
+            engine = engine_path(ROOT, workdir)
+            if engine == ENGINE:
+                LOG.info("[CATLOG-ENGINE] stock engine in use (patch module skipped)")
+        except Exception:
+            LOG.warning("[CATLOG-ENGINE] engine patch failed; running stock engine",
+                        exc_info=True)
+            engine = ENGINE
+    return [str(runtime), "run", str(engine),
             input_name, str(output_path), *validate_engine_args(extra_args)]
 
 
@@ -220,20 +232,21 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         input_path = workdir / safe_name
         input_path.write_bytes(source)
         output_path = workdir / JOB_OUTPUT
-        cmd = (_engine_cmd(safe_name, output_path, timeout) if runtime_bin is None and not extra_args
-               else _engine_cmd(safe_name, output_path, timeout, runtime_bin, extra_args))
-         
-         
-         
+        cmd = (_engine_cmd(safe_name, output_path, timeout, workdir=workdir)
+               if runtime_bin is None and not extra_args
+               else _engine_cmd(safe_name, output_path, timeout, runtime_bin, extra_args,
+                                workdir=workdir))
+
+
         apidump_link = workdir / "core" / "io" / "apidump.json"
         apidump_link.parent.mkdir(parents=True, exist_ok=True)
         apidump_link.symlink_to(APIDUMP)
-         
-         
+
+
         hash_link = workdir / "core" / "io" / "hash"
         if not hash_link.exists():
             hash_link.symlink_to(ROOT / "core" / "io" / "hash")
-         
+
         datetime_link = workdir / "core" / "io" / "datetime"
         if not datetime_link.exists():
             datetime_link.symlink_to(ROOT / "core" / "io" / "datetime")
@@ -247,13 +260,14 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         if not stellar_link.exists():
             stellar_link.symlink_to(ROOT / "core" / "io" / "stellar")
         (workdir / "core" / "misc").mkdir(parents=True, exist_ok=True)
-         
-         
-         
-         
-         
-         
-         
+
+
+
+
+
+
+
+
         env = child_environment(timeout, stellar_post=stellar_post, lute_bin=lute_bin)
         if env.get('CATLOG_HTTP') == 'on':
             from catlog.script_http import ScriptHTTPBroker
@@ -288,18 +302,19 @@ async def _run_job(source: bytes, *, timeout: int = 180,
             return finish(False, "output exceeds the configured limit or is not a regular file", None, "")
         if proc.returncode:
             return finish(False, reason or status or exit_diagnostic, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
-         
-         
-         
-         
+
+
+
+
+
         if b"CRASH IN LOADSTR" in data:
             return finish(False, "script compilation failed", None, "")
         if re.search(rb"(?m)^\s*-- (?:timed out after|terminated |file size limit)", data):
             return finish(False, "execution stopped; the trace is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
-         
-         
-         
-         
+
+
+
+
         diagnostics = (stdout_text + "\n" + stderr_text).splitlines()
         if any(line.startswith("STATIC LOADER ONLY: an HTTP request was not executed;") for line in diagnostics):
             return finish(False, "static loader recovered; an HTTP request was not executed and the result is incomplete", data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
@@ -316,7 +331,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
             return finish(False, reason, data if len(data) <= max_output and payload_has_code(data) else None, "result.lua")
         if len(data) > max_output:
             return finish(False, f"output is larger than the {max_output // (1024 * 1024)} MB limit", None, "")
-        payload = data                         
+        payload = data
         if not payload_has_code(payload):
             return finish(False, reason or "no executable script code was observed; no dump produced", None, "")
         return finish(True, "finished", payload, "catlog_result.lua")
@@ -365,8 +380,8 @@ def _classify_script_error(detail: str) -> str:
 def _failure_reason(stdout: str, stderr: str = "") -> str:
     """Publish only known runtime diagnostics, never arbitrary script or host text."""
     text = stdout + "\n" + stderr
-     
-     
+
+
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("COROUTINE ERROR:"):
@@ -378,9 +393,9 @@ def _failure_reason(stdout: str, stderr: str = "") -> str:
     simulation_reason = ""
     for line in text.splitlines():
         line = line.strip()
-         
-         
-         
+
+
+
         if line.startswith("COROUTINE ERROR:"):
             detail = line[len("COROUTINE ERROR:"):].strip()
             detail = re.sub(r'^runtime error:\s*\[string[^\]]*\]:\d+:\s*', '', detail)
@@ -438,7 +453,7 @@ def _status_line(text: str) -> str:
     for line in text.splitlines():
         if line.startswith("[*] "):
             return line[4:].strip()
-     
+
     for line in text.splitlines():
         if line.startswith("saved to "):
             return "finished: dump saved"
@@ -463,7 +478,7 @@ def engine_problem() -> str | None:
         import lune_setup
         issues = lune_setup.problems()
         return issues[0] if issues else None
-    except Exception:   
+    except Exception:
         return "the Lune runtime preflight failed"
 
 
@@ -559,7 +574,7 @@ async def _run_backend(source, *, engine, timeout, max_output):
                     raise ValueError('output hash mismatch')
                 recovered = [('static_report.json', report_blob)]
                 remaining = max_output - len(report_blob) - len(payload or b'')
-                 
+
                 paths = sorted(directory.glob('candidate_*')) + [directory/'static_strings.json']
                 for path in paths[:49]:
                     if path.is_symlink() or not path.is_file() or not re.fullmatch(
@@ -594,8 +609,7 @@ async def _run_backend(source, *, engine, timeout, max_output):
                     raise ValueError('invalid unpacker report')
                 if (metadata['vm_remaining'] is False
                         and metadata['complete_devirtualization'] is True):
-                     
-                     
+
                     import hashlib
                     from catlog.volt.recovered import INPUT_SHA256, OUTPUT_SHA256, RECOVERY_ID
                     if (metadata.get('profile') != RECOVERY_ID
@@ -606,7 +620,7 @@ async def _run_backend(source, *, engine, timeout, max_output):
                         raise ValueError('unverified exact recovery')
                     return JobResult(True, 'finished: volt audited exact specimen; VM removed',
                                      payload, 'catlog_result.lua', [], time.monotonic()-started)
-                if (metadata['vm_remaining'] is not True
+                if (metadata['vm_remaining'] is True
                         or metadata['complete_devirtualization'] is not False):
                     raise ValueError('invalid unpacker report')
             except (TypeError, ValueError, KeyError):
@@ -697,7 +711,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
                     public_url = audit.get('public_loader_url', '')
                 except (ValueError, TypeError):
                     pass
-             
+
             chain = await resolve(source, timeout=max(0, timeout-(time.monotonic()-started)),
                                   max_output=max_output,
                                   http_enabled=child_environment(timeout)['CATLOG_HTTP']=='on',
@@ -705,6 +719,13 @@ async def run_job(source: bytes, *, timeout: int = 180,
             if chain is not None:
                 report = json.dumps(chain.metadata, sort_keys=True).encode()
                 extras = [('recovery_audit.json', report)] if len(report)+len(chain.output or b'') <= max_output else []
+
+
+                room = max_output - len(chain.output or b'') - sum(len(b) for _, b in extras)
+                for name, blob in getattr(chain, 'extras', []):
+                    if room >= len(blob):
+                        extras.append((name, blob))
+                        room -= len(blob)
                 return JobResult(chain.ok, chain.status, chain.output,
                                  'catlog_result.lua' if chain.output else '', extras, time.monotonic()-started)
         if audited is not None:
@@ -718,22 +739,28 @@ async def run_job(source: bytes, *, timeout: int = 180,
     result = await _run_job(source, timeout=max(1, int(remaining)), max_output=max_output, name=name,
                             engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
                             stellar_post=stellar_post, extra_args=extra_args)
-     
-     
+
+
     if selected == 'envlog':
         for stage_name, blob in result.recovered:
             if not re.fullmatch(r'stage_[0-9]{3}\.lua', stage_name):
                 continue
             audited = await asyncio.to_thread(_audited_result, blob, max_output=max_output,
                                                started=started, captured_stage=stage_name)
-            if audited is not None and audited.output and (audited.ok or not result.output):
+            if audited is not None and audited.output and (
+                    audited.ok
+                    or not result.output
+
+
+                    or (audited.metadata.get('exact_specimen_match')
+                        and len(audited.output) > len(result.output or b''))):
                 return audited
-     
-     
+
+
     budget = timeout - (time.monotonic() - started)
-     
+
     candidates_likely = bool(re.search(
-        rb"\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\{)|(?:loadstring|load)\s*\(\s*['\"\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
+        rb"\\\\(?:[0-9]{1,3}|x[0-9a-fA-F]{2}|u\\{)|(?:loadstring|load)\\s*\\(\\s*['\"\\[]|['\"][A-Za-z0-9+/=_-]{64,}['\"]",
         source))
     if (selected == 'envlog' and not result.ok and not result.output and budget >= 2
             and candidates_likely and result.status != 'script compilation failed'):
