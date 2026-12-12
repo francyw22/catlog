@@ -1,5 +1,6 @@
 """Child process policy shared by both Discord entrypoints and the CLI."""
 
+
 import os
 
 
@@ -7,7 +8,6 @@ def child_environment(timeout, *, stellar_post=None, lute_bin=None):
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "LUNE_LUAU_JIT": "0",
-         
          
          
         "TOKIO_WORKER_THREADS": "1",
@@ -23,6 +23,9 @@ def child_environment(timeout, *, stellar_post=None, lute_bin=None):
     repeat = os.environ.get("CATMIO_REPEAT_LIMIT", "")
     if repeat.isascii() and repeat.isdigit() and 1 <= int(repeat) <= 100000:
         env["CATMIO_REPEAT_LIMIT"] = repeat
+    place = os.environ.get("CATMIO_PLACEID", "")
+    if place.isascii() and place.isdigit() and 1 <= int(place) <= 10**15:
+        env["CATMIO_PLACEID"] = place
     if enabled:
         env["CATMIO_STELLAR_POST"] = "1"
     if lute_bin:
