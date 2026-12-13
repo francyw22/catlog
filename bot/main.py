@@ -452,7 +452,6 @@ def register(b: CatLogBot) -> None:
                 colour=ui.WARN))
             return
         level = "normal"
-        extra = ""
         for word in argument.lower().replace(",", " ").split():
             if word in ("light", "normal", "max"):
                 level = word
@@ -460,8 +459,6 @@ def register(b: CatLogBot) -> None:
                 level = "max"
             elif word in ("lite", "fast", "min"):
                 level = "light"
-            else:
-                extra = word
         refusal = b.check_user(ctx.author.id)
         if refusal:
             await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
