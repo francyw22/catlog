@@ -5,6 +5,8 @@ Commands
 ``.l``      run CatLog on an attached script **or** on a link in the message
 ``.get``    fetch a script from a link and send it back, untouched
 ``.detect``  (with an attachment) name the obfuscator, nothing is executed
+``.obf``    obfuscate a script (levels: light, normal, max)
+``.deobf``  reverse a catmio-obf loader to its original source
 ``.links``   every official link
 ``.support`` send the support server invite
 ``.help``    commands and how to reach a human (two pages)
@@ -44,6 +46,8 @@ from bot.timing import DeliveryTimer
 from catlog.delivery import prepare_delivery  # noqa: E402
 from catlog.recovery import known_input, can_recover_without_runtime  # noqa: E402
 from catlog.engines import detect as select_engine  # noqa: E402
+
+from urllib.parse import urlsplit  # noqa: E402
 
 from . import ui  # noqa: E402
 from .archive import is_zip, read_zip  # noqa: E402
@@ -203,7 +207,8 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
         return None, "", "nothing to work on"
     if protected_url(url):
         return None, "", "That filename is protected"
-    result = await fetch(url, max_bytes=limit)
+    headers = _auth_headers(url)
+    result = await fetch(url, max_bytes=limit, headers=headers or None)
     if result.ok and protected_url(result.url):
         return None, "", "That filename is protected"
     if not result.ok or result.data is None:
@@ -211,13 +216,89 @@ async def _source_of(ctx: commands.Context) -> tuple[bytes | None, str, str]:
     error = script_body_error(result.data)
     if error:
         return None, url, error
-    name = url.rstrip("/").rsplit("/", 1)[-1] or "link.lua"
-    return result.data, name, ""
+    name = (url.split("#", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+            or "link.lua").split("?")[0]
+    data = result.data
+    # a delivery endpoint answered JSON: the script is a field inside it
+    extracted, field = _json_script_field(result.data)
+    if extracted is not None:
+        return extracted, name, ""
+    return data, name, ""
 
 
 def _strip_code(content: str) -> str:
     """The message without its code blocks, so a URL inside the script is not a link."""
     return INLINE.sub("", FENCE.sub("", content))
+
+
+def _auth_headers(url: str) -> dict[str, str]:
+    """Turn a #token=... fragment into an Authorization header.
+
+    The fragment is not sent to any server (it never leaves the message), so
+    a token cannot leak through a redirect: fetch() only applies these headers
+    to the first hop, on the URL's original host.
+    """
+    fragment = ""
+    try:
+        fragment = urlsplit(url).fragment
+    except ValueError:
+        return {}
+    if not fragment:
+        return {}
+    token = ""
+    for part in fragment.replace(";", "&").split("&"):
+        key, _, value = part.partition("=")
+        if key.strip().lower() in ("token", "key", "apikey", "auth"):
+            token = value.strip()
+            break
+    if not token or len(token) > 512 or len(request_headers_blocked(token)):
+        return {}
+    return {"Authorization": f"Bearer {token}"}
+
+
+def request_headers_blocked(token: str) -> str:
+    """'' when the token is plain header material; a reason otherwise."""
+    if re.search(r"[\r\n]", token):
+        return "invalid characters"
+    return ""
+
+
+_JSON_SCRIPT_KEYS = ("script", "source", "content", "lua", "code", "luascript",
+                     "script_source", "script_source", "source_code", "payload")
+
+
+def _json_script_field(data: bytes) -> tuple[bytes | None, str]:
+    """The Lua source inside a JSON delivery response, or (None, '').
+
+    A delivery API answers a JSON object whose Lua lives in one field. Only
+    bounded, well-formed JSON with a string field that looks like Lua is
+    extracted; everything else is returned untouched by the caller.
+    """
+    if not data or len(data) > 2 * 1024 * 1024:
+        return None, ""
+    head = data.lstrip(b" \t\r\n\xef\xbb\xbf")
+    if not head.startswith(b"{"):
+        return None, ""
+    try:
+        import json as _json
+        obj = _json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeError):
+        return None, ""
+    if not isinstance(obj, dict):
+        return None, ""
+    candidates = []
+    for key in _JSON_SCRIPT_KEYS:
+        value = obj.get(key)
+        if isinstance(value, str) and 0 < len(value) <= 2 * 1024 * 1024:
+            candidates.append((key, value))
+    if not candidates:
+        return None, ""
+    key, value = max(candidates, key=lambda kv: len(kv[1]))
+    text = value.lstrip(" \t\r\n\xef\xbb\xbf")
+    if not re.match(r"(?s)(?:--.*\n|local\s|return\s|function\s|\[\[|print\s*\(|"
+                    r"game\s*[.:]|loadstring|load\s*\(|assert|_G|getgenv|require)", text[:512]):
+        return None, ""
+    return text.encode("utf-8"), key
 
 
 async def _download(attachment: discord.Attachment, limit=MAX_ATTACHMENT_BYTES) -> bytes | None:
@@ -358,6 +439,136 @@ def register(b: CatLogBot) -> None:
         finally:
             timer.finish_one(delivered)
 
+    @b.command(name="obf")
+    @commands.max_concurrency(1, per=commands.BucketType.user, wait=False)
+    async def obf(ctx: commands.Context, *, argument: str = "") -> None:
+        """Obfuscate a script with the layered catmio obfuscator."""
+        data, file_name, problem = await _source_of(ctx)
+        if data is None:
+            await ctx.reply(embed=ui.embed(
+                "Attach a file, paste the code, or send a link",
+                "Use `.obf` with the script attached, pasted inside a code block, "
+                "or as a reply to a message that has one — the same input `.l` accepts.",
+                colour=ui.WARN))
+            return
+        level = "normal"
+        extra = ""
+        for word in argument.lower().replace(",", " ").split():
+            if word in ("light", "normal", "max"):
+                level = word
+            elif word in ("strong", "heavy", "hard", "maximum"):
+                level = "max"
+            elif word in ("lite", "fast", "min"):
+                level = "light"
+            else:
+                extra = word
+        refusal = b.check_user(ctx.author.id)
+        if refusal:
+            await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
+            return
+        if not await _reserve_job(ctx):
+            return
+        timer = DeliveryTimer(lambda text: ctx.reply(content=text, mention_author=False)).start()
+        delivered = False
+
+        async def send_result(files):
+            if not await timer.attach(files):
+                await ctx.reply(content=None, files=files, mention_author=False)
+
+        try:
+            b.busy.add(ctx.author.id)
+            try:
+                async with b.sem:
+                    timer.activate()
+                    from catlog import obfuscator
+                    try:
+                        payload = await asyncio.to_thread(
+                            obfuscator.generate, data, level,
+                            max_output=b.cfg.max_output_bytes)
+                    except ValueError as exc:
+                        text = ("that input is too large for the obfuscator"
+                                if "larger" in str(exc) else
+                                "the obfuscated output does not fit the size limit; "
+                                "try a lower level")
+                        await send_result(_result_files(
+                            prepare_delivery(None, text, ok=False), "catlog_obf.lua"))
+                        delivered = True
+                        return
+                    if not obfuscator.looks_like_catmio_obf(payload):
+                        await ctx.reply(embed=ui.embed(
+                            "Not obfuscated", "the generator refused; nothing was sent",
+                            colour=ui.WARN))
+                        return
+                    # the loader is verified before delivery: it must unpack
+                    # byte-exactly to the input through the static reverser
+                    try:
+                        back = await asyncio.to_thread(obfuscator.unpack, payload)
+                    except (ValueError, RecursionError):
+                        back = None
+                    if back != data:
+                        await ctx.reply(embed=ui.embed(
+                            "Not obfuscated",
+                            "verification failed: the loader did not unpack to the "
+                            "original; nothing was sent", colour=ui.WARN))
+                        return
+                    await send_result(_result_files(payload, "catmio_obf.lua"))
+                    delivered = True
+            finally:
+                b.busy.discard(ctx.author.id)
+                b.cooldown[ctx.author.id] = time.monotonic()
+        finally:
+            timer.finish_one(delivered)
+
+    @b.command(name="deobf")
+    @commands.max_concurrency(1, per=commands.BucketType.user, wait=False)
+    async def deobf(ctx: commands.Context) -> None:
+        """Reverse a catmio-obf loader exactly; nothing is executed."""
+        data, file_name, problem = await _source_of(ctx)
+        if data is None:
+            await ctx.reply(embed=ui.embed(
+                "Attach a file, paste the code, or send a link",
+                "Use `.deobf` with a catmio-obf loader attached, pasted, or as a "
+                "reply to a message that has one.",
+                colour=ui.WARN))
+            return
+        refusal = b.check_user(ctx.author.id)
+        if refusal:
+            await ctx.reply(embed=ui.embed("Not right now", refusal, colour=ui.WARN))
+            return
+        if not await _reserve_job(ctx):
+            return
+        b.busy.add(ctx.author.id)
+        try:
+            async with b.sem:
+                from catlog import obfuscator
+                if not obfuscator.looks_like_catmio_obf(data):
+                    top, hits = detect_obfuscator(data.decode("utf-8", "replace"))
+                    await ctx.reply(embed=ui.embed(
+                        "Not a catmio-obf loader",
+                        ("It looks like "
+                         + (top.display if top else "another obfuscator")
+                         + ". `.l` handles other obfuscators; `.deobf` only reverses "
+                           "loaders produced by `.obf`."), colour=ui.WARN))
+                    return
+                try:
+                    payload = await asyncio.to_thread(obfuscator.unpack, data)
+                except (ValueError, RecursionError):
+                    payload = None
+                if payload is None:
+                    await ctx.reply(embed=ui.embed(
+                        "Could not unpack it",
+                        "The layer structure did not authenticate. If the file was "
+                        "edited after `.obf`, obfuscate the original again.",
+                        colour=ui.WARN))
+                    return
+                await ctx.reply(embed=ui.embed(
+                    "Deobfuscated", f"`{ui.clip(file_name, 100)}` · {ui.human_bytes(len(data))} loader → "
+                    f"{ui.human_bytes(len(payload))} source · nothing was executed"),
+                    file=discord.File(fp=io.BytesIO(payload), filename=random_name("catmio_deobf.lua")))
+        finally:
+            b.busy.discard(ctx.author.id)
+            b.cooldown[ctx.author.id] = time.monotonic()
+
     @b.command(name="detect")
     async def detect(ctx: commands.Context) -> None:
         """Name the obfuscator used, without running anything."""
@@ -401,7 +612,13 @@ def register(b: CatLogBot) -> None:
     @b.command(name="help")
     async def help_cmd(ctx: commands.Context) -> None:
         await ctx.reply(embed=ui.embed(
-            "Catmio · Help", "`.l`\n`.get`\n`.detect`\n`.links`\n`.help`",
+            "Catmio · Help",
+            "`.l` dump a script\n"
+            "`.get` fetch a link untouched\n"
+            "`.detect` name the obfuscator\n"
+            "`.obf` obfuscate (light / normal / max)\n"
+            "`.deobf` reverse a catmio-obf loader\n"
+            "`.links`\n`.help`",
             fields=[(".support", "Get the Catmio server invite.", False)]))
 
     @b.command(name="links")

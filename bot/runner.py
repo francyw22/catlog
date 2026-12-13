@@ -67,6 +67,9 @@ class JobResult:
     output_name: str
     recovered: list[tuple[str, bytes]]
     seconds: float
+    # present only on results built from an audited specimen/literal-stage
+    # recovery; callers must treat None as an empty dict
+    metadata: dict | None = None
 
 
 def _lune_bin() -> Path:
@@ -678,7 +681,7 @@ def _audited_result(source: bytes, *, max_output: int, started: float,
     report = json.dumps(metadata, sort_keys=True).encode('utf-8')
     recovered = [('recovery_audit.json', report)] if len(report) + len(recovery.output) <= max_output else []
     return JobResult(recovery.ok, recovery.status, recovery.output, 'catlog_result.lua',
-                     recovered, time.monotonic() - started)
+                     recovered, time.monotonic() - started, metadata=metadata)
 
 
 async def run_job(source: bytes, *, timeout: int = 180,
@@ -699,6 +702,30 @@ async def run_job(source: bytes, *, timeout: int = 180,
             or isinstance(max_output, bool) or not isinstance(max_output, int)
             or not 1 <= max_output <= 64 * 1024 * 1024):
         return JobResult(False, 'invalid job resource budget', None, '', [], 0.0)
+    # our own .obf layers: exact static unpack, nothing executed. This is the
+    # byte-exact recovery of record for catmio-obf loaders; the tracer still
+    # sees them through detect() when this hook does not authenticate
+    if engine in (None, 'envlog'):
+        from catlog.obfuscator import looks_like_catmio_obf, unpack
+        if 0 < len(source) <= 2 * 1024 * 1024 and looks_like_catmio_obf(source):
+            try:
+                payload = unpack(source, max_depth=8)
+            except (ValueError, RecursionError):
+                payload = None
+            if payload is not None and 0 < len(payload) <= max_output:
+                import hashlib
+                import json
+                meta = json.dumps({
+                    'schema': 1,
+                    'recovery': 'catmio-obf exact static unpack',
+                    'input_sha256': hashlib.sha256(source).hexdigest(),
+                    'output_sha256': hashlib.sha256(payload).hexdigest(),
+                    'payload_executed': False,
+                }, sort_keys=True).encode()
+                return JobResult(True, 'finished: catmio-obf layers unpacked exactly; original source delivered',
+                                 payload, 'catlog_result.lua',
+                                 [('recovery_audit.json', meta)] if len(meta) <= max_output - len(payload) else [],
+                                 time.monotonic() - started)
     if engine in (None, 'envlog', 'generic'):
         audited = await asyncio.to_thread(_audited_result, source, max_output=max_output, started=started)
         if audited is not None and audited.ok:
@@ -754,7 +781,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
                     or not result.output
 
 
-                    or (audited.metadata.get('exact_specimen_match')
+                    or ((audited.metadata or {}).get('exact_specimen_match')
                         and len(audited.output) > len(result.output or b''))):
                 return audited
 

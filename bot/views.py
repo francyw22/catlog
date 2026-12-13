@@ -38,6 +38,9 @@ class HelpView(discord.ui.View):
                     (".get", "Fetch the script behind a link and send it back exactly as it "
                              "was served, without running anything.", False),
                     (".detect", "Name the obfuscator used — nothing is executed.", False),
+                    (".obf", "Obfuscate a script with the layered catmio obfuscator. "
+                             "Add light / normal / max to pick a level.", False),
+                    (".deobf", "Reverse a `.obf` loader exactly; nothing is executed.", False),
                     (".support", "Get the Catmio support server invite.", False),
                     (".links", "Every official link for this bot.", False),
                 ],

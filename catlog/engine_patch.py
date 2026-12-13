@@ -23,6 +23,12 @@ Environment-check result: a 25-probe suite that a protected loader runs
 before touching a payload (executor globals, game identity, services,
 widely used instance methods, datatype fidelity, debug probes, misc)
 passes 25/25 with zero UNSUPPORTED/SIMULATED notes.
+Round 3 (scheduler): a checkpoint or HTTP yield handler can finish the
+main script coroutine while the scheduler still believes it is
+suspended; the next resume then failed with "cannot resume inactive
+coroutine" and lost whole nested loadstring chains (multi-layer
+protected loaders) whose payload had already run. The scheduler now
+treats a dead main coroutine as finished and closes its trace blocks.
 Once the patched engine is committed to the repo, the sha check below
 detects it and this module becomes a no-op pass-through.
 """
@@ -32,7 +38,7 @@ import hashlib
 from pathlib import Path
 
 OLD_SHA256 = "941d21c0f0c40326b8e1cdff1ba9653b53228ce34d54b635392b7c33b4d6bec3"
-NEW_SHA256 = "ff7e038f8f08442191a7d3c0e9428dce77bb9ecea75ad2db4bec194869775140"
+NEW_SHA256 = "aec5e53285b1202a145dc10fb27359c227c6d3592efac87754ecd351ceaa8a51"
 
 PATCHES = (  # each hunk: (old_lines, new_lines), joined with "" at apply time
     # hunk 0 of 7: 223B -> 484B
@@ -866,6 +872,38 @@ PATCHES = (  # each hunk: (old_lines, new_lines), joined with "" at apply time
             '    )\n',
             '    return name\n',
             'end\n',
+        ),
+    ),
+    # round-3: scheduler guard against resuming a finished main coroutine.
+    # A checkpoint or HTTP yield handler can finish the script while the
+    # scheduler still believes it is suspended; resuming a dead coroutine
+    # raised "cannot resume inactive coroutine" and failed whole nested
+    # loadstring chains (multi-layer protected loaders) after their payload
+    # had already run and been traced.
+    (
+        (
+            '        while not main_dead or #st.task_queue > 0 or methods._debris_next() ~= nil do\n',
+            '            if os.clock() - st.t_start > cfg.timeout then\n',
+        ),
+        (
+            '        while not main_dead or #st.task_queue > 0 or methods._debris_next() ~= nil do\n',
+            '            -- round 3: never resume a dead main coroutine; a yield\n',
+            '            -- handler may have finished the script out from under us\n',
+            '            if not main_dead and _cor.status(co) == "dead" then\n',
+            '                main_dead = true\n',
+            '                while st.pending_iter and st.pending_iter > 0 do\n',
+            '                    st.ind = st.ind - 1\n',
+            '                    out("end")\n',
+            '                    st.pending_iter = st.pending_iter - 1\n',
+            '                end\n',
+            '                while st.cf_depth > 0 do\n',
+            '                    st.ind = st.ind - 1\n',
+            '                    out("end")\n',
+            '                    st.cf_depth = st.cf_depth - 1\n',
+            '                end\n',
+            '                advance_virtual_time(0)\n',
+            '            end\n',
+            '            if os.clock() - st.t_start > cfg.timeout then\n',
         ),
     ),
 )

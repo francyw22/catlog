@@ -5,6 +5,12 @@ import re
 
 def detect(source: str) -> str:
     head = source[:20000]
+    # our own .obf output first: a verified marker/skeleton routes it to the
+    # tracer, where the loader executes stage by stage and the exact static
+    # unpack in the runner hook is the byte-exact recovery of record
+    from catlog.obfuscator import looks_like_catmio_obf
+    if looks_like_catmio_obf(source.encode('utf-8', 'replace')[:65536]):
+        return 'envlog'
     if (re.search(r"(?i)^\s*\(\s*\[\[File protected by Voltfuscator\s+v8\.1", head)
             or re.search(r"function\s*\(\s*v\s*\)\s*__voltfuscator_[A-Za-z0-9_]+\s*=", head[:2000])):
         return 'volt'

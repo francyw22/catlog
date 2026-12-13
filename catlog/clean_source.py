@@ -32,6 +32,7 @@ AUDITED_COMPLETE = (
     'finished: audited payload reconstruction',
     'finished: volt audited',
     'finished: orvyn profile',
+    'finished: catmio-obf',
 )
 
 # Loader / VM statuses: the payload is an intermediate stage or still a VM,
