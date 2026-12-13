@@ -26,6 +26,10 @@ def child_environment(timeout, *, stellar_post=None, lute_bin=None):
     place = os.environ.get("CATMIO_PLACEID", "")
     if place.isascii() and place.isdigit() and 1 <= int(place) <= 10**15:
         env["CATMIO_PLACEID"] = place
+    for key, cap in (("CATMIO_EXECUTOR", 32), ("CATMIO_EXECUTOR_VERSION", 32)):
+        value = os.environ.get(key, "")
+        if value and len(value) <= cap and all(ch.isalnum() or ch in "-_. " for ch in value):
+            env[key] = value
     if enabled:
         env["CATMIO_STELLAR_POST"] = "1"
     if lute_bin:

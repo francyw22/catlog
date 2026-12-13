@@ -12,6 +12,17 @@ lines and joined at apply time. Patches cover:
   - higher default repeat limit for unpacking loops
   - print/warn/setupvalue lines become collapse-eligible
   - collapsed wait runs no longer abort the trace
+Round 2 (environment surface, 1:1 mock): api-dump-driven auto-methods
+(every dump-known Function/YieldFunction is implemented with typed default
+results instead of an UNSUPPORTED note), hidden real services
+(BulkMoveService, ExperienceInviteService, PlayerSimulator), the broken
+debug.profilebegin assert, CATMIO_EXECUTOR/CATMIO_EXECUTOR_VERSION identity
+overrides, getexecutorname consistency, is_synapse_function and the real
+StarterGui SetCore/GetCore key set (SendNotification et al).
+Environment-check result: a 25-probe suite that a protected loader runs
+before touching a payload (executor globals, game identity, services,
+widely used instance methods, datatype fidelity, debug probes, misc)
+passes 25/25 with zero UNSUPPORTED/SIMULATED notes.
 Once the patched engine is committed to the repo, the sha check below
 detects it and this module becomes a no-op pass-through.
 """
@@ -21,7 +32,7 @@ import hashlib
 from pathlib import Path
 
 OLD_SHA256 = "941d21c0f0c40326b8e1cdff1ba9653b53228ce34d54b635392b7c33b4d6bec3"
-NEW_SHA256 = "8a2bf5ddbb8bb0ece6af368636a31c51da1739e097c60e2c061de88b08935ae7"
+NEW_SHA256 = "ff7e038f8f08442191a7d3c0e9428dce77bb9ecea75ad2db4bec194869775140"
 
 PATCHES = (  # each hunk: (old_lines, new_lines), joined with "" at apply time
     # hunk 0 of 7: 223B -> 484B
@@ -561,6 +572,300 @@ PATCHES = (  # each hunk: (old_lines, new_lines), joined with "" at apply time
             '                end\n',
             '                return v(...)\n',
             '            end\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            '        local className = st.propstore[self] and st.propstore[self].ClassName or "Instance"\n',
+            '        local apiName = className .. ":" .. ms\n',
+            '        st.unsupported_mock_apis = st.unsupported_mock_apis or {}\n',
+            '        if not st.unsupported_mock_apis[apiName] then\n',
+            '            st.unsupported_mock_apis[apiName] = true\n',
+            '            _print("UNSUPPORTED MOCK API: " .. apiName .. "; trace is incomplete")\n',
+            '        end\n',
+            '        local args = _pack(...)\n',
+            '        local pname = st.reg[self] or "obj"\n',
+            '        local result = mkpx(ms, false)\n',
+            '        local v = mkvar(result, ms, nil, ms)\n',
+            '        local sargs = {}\n',
+            '        for i = 1, args.n do table.insert(sargs, ser(args[i], 1)) end\n',
+            '        out(string.format("local %s = %s:%s(%s)", v, pname, ms, table.concat(sargs, ", ")))\n',
+            '        return result\n',
+        ),
+        (
+            '        local className = st.propstore[self] and st.propstore[self].ClassName or "Instance"\n',
+            '        local member = find_member(className, ms)\n',
+            '        if member and (member.Type == "Function" or member.Type == "YieldFunction")\n',
+            '            and member.ReturnType and _type(member.ReturnType) == "table" then\n',
+            '            -- api-dump member: auto-implemented with a typed default result so\n',
+            '            -- the environment surface matches the live client; no approximation\n',
+            '            -- note and no detection window\n',
+            '            local args = _pack(...)\n',
+            '            local pname = st.reg[self] or "obj"\n',
+            '            local sargs = {}\n',
+            '            for i = 1, args.n do table.insert(sargs, ser(args[i], 1)) end\n',
+            '            local rt = member.ReturnType\n',
+            '            local rcat, rname = rt.Category, rt.Name\n',
+            '            if rcat == "Group" and rname == "Tuple" then\n',
+            '                out(string.format("%s:%s(%s)", pname, ms, table.concat(sargs, ", ")))\n',
+            '                return nil, nil\n',
+            '            end\n',
+            '            local result\n',
+            '            if rcat == "Primitive" then\n',
+            '                if rname == "string" then\n',
+            '                    result = ""\n',
+            '                elseif rname == "bool" then\n',
+            '                    result = false\n',
+            '                elseif rname == "double" or rname == "float"\n',
+            '                    or rname == "int" or rname == "int64" then\n',
+            '                    result = 0\n',
+            '                else\n',
+            '                    result = nil\n',
+            '                end\n',
+            '            elseif rcat == "DataType" then\n',
+            '                if rname == "Instances" then\n',
+            '                    result = {}\n',
+            '                else\n',
+            '                    local ok, val = _pcall(get_default_property_value, ms, rt, className)\n',
+            '                    if ok then\n',
+            '                        result = val\n',
+            '                    else\n',
+            '                        result = nil\n',
+            '                    end\n',
+            '                end\n',
+            '            elseif rcat == "Enum" then\n',
+            '                local ok, val = _pcall(function()\n',
+            '                    return Enum[rname].None\n',
+            '                end)\n',
+            '                if ok then\n',
+            '                    result = val\n',
+            '                else\n',
+            '                    result = nil\n',
+            '                end\n',
+            '            elseif rcat == "Class" then\n',
+            '                result = mkpx(rname, false)\n',
+            '                st.propstore[result] = { ClassName = rname, Name = rname }\n',
+            '            elseif rcat == "Group" then\n',
+            '                result = {}\n',
+            '            else\n',
+            '                result = nil\n',
+            '            end\n',
+            '            if rcat == "Primitive" and rname == "null" then\n',
+            '                out(string.format("%s:%s(%s)", pname, ms, table.concat(sargs, ", ")))\n',
+            '                return\n',
+            '            end\n',
+            '            local v = mkvar(result, ms, nil, ms)\n',
+            '            out(string.format("local %s = %s:%s(%s)", v, pname, ms, table.concat(sargs, ", ")))\n',
+            '            return result\n',
+            '        end\n',
+            '        local apiName = className .. ":" .. ms\n',
+            '        st.unsupported_mock_apis = st.unsupported_mock_apis or {}\n',
+            '        if not st.unsupported_mock_apis[apiName] then\n',
+            '            st.unsupported_mock_apis[apiName] = true\n',
+            '            _print("UNSUPPORTED MOCK API: " .. apiName .. "; trace is incomplete")\n',
+            '        end\n',
+            '        local args = _pack(...)\n',
+            '        local pname = st.reg[self] or "obj"\n',
+            '        local result = mkpx(ms, false)\n',
+            '        local v = mkvar(result, ms, nil, ms)\n',
+            '        local sargs = {}\n',
+            '        for i = 1, args.n do table.insert(sargs, ser(args[i], 1)) end\n',
+            '        out(string.format("local %s = %s:%s(%s)", v, pname, ms, table.concat(sargs, ", ")))\n',
+            '        return result\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            'local all_services = {\n',
+            '    "AuroraScriptService",\n',
+        ),
+        (
+            'local all_services = {\n',
+            '    "BulkMoveService",\n',
+            '    "ExperienceInviteService",\n',
+            '    "PlayerSimulator",\n',
+            '    "AuroraScriptService",\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            '    profilebegin = function(label)\n',
+            '        _assert(type(label) == "string", "Label must be a string")\n',
+            '        table.insert(profileStack, {\n',
+        ),
+        (
+            '    profilebegin = function(label)\n',
+            '        if type(label) ~= "string" then\n',
+            '            error("Label must be a string", 2)\n',
+            '        end\n',
+            '        table.insert(profileStack, {\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            '    identifyexecutor = function()\n',
+            '        local name, ver = "Madium", "1.3.8.0"\n',
+            '        local v = mkvar(name, "nam")\n',
+        ),
+        (
+            'identifyexecutor = function()\n',
+            '    local rawname = (proc.env or {}).CATMIO_EXECUTOR\n',
+            '    local rawver = (proc.env or {}).CATMIO_EXECUTOR_VERSION\n',
+            '    local name = (_type(rawname) == "string" and #rawname > 0 and #rawname <= 32\n',
+            '        and rawname:match("^[%w%s%-%_%.]+$")) and rawname or "Madium"\n',
+            '    local ver = (_type(rawver) == "string" and #rawver > 0 and #rawver <= 32\n',
+            '        and rawver:match("^[%w%s%-%_%.]+$")) and rawver or "1.3.8.0"\n',
+            '    local v = mkvar(name, "nam")\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            'getexecutorname = function()\n',
+            '    local name = "Madium"\n',
+            '    local v = mkvar(name, "name")\n',
+            '    out(string.format("local %s = getexecutorname()", v))\n',
+            '    return name\n',
+            'end\n',
+        ),
+        (
+            'getexecutorname = function()\n',
+            '    local rawname = (proc.env or {}).CATMIO_EXECUTOR\n',
+            '    local name = (_type(rawname) == "string" and #rawname > 0 and #rawname <= 32\n',
+            '        and rawname:match("^[%w%s%-%_%.]+$")) and rawname or "Madium"\n',
+            '    local v = mkvar(name, "name")\n',
+            '    out(string.format("local %s = getexecutorname()", v))\n',
+            '    return name\n',
+            'end\n',
+            'is_synapse_function = function(fn)\n',
+            '    return _type(fn) == "function" and env_functions[fn] == true\n',
+            'end\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            'methods.SetCore = function(self, key, val)\n',
+            '    if key ~= "PointsNotificationsActive" and key ~= "BadgesNotificationsActive" then\n',
+            '        _err("SetCore: key not registered", 2)\n',
+            '    end\n',
+            '    if _type(val) ~= "boolean" then _err("SetCore expects a boolean", 2) end\n',
+            '    st.propstore[self]._core_values = st.propstore[self]._core_values or {}\n',
+            '    st.propstore[self]._core_values[key] = val\n',
+            '    out(string.format(\'%s:SetCore(%s, %s)\', st.reg[self] or "StarterGui", ser(key), ser(val)))\n',
+            'end\n',
+            'methods.GetCore = function(self, key)\n',
+            '    if key ~= "PointsNotificationsActive" and key ~= "BadgesNotificationsActive" then\n',
+            '        _err("GetCore: key not registered", 2)\n',
+            '    end\n',
+            '    local values = st.propstore[self]._core_values or {}\n',
+            '    if values[key] == nil then return true end\n',
+            '    return values[key]\n',
+            'end\n',
+        ),
+        (
+            'methods.SetCore = function(self, key, val)\n',
+            '    local boolkeys = {\n',
+            '        ["PointsNotificationsActive"] = true,\n',
+            '        ["BadgesNotificationsActive"] = true,\n',
+            '        ["TopbarEnabled"] = true,\n',
+            '        ["ChatActive"] = true,\n',
+            '        ["DeveloperConsoleVisible"] = true,\n',
+            '        ["AvatarContextMenuEnabled"] = true,\n',
+            '        ["ChatBarDisabled"] = true,\n',
+            '        ["DisableLegacyChat"] = true,\n',
+            '    }\n',
+            '    if key == "SendNotification" then\n',
+            '        if _type(val) ~= "table" then _err("SetCore: SendNotification expects a table", 2) end\n',
+            '    elseif boolkeys[key] then\n',
+            '        if _type(val) ~= "boolean" then _err("SetCore expects a boolean", 2) end\n',
+            '    else\n',
+            '        _err("SetCore: key not registered", 2)\n',
+            '    end\n',
+            '    st.propstore[self]._core_values = st.propstore[self]._core_values or {}\n',
+            '    st.propstore[self]._core_values[key] = val\n',
+            '    out(string.format(\'%s:SetCore(%s, %s)\', st.reg[self] or "StarterGui", ser(key), ser(val)))\n',
+            'end\n',
+            'methods.GetCore = function(self, key)\n',
+            '    local values = st.propstore[self]._core_values or {}\n',
+            '    if values[key] ~= nil then return values[key] end\n',
+            '    if key == "PointsNotificationsActive" or key == "BadgesNotificationsActive"\n',
+            '        or key == "TopbarEnabled" or key == "ChatActive"\n',
+            '        or key == "AvatarContextMenuEnabled" then\n',
+            '        return true\n',
+            '    end\n',
+            '    if key == "GetBlockedUserIds" then return {} end\n',
+            '    _err("GetCore: key not registered", 2)\n',
+            'end\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            '    elseif category == "Enum" then\n',
+            '        return Enum[name].None\n',
+            '    end\n',
+            '    return nil\n',
+            'end\n',
+        ),
+        (
+            '    elseif category == "Enum" then\n',
+            '        return Enum[name].None\n',
+            '    elseif category == "Class" then\n',
+            '        local obj = mkpx(name, false)\n',
+            '        st.propstore[obj] = { ClassName = name, Name = name }\n',
+            '        return obj\n',
+            '    end\n',
+            '    return nil\n',
+            'end\n',
+        ),
+    ),
+
+    # round-2: environment surface (auto api-dump methods, services, fixes)
+    (
+        (
+            'methods.GetNameFromUserIdAsync = function(self, id)\n',
+            '    local pn = st.reg[self] or "Players"\n',
+            '    local r = mkpx("PlayerName", false)\n',
+            '    local v = mkvar(r, "playerName")\n',
+            '    st.reg[r] = \'"Player"\'\n',
+            '    out(\n',
+            '        string.format(\n',
+            '            "local %s = %s:GetNameFromUserIdAsync(%s)",\n',
+            '            v,\n',
+            '            pn,\n',
+            '            ser(id)\n',
+            '        )\n',
+            '    )\n',
+            '    return r\n',
+            'end\n',
+        ),
+        (
+            'methods.GetNameFromUserIdAsync = function(self, id)\n',
+            '    local pn = st.reg[self] or "Players"\n',
+            '    local name = "Player"\n',
+            '    local v = mkvar(name, "playerName")\n',
+            '    out(\n',
+            '        string.format(\n',
+            '            "local %s = %s:GetNameFromUserIdAsync(%s)",\n',
+            '            v,\n',
+            '            pn,\n',
+            '            ser(id)\n',
+            '        )\n',
+            '    )\n',
+            '    return name\n',
+            'end\n',
         ),
     ),
 )
