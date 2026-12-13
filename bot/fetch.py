@@ -220,9 +220,17 @@ def _text_content_type(value: str) -> bool:
     return any(value.startswith(prefix) for prefix in TEXTUAL_TYPES)
 
 
-async def fetch(url: str, *, max_bytes: int = MAX_BYTES, timeout: float = TIMEOUT, https_only: bool = False) -> FetchResult:
-    """Download ``url`` with every hop validated. Never raises."""
+async def fetch(url: str, *, max_bytes: int = MAX_BYTES, timeout: float = TIMEOUT,
+                https_only: bool = False, headers: dict | None = None) -> FetchResult:
+    """Download ``url`` with every hop validated. Never raises.
+
+    ``headers`` adds request headers on the first hop (a token fragment
+    turned into an Authorization header, for example). It is never applied
+    to redirect targets: the extra headers travel with the original host
+    only, so a redirect cannot leak credentials to a third party.
+    """
     current = url.strip()
+    first = True
     for _hop in range(MAX_REDIRECTS + 1):
         if https_only:
             try:
@@ -245,8 +253,12 @@ async def fetch(url: str, *, max_bytes: int = MAX_BYTES, timeout: float = TIMEOU
             async with aiohttp.ClientSession(
                     connector=connector,
                     timeout=aiohttp.ClientTimeout(total=timeout)) as session:
+                request_headers = {"User-Agent": USER_AGENT}
+                if first and headers:
+                    request_headers.update(headers)
+                first = False
                 async with session.get(current, allow_redirects=False,
-                                       headers={"User-Agent": USER_AGENT}) as response:
+                                       headers=request_headers) as response:
                     if response.status in (301, 302, 303, 307, 308):
                         location = response.headers.get("Location", "")
                         if not location:
@@ -255,6 +267,13 @@ async def fetch(url: str, *, max_bytes: int = MAX_BYTES, timeout: float = TIMEOU
                         current = urljoin(current, location)
                         continue
                     if response.status >= 400:
+                        if response.status in (401, 403):
+                            return FetchResult(
+                                False, status=response.status,
+                                error=("that link needs authorization (HTTP "
+                                       + str(response.status)
+                                       + "); if you have a token, add "
+                                         "#token=<value> to the end of the URL"))
                         return FetchResult(False, status=response.status,
                                            error=f"that link answered with HTTP {response.status}")
                     if not _text_content_type(response.headers.get("Content-Type", "")):

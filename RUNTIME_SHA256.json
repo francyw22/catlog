@@ -30,5 +30,6 @@
   "main.luau": "941d21c0f0c40326b8e1cdff1ba9653b53228ce34d54b635392b7c33b4d6bec3",
   "router.py": "19579a15ffd4915b63956dbb3f1d41bbc6507c0b7899c04f26654b719e12bc94",
   "catlog/engines.py": "c24471f9eb0bb0844fb5bccd2620ed65f8ff3880f73c28d537e119820215a2fd",
-  "catlog/obfuscator.py": "5c441f4a6b83b1dd88348585caf48d4cc2cbca7d2e3a9d4882286efec1ed7521"
+  "catlog/obfuscator.py": "5c441f4a6b83b1dd88348585caf48d4cc2cbca7d2e3a9d4882286efec1ed7521",
+  "bot/fetch.py": "cb94816192a40497684c3394c4f6bad9519973bc7dcdd6ec05b25540fb5c0764"
 }
