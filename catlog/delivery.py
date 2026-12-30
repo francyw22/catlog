@@ -9,7 +9,7 @@ devirtualization.
 from __future__ import annotations
 import re
 
-from .output import BANNER, brand_lua, format_trace, payload_has_code, prepare_output
+from .output import BANNER, brand_lua, format_trace, is_engine_dump, payload_has_code, prepare_output
 from .clean_source import delivery_gate
 
 FOOTER = '-- catmio couldnt dump it fully by reason: '
@@ -206,6 +206,9 @@ def prepare_delivery(raw: bytes | None, status: str = '', *, ok=True, engine='en
     The returned footer must not pass through brand_lua/prepare_output again:
     those helpers intentionally remove comments from normal recovered code.
     """
+    if ok and is_engine_dump(raw):
+        # branches, errors, urls and unexplored paths are reported in comments
+        return raw
     original = raw or b''
     body = original
     removed = False

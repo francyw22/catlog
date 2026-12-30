@@ -29,8 +29,9 @@ class HelpView(discord.ui.View):
             return ui.embed(
                 "CatLog — what this bot does",
                 "CatLog dumps an obfuscated script in a fake environment built to be as "
-                "close to Roblox as possible. The attached result is the script's clean "
-                "original source — or a short reason when it could not be recovered.",
+                "close to Roblox as possible. It replays the script to follow every branch, "
+                "callback and event, not only the path that runs by default. The attached "
+                "result is readable Luau, plus any original source it unpacked on the way.",
                 fields=[
                     (".l", "Dump a script. Attach it, paste it in a code block, "
                            "reply `.l` to a message that has one, or paste a link — a whole "

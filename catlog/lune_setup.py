@@ -1,7 +1,7 @@
 """Deployment checks for the Lune-backed Aspect runtime.
 
-The preflight mirrors what a real job does: the Aspect engine
-(``main.luau``) is run through Lune on a fixed benign sample inside a
+The preflight mirrors what a real job does: the engine
+(``engine/main.luau``) is run through Lune on a fixed benign sample inside a
 throwaway directory with the same argv shape, cwd and environment the bot's
 runner uses. A probe that only checks ``lune --version`` would pass while every
 dump fails, so the probe is the real path.
@@ -19,7 +19,7 @@ except ImportError:
     import binpath
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE = ROOT / 'main.luau'
+ENGINE = ROOT / 'engine' / 'main.luau'
 APIDUMP = ROOT / 'core' / 'io' / 'apidump.json'
 
  
@@ -100,7 +100,7 @@ def problems():
     if loader:
         issues.append(loader)
     if not ENGINE.is_file():
-        issues.append('the engine (main.luau) is missing from this checkout')
+        issues.append('the engine (engine/main.luau) is missing from this checkout')
     if not APIDUMP.is_file():
         issues.append('the Roblox API dump (core/io/apidump.json) is missing from this checkout')
     compiler = binpath.tool('luau-compile')
@@ -138,9 +138,9 @@ def problems():
             try:
                 result = (work / 'result.lua').read_text(encoding='utf-8', errors='replace')
             except OSError:
-                return ['the Aspect engine did not write its output in the preflight run']
+                return ['the engine did not write its output in the preflight run']
             if 'catlog_preflight' not in result:
-                return ['the Aspect engine did not produce a usable dump in the preflight run']
+                return ['the engine did not produce a usable dump in the preflight run']
     except subprocess.TimeoutExpired:
         return ['the Lune runtime hung during the preflight run; check the binary '
                 'for this host and CPU']

@@ -234,7 +234,8 @@ def checks(*, credentials=False):
         errors.append('Select Python 3.12 or newer for this deployment helper.')
     if problem := arch_problem():
         errors.append(problem)
-    for name in ('bot.py', 'router.py', 'main.luau', 'lune', 'lute', 'core/io/apidump.json', 'v1sexy/main.js'):
+    for name in ('bot.py', 'router.py', 'main.luau', 'engine/main.luau', 'engine/world.luau', 'engine/explore.luau',
+                 'engine/rewrite.luau', 'engine/api.luau', 'lune', 'lute', 'core/io/apidump.json', 'v1sexy/main.js'):
         if not (ROOT / name).is_file():
             errors.append('Missing runtime file: ' + name)
      

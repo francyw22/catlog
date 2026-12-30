@@ -352,7 +352,7 @@ def register(b: CatLogBot) -> None:
     @b.command(name="l")
     @commands.max_concurrency(1, per=commands.BucketType.user, wait=False)
     async def dump(ctx: commands.Context) -> None:
-        """Dump an obfuscated script; the result attached is its clean original source."""
+        """Dump an obfuscated script: every branch, callback and unpacked stage."""
         reference = getattr(ctx.message, "reference", None)
         replied = getattr(reference, "resolved", None)
         replied_code = has_code(getattr(replied, "content", "") or "")

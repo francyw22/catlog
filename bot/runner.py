@@ -22,7 +22,7 @@ from pathlib import Path
 
 import logging
 
-from catlog.output import payload_has_code
+from catlog.output import is_engine_dump, payload_has_code
 from catlog.safe_io import read_regular
 from catlog.engines import detect
 from catlog.process_policy import child_environment, validate_engine_args
@@ -35,7 +35,8 @@ ROOT = HERE.parent
 
 
 
-ENGINE = ROOT / "main.luau"
+ENGINE = ROOT / "engine" / "main.luau"
+LEGACY_ENGINE = ROOT / "main.luau"  # single-path tracer, only used when ENGINE recovers nothing
 APIDUMP = ROOT / "core" / "io" / "apidump.json"
 LUNE = ROOT / "lune"
 
@@ -159,26 +160,26 @@ _DIAGNOSTICS = ("core/misc/CRASH.txt", "core/misc/debug_load_err.txt")
 
 
 def _engine_cmd(input_name: str, output_path: Path, timeout: int, runtime_bin=None, extra_args=(),
-                workdir: Path | None = None) -> list[str]:
-    """argv for one Aspect job. The input name is one we chose, never the upload's."""
+                workdir: Path | None = None, legacy: bool = False) -> list[str]:
+    """argv for one job. The input name is one we chose, never the upload's."""
     runtime = Path(runtime_bin) if runtime_bin else _lune_bin()
     if not runtime.is_file():
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
-    if not ENGINE.is_file() or not APIDUMP.is_file():
-        raise EngineMissing("the Aspect engine is missing from this checkout")
-    engine = ENGINE
-    if workdir is not None:
+    engine = LEGACY_ENGINE if legacy else ENGINE
+    if not engine.is_file() or not APIDUMP.is_file():
+        raise EngineMissing("the engine is missing from this checkout")
+    if legacy and workdir is not None:
         # apply the audited engine hotfix inside the throwaway workdir; when
         # the committed engine already matches, engine_path is a no-op
         try:
             from catlog.engine_patch import engine_path
             engine = engine_path(ROOT, workdir)
-            if engine == ENGINE:
+            if engine == LEGACY_ENGINE:
                 LOG.info("[CATLOG-ENGINE] stock engine in use (patch module skipped)")
         except Exception:
             LOG.warning("[CATLOG-ENGINE] engine patch failed; running stock engine",
                         exc_info=True)
-            engine = ENGINE
+            engine = LEGACY_ENGINE
     return [str(runtime), "run", str(engine),
             input_name, str(output_path), *validate_engine_args(extra_args)]
 
@@ -200,8 +201,8 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
 async def _run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
                   engine: str | None = None, runtime_bin=None, lute_bin=None,
-                  stellar_post=None, extra_args=()) -> JobResult:
-    """Run the Aspect engine on ``source`` inside a throwaway directory.
+                  stellar_post=None, extra_args=(), legacy=False) -> JobResult:
+    """Run the engine on ``source`` inside a throwaway directory.
 
     The directory is removed **before** this function returns. That matters:
     a ``finally`` that deletes while the result is still an open file would
@@ -237,10 +238,10 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         input_path = workdir / safe_name
         input_path.write_bytes(source)
         output_path = workdir / JOB_OUTPUT
-        cmd = (_engine_cmd(safe_name, output_path, timeout, workdir=workdir)
+        cmd = (_engine_cmd(safe_name, output_path, timeout, workdir=workdir, legacy=legacy)
                if runtime_bin is None and not extra_args
                else _engine_cmd(safe_name, output_path, timeout, runtime_bin, extra_args,
-                                workdir=workdir))
+                                workdir=workdir, legacy=legacy))
 
 
 
@@ -310,6 +311,16 @@ async def _run_job(source: bytes, *, timeout: int = 180,
 
 
 
+
+        if is_engine_dump(data):
+            # the dump itself says what was and was not explored
+            if len(data) > max_output:
+                return finish(False, f"output is larger than the {max_output // (1024 * 1024)} MB limit", None, "")
+            if "[*] run status: script compilation failed" in stdout_text:
+                return finish(False, "script compilation failed", None, "")
+            if not payload_has_code(data):
+                return finish(False, reason or "no executable script code was observed; no dump produced", None, "")
+            return finish(True, "finished", data, "catlog_result.lua")
 
         if b"CRASH IN LOADSTR" in data:
             return finish(False, "script compilation failed", None, "")
@@ -684,6 +695,15 @@ def _audited_result(source: bytes, *, max_output: int, started: float,
                      recovered, time.monotonic() - started, metadata=metadata)
 
 
+_LITERAL = re.compile(rb'"((?:[^"\\\n]|\\.)*)"')
+
+
+def _literals(data: bytes | None) -> int:
+    """How much of a script a result shows, measured in distinct string literals."""
+    code = b"\n".join(line for line in (data or b"").splitlines() if not line.lstrip().startswith(b"--"))
+    return len({text for text in _LITERAL.findall(code) if len(text) > 1})
+
+
 async def run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
                   engine: str | None = None, runtime_bin=None, lute_bin=None,
@@ -696,6 +716,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
     """
     import time
     started = time.monotonic()
+    unfinished_chain = None
     if not isinstance(source, bytes) or not 0 < len(source) <= 4 * 1024 * 1024:
         return JobResult(False, 'input exceeds the configured size limit or is empty', None, '', [], 0.0)
     if (isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 1800
@@ -755,8 +776,10 @@ async def run_job(source: bytes, *, timeout: int = 180,
                     if room >= len(blob):
                         extras.append((name, blob))
                         room -= len(blob)
-                return JobResult(chain.ok, chain.status, chain.output,
+                unfinished_chain = JobResult(chain.ok, chain.status, chain.output,
                                  'catlog_result.lua' if chain.output else '', extras, time.monotonic()-started)
+                if chain.ok:
+                    return unfinished_chain
         if audited is not None:
             return audited
     selected = detect(source.decode('utf-8', 'replace'))
@@ -769,6 +792,24 @@ async def run_job(source: bytes, *, timeout: int = 180,
                             engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
                             stellar_post=stellar_post, extra_args=extra_args)
 
+
+    if selected == 'prom' and timeout - (time.monotonic() - started) >= 3:
+        # the static unpacker gives cleaner source when it succeeds, but it
+        # silently loses code on stronger presets: keep whichever shows more
+        traced = await _run_job(source, timeout=max(1, int(timeout - (time.monotonic() - started))),
+                                max_output=max_output, name=name, engine='envlog', runtime_bin=runtime_bin,
+                                lute_bin=lute_bin, stellar_post=stellar_post)
+        if traced.output and (not result.output or _literals(traced.output) > 1.25 * _literals(result.output)):
+            result = traced
+    if (selected == 'envlog' and not result.output and result.status != 'script compilation failed'
+            and timeout - (time.monotonic() - started) >= 3):
+        legacy = await _run_job(source, timeout=max(1, int(timeout - (time.monotonic() - started))),
+                                max_output=max_output, name=name, engine=engine, runtime_bin=runtime_bin,
+                                lute_bin=lute_bin, stellar_post=stellar_post, extra_args=extra_args, legacy=True)
+        if legacy.output:
+            result = legacy
+    if selected == 'envlog' and not result.output and unfinished_chain is not None:
+        return unfinished_chain
 
     if selected == 'envlog':
         for stage_name, blob in result.recovered:
