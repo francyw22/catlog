@@ -46,6 +46,11 @@ The Eunc v5 benchmark scores 1074 of 1076 with strict values, which is what VM o
 minified code gets. The two misses: `GetPlayers` stays symbolic on purpose so
 player loops are still dumped, and one enum differs in the API dump.
 
+Checks learned from real samples: `islclosure("name")` raises like an executor
+does (MoonSec); in packed code `RunService` signals tick during a wait,
+`workspace.DistributedGameTime` advances, `getfenv(9999)` is an invalid level and
+`FindService` returns nil for a service nobody created yet (Oxyfuscator).
+
 When a new protector exits silently, look for the check it failed and make that
 behaviour exact; do not special-case the protector.
 
@@ -57,8 +62,8 @@ lists urls, missing globals and how many paths were left unexplored.
 
 ## Tested protectors
 
-HoneyLUA, Orvyn, Ink, euzo, Prometheus (all presets, old and current), every
-Hercules module, Lua 5.1 bytecode VMs (FiOne, the IronBrew model) and the
+HoneyLUA, Orvyn, Ink, euzo, MoonSec V3, Oxyfuscator 0.9, Firefly (Lua VirtualBox),
+POTATOHOOK, Prometheus (all presets, old and current), every Hercules module, Lua 5.1 bytecode VMs (FiOne, the IronBrew model) and the
 usual loaders: xor, base64, hex, buffers, byte tables, `setfenv`, coroutines.
 
 - Empty endless loops, used to freeze a tampered script, are skipped.
@@ -74,6 +79,16 @@ usual loaders: xor, base64, hex, buffers, byte tables, `setfenv`, coroutines.
   rewritten in `deep` mode, which knows the upvalues of every function.
 - **VM callbacks.** `function(...)` gets several named arguments; the unused
   ones are folded back into `...`.
+
+## Speed
+
+- In packed code a comparison used as a condition is one hook call, and an
+  `if op == n .. elseif` chain tests `op` for being a symbol once, then runs natively.
+- Loop turns are counted in place; the engine is called every 512th.
+- Rendering must stay linear in the length of a statement: packed scripts hold
+  40 KB string literals. Do not run patterns such as `[^\n]*x` over event text.
+- Traced threads catch their own errors. Letting the host describe a coroutine
+  that died from a stack overflow takes seconds.
 
 ## Limits
 

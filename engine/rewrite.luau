@@ -14,7 +14,7 @@ Hooks (bound by the prelude, see `PRELUDE`):
   X(id)      that `if` statement finished
   E/NE/LT/LE/GT/GE(a, b)   comparisons
   N(x)       numeric loop bound
-  L()        loop tick (budget check)
+  L()        loop tick (budget check); L(512) after 512 turns counted in place
   Z(id)/Y(id)              before / after a `for ... in`
   F(f, name, id, params) / G(f, id, params)   declares function number id
   K(t, k)    `t[k]` read with a computed key
@@ -24,6 +24,14 @@ Hooks (bound by the prelude, see `PRELUDE`):
   H() / Q(...)             is the running function hooked / call its hook (only when `deep`)
   T()        stands for an empty endless loop, the usual way to freeze a tampered script
 
+  S(v)       is v a symbol?
+
+A VM runs millions of comparisons on plain numbers, and every hook is a call.
+In packed code a comparison used as a condition is therefore one call,
+`E(a, b, 1)`, instead of `V(E(a, b))`; the truth of a variable is only asked
+when it is not a boolean or nil; and a chain of `if op == 1 .. elseif op == 2`
+tests `op` once (`__cf`) and compares natively from then on.
+
 Dense (minified or VM-obfuscated) code is `light`: it gets no structural
 markers, because its `if` statements are not the ones the author wrote. In
 `fast` mode its comparisons against numeric literals also stay native: that is
@@ -32,7 +40,12 @@ opcode dispatch, and a heavy VM cannot afford a hook on every step.
 
 local M = {}
 
-M.PRELUDE = "local __cV,__cI,__cX,__cE,__cNE,__cLT,__cLE,__cGT,__cGE,__cN,__cL,__cZ,__cY,__cF,__cG,__cB,__cK,__cM,__cT,__cU,__cH,__cQ=__catlog_rt();"
+-- packed code counts its loop turns in place and only calls the engine every 512th
+local TICK = " __cC+=1 if __cC>511 then __cC=0 "
+
+M.TICK = " __cC%+=1 if __cC>511 then __cC=0 " -- the same as a pattern
+
+M.PRELUDE = "local __cV,__cI,__cX,__cE,__cNE,__cLT,__cLE,__cGT,__cGE,__cN,__cL,__cZ,__cY,__cF,__cG,__cB,__cK,__cM,__cT,__cU,__cH,__cQ,__cS=__catlog_rt();local __cC=0;"
 
 local KEYWORDS = {}
 for w in ("and break do else elseif end false for function if in local nil not or repeat return then true until while"):gmatch("%a+") do
@@ -237,6 +250,28 @@ function M.rewrite(src, fast, lua53, deep)
 		if m then rep[m] = "," end
 	end
 
+	-- A comparison is written before it is known whether it serves as a condition:
+	-- `\1n\2` marks the place of its third argument, filled in by `resolve`.
+	local packed = light and not lua53
+	local asked, nasked = {}, 0
+	local function resolve(t)
+		if not string.find(t, "\1", 1, true) then return t end
+		return (string.gsub(t, "\1(%d+)\2", function(id) return asked[tonumber(id)] and ",1" or "" end))
+	end
+	-- the value of tokens s..e is used as a condition
+	local function truthOf(native, s, e)
+		if native == true then return end
+		if native then
+			asked[native] = true
+		elseif packed and s == e and kind[s] == "name" then
+			before(s, "(" .. text[s] .. " and (" .. text[s] .. "==true or __cV(")
+			after(e, ")))")
+		else
+			before(s, "__cV(")
+			after(e, ")")
+		end
+	end
+
 	-- scopes, tracked only for `deep`: which outer locals does each function use?
 	local fn = { up = {}, has = {} } -- the chunk itself
 	local scope, method = nil, false
@@ -350,7 +385,7 @@ function M.rewrite(src, fast, lua53, deep)
 		end
 	end
 
-	-- expressions: return true when the value is certainly a native boolean ---
+	-- expressions: return true when the value is certainly a native boolean, or the number of a comparison ---
 	local function args()
 		if kind[p] == "string" then
 			p += 1
@@ -505,10 +540,7 @@ function M.rewrite(src, fast, lua53, deep)
 			p += 1
 			repeat
 				local s = p
-				if not expr(0) then
-					before(s, "__cV(")
-					after(p - 1, ")")
-				end
+				truthOf(expr(0), s, p - 1)
 				expect("then")
 				expr(0)
 			until not accept("elseif")
@@ -530,10 +562,7 @@ function M.rewrite(src, fast, lua53, deep)
 		if kind[p] == "not" then
 			p += 1
 			local o = p
-			if not expr(UNARY) then
-				before(o, "__cV(")
-				after(p - 1, ")")
-			end
+			truthOf(expr(UNARY), o, p - 1)
 			native = true
 		elseif kind[p] == "-" or kind[p] == "#" then
 			p += 1
@@ -572,19 +601,22 @@ function M.rewrite(src, fast, lua53, deep)
 				around(s, m, pri[3])
 				native = false
 			elseif op == "and" or op == "or" then
-				if not native then
-					before(s, "__cV(")
-					after(m - 1, ")")
-				end
-				native = native and rnative
+				truthOf(native, s, m - 1)
+				native = native == true and rnative == true
 			elseif COMPARE[op] then
 				if fast and light and (isNumber(s, m - 1) or isNumber(rs, p - 1)) then
 					native = true
 				else
 					before(s, COMPARE[op])
 					if not lua53 then rep[m] = "," end
-					after(p - 1, ")")
-					native = false
+					if packed then
+						nasked += 1
+						after(p - 1, "\1" .. nasked .. "\2)")
+						native = nasked
+					else
+						after(p - 1, ")")
+						native = false
+					end
 				end
 			else
 				native = false
@@ -595,30 +627,70 @@ function M.rewrite(src, fast, lua53, deep)
 	local function condition(id)
 		local s = p
 		local native = expr(0)
-		if not native then
-			before(s, id and "__cI(" .. id .. "," or "__cV(")
+		if native == true then return end
+		if id then
+			before(s, "__cI(" .. id .. ",")
 			after(p - 1, ")")
+		else
+			truthOf(native, s, p - 1)
 		end
-		return native
 	end
 
 	-- statements ---------------------------------------------------------------
+	-- `if op == 1 then .. elseif op == 2 then ..`, how a VM picks an instruction.
+	-- Is there `name <op> literal then` at token i? Returns the name.
+	local function dispatch(i)
+		if packed and kind[i] == "name" and COMPARE[kind[i + 1]] and (kind[i + 2] == "number" or kind[i + 2] == "string") and kind[i + 3] == "then" then return text[i] end
+		return nil
+	end
+	-- an `if` right after `then`/`else` of a tested name can rely on the same test: nothing ran in between
+	local carried, carriedAt = nil, 0
+	local function tested(i) -- the condition at token i, on a name whose test is in `__cf`
+		local a, op, b = text[i], kind[i + 1], text[i + 2]
+		before(i, "(if __cf then " .. COMPARE[op] .. a .. "," .. b .. ",1) else ")
+		after(i + 2, ")")
+		p = i + 3
+	end
 	local function statement()
 		local k = kind[p]
 		if k == "if" then
 			ids += 1
 			local id = full and ids or nil
 			p += 1
-			condition(id)
+			local first = p
+			local name = dispatch(first)
+			local owner, uses = nil, false -- the chain that declares `__cf`
+			if name then
+				owner = carriedAt == first - 1 and carried and carried.name == name and carried or { name = name, root = first }
+				uses = owner.used == true or kind[first + 4] == "if" and dispatch(first + 5) == name
+			end
+			carried = nil
+			if uses then
+				owner.used = true
+				tested(first)
+			else
+				condition(id)
+			end
 			expect("then")
+			carried, carriedAt = owner, p
 			block()
 			while accept("elseif") do
-				condition(id)
+				if owner and dispatch(p) == name then
+					owner.used = true
+					tested(p)
+				else
+					condition(id)
+				end
 				expect("then")
+				carried, carriedAt = owner, p
 				block()
 			end
 			if accept("else") then
+				carried, carriedAt = owner, p
 				block()
+			end
+			if owner and owner.used and owner.root == first then
+				before(first - 1, "local __cf=__cS(" .. name .. ") ")
 			end
 			local e = expect("end")
 			if full then
@@ -636,14 +708,18 @@ function M.rewrite(src, fast, lua53, deep)
 			p += 1
 			local s = p
 			condition()
-			-- a parenthesis keeps `a or b` conditions intact behind `and`
-			before(s, "__cL() and (")
-			after(p - 1, ")")
-			expect("do")
+			if light then
+				after(expect("do"), TICK .. "if not __cL(512) then break end end ")
+			else
+				-- a parenthesis keeps `a or b` conditions intact behind `and`
+				before(s, "__cL() and (")
+				after(p - 1, ")")
+				expect("do")
+			end
 			block()
 			expect("end")
 		elseif k == "repeat" then
-			after(p, " __cL();")
+			after(p, light and TICK .. "__cL(512) end " or " __cL();")
 			p += 1
 			block(true)
 			expect("until")
@@ -829,7 +905,7 @@ function M.rewrite(src, fast, lua53, deep)
 				out[o] = " " -- `if(x)` must not become `if__cI(x)`
 				o += 1
 			end
-			out[o] = (pre[i] or "") .. (rep[i] or text[i]) .. (post[i] or "")
+			out[o] = (pre[i] or "") .. (rep[i] or text[i]) .. resolve(post[i] or "")
 			at = stops[i] + 1
 		end
 	end

@@ -53,9 +53,39 @@ return function(c)
 	end
 	M.fire = fire
 
+	-- Frame events: a guard counts the heartbeats of a short wait. Only the first
+	-- frames of a connection run, so a real game loop is still explored on its own.
+	local FRAME = { Heartbeat = true, Stepped = true, RenderStepped = true, PreRender = true, PreAnimation = true, PreSimulation = true, PostSimulation = true }
+	local frames = {}
+	function M.frames(t)
+		for k = #frames, 1, -1 do
+			local h = frames[k]
+			if not h.live or h.left <= 0 then
+				table.remove(frames, k)
+				continue
+			end
+			local n = math.min(h.left, math.floor(t * 60 + 1e-6))
+			h.left -= n
+			for frame = 1, n do
+				later(frame / 60 - 1e-4, function()
+					if not h.live then return end
+					if h.once then h.live = false end
+					local ok = pcall(function() if h.key == "Stepped" then h.f(W.now, 1 / 60) else h.f(1 / 60) end end)
+					if not ok then h.live = false end
+				end)
+			end
+		end
+	end
+
 	--- A handler was connected to `signal`.
 	function M.connect(signal, connection, f, once)
 		local owner = signal.owner and S[signal.owner]
+		if owner and owner.class == "RunService" and FRAME[signal.key] and W.light and type(f) == "function" then
+			local h = { f = f, live = true, once = once, left = 60, key = signal.key }
+			frames[#frames + 1] = h
+			S[connection].handler = h
+			return
+		end
 		if not owner or not made(owner) or type(f) ~= "function" then return end
 		owner.handlers = owner.handlers or {}
 		local list = owner.handlers[signal.key] or {}

@@ -33,11 +33,11 @@
   "catlog/obfuscator.py": "5c441f4a6b83b1dd88348585caf48d4cc2cbca7d2e3a9d4882286efec1ed7521",
   "bot/fetch.py": "cb94816192a40497684c3394c4f6bad9519973bc7dcdd6ec05b25540fb5c0764",
   "engine/main.luau": "1ca492b6bbced24a97aa6a028729fbe50611e482633d12985cc0ad9418abbee6",
-  "engine/world.luau": "c6771da2ee208255277485efa2d813d77c68d86e700b33d65ac4cf8c8d342fd9",
-  "engine/explore.luau": "220649e688b0458177da8d89eeefc34dfbf9d8b4d78ca15ac2212bd61b1d45dc",
-  "engine/rewrite.luau": "699906be31d09bcee7771b77dd0574c9ed0c3987e53678b8b6b0f6077ae9c15f",
+  "engine/world.luau": "1c2765db76e5ad323b5439a8e1bc53531c2408e7fe10bff7f734c6b835a4b957",
+  "engine/explore.luau": "fb36008d180caff4f48cd9f8f9709b307fcdc8a88ab59feb82a0fc057237ea26",
+  "engine/rewrite.luau": "ddb00eb07a62ca40714555a86d85b47ce1b5f5607ae7a2641294424462a06b5b",
   "engine/api.luau": "1baf1abcdc75a0936391672ce4fbaa9ab459285b0faa481200343c6746505bec",
   "catlog/lune_setup.py": "deb161fc6f7501d9cdcba6f14821f5bc8e756b6396ff28e2fd40c75d536974f8",
   "wispbyte.py": "d654623c89a91a5bc7f6401334468556396af16d4c7de860b0d919c3fae5f756",
-  "engine/simulate.luau": "7e7a3c8784742820868767c9eba0c0fecd6a35684bcc4627fa0753fa092abd8d"
+  "engine/simulate.luau": "2cbd5b213ec42d49615e50583ebb243ef71b1385183d6dcef3b6806dff961729"
 }

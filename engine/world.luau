@@ -52,6 +52,19 @@ local CHILD_CLASS = {
 	Baseplate = "Part", PlayerModule = "ModuleScript", CoreGui = "CoreGui",
 }
 
+-- Services present in a client before any script asks for them; the others are created by GetService.
+local RUNNING_SERVICE = {}
+for w in ([[Workspace Players Lighting ReplicatedStorage ReplicatedFirst StarterGui StarterPack StarterPlayer SoundService Chat
+	TextChatService Teams RunService UserInputService ContextActionService GuiService TweenService CollectionService HttpService
+	MarketplaceService TeleportService LocalizationService Debris PhysicsService CoreGui CorePackages RobloxReplicatedStorage
+	ContentProvider InsertService VirtualInputManager VirtualUser GamepadService HapticService VRService TextService
+	ProximityPromptService LogService ScriptContext Stats NetworkClient PathfindingService AnalyticsService AssetService
+	BadgeService FriendService GroupService SocialService PolicyService MaterialService VoiceChatService Selection
+	KeyframeSequenceProvider AnimationClipProvider AvatarEditorService MemStorageService PermissionsService
+	NotificationService SharedTableRegistry StudioData Geometry TimerService TouchInputService TestService]]):gmatch("%S+") do
+	RUNNING_SERVICE[w] = true
+end
+
 -- Values the environment pretends to have. Conditions on them are explored
 -- both ways, so they only decide which path is the default one.
 local KNOWN = {
@@ -177,9 +190,10 @@ function M.new(opts)
 		return x.dead or clock() > (x.deadline or opts.deadline)
 	end
 	local ticks = 0
-	local function L()
-		ticks += 1
-		if ticks % 512 == 0 then
+	-- `W.TICKS` loop turns in packed code, which counts them itself (see rewrite.luau)
+	local function budget(turns)
+		ticks += turns
+		do
 			local x = cur()
 			if overBudget(x) then
 				if not W.light and not x.escaped and not x.dead then
@@ -195,6 +209,14 @@ function M.new(opts)
 			end
 		end
 		return true
+	end
+	local pending = 0
+	local function L(turns)
+		if turns then return budget(turns) end
+		pending += 1
+		if pending < 512 then return true end
+		pending = 0
+		return budget(512)
 	end
 
 	function emit(text, decl, silent)
@@ -445,30 +467,48 @@ function M.new(opts)
 		return sym({ expr = operand(a) .. op .. operand(b), ty = "boolean", val = ok and v or false, compound = true, neg = operand(a) .. NEG[op] .. operand(b) })
 	end
 	local function eqTest(a, b) return a == b end
-	local function E(a, b)
+	-- in packed code the third argument says that the result is used as a condition
+	local function E(a, b, test)
 		if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return a == b end
 		if rawequal(a, b) then return true end
 		local v, negate = compare(" == ", a, b, eqTest)
 		if negate then -- `x == nil` is the negation of the truth of x
 			return not truth(v)
 		end
-		return v
+		return if test then V(v) else v
 	end
-	local function NE(a, b)
+	local function Sy(v) return ntype(v) == "userdata" end
+	local function NE(a, b, test)
 		if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return a ~= b end
 		if rawequal(a, b) then return false end
-		return (compare(" ~= ", a, b, function(p, q) return p ~= q end))
+		local v = compare(" ~= ", a, b, function(p, q) return p ~= q end)
+		return if test then V(v) else v
 	end
-	local function ordered(op, test)
-		return function(a, b)
-			if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return test(a, b) end
-			return (compare(op, a, b, test))
-		end
+	-- written out four times: a VM calls these for every instruction
+	local function lt(a, b) return a < b end
+	local function le(a, b) return a <= b end
+	local function gt(a, b) return a > b end
+	local function ge(a, b) return a >= b end
+	local function LT(a, b, test)
+		if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return a < b end
+		local v = compare(" < ", a, b, lt)
+		return if test then V(v) else v
 	end
-	local LT = ordered(" < ", function(a, b) return a < b end)
-	local LE = ordered(" <= ", function(a, b) return a <= b end)
-	local GT = ordered(" > ", function(a, b) return a > b end)
-	local GE = ordered(" >= ", function(a, b) return a >= b end)
+	local function LE(a, b, test)
+		if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return a <= b end
+		local v = compare(" <= ", a, b, le)
+		return if test then V(v) else v
+	end
+	local function GT(a, b, test)
+		if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return a > b end
+		local v = compare(" > ", a, b, gt)
+		return if test then V(v) else v
+	end
+	local function GE(a, b, test)
+		if ntype(a) ~= "userdata" and ntype(b) ~= "userdata" then return a >= b end
+		local v = compare(" >= ", a, b, ge)
+		return if test then V(v) else v
+	end
 	local function N(v)
 		if ntype(v) == "userdata" and S[v] then return nmath.clamp(plain(v, "number"), -3, 3) end
 		return v
@@ -900,6 +940,7 @@ function M.new(opts)
 			local v = sim.read(self, i, key)
 			if v ~= nil then return v end
 		end
+		if key == "DistributedGameTime" and i.class == "Workspace" and W.light and hit == nil then return W.now - 900 end -- a clock guards watch advance
 		if hit ~= nil then return hit end
 		if i.shared or i.curve or i.font or i.closed then return nil end
 		if i.created == true and ntype(key) == "string" then
@@ -1139,24 +1180,35 @@ function M.new(opts)
 	function W.pause(t)
 		local x = cur()
 		-- a thread that keeps repeating itself is parked, not killed by a timeout
-		local seg = {}
-		for k = x.mark + 1, x.n do seg[#seg + 1] = x.events[k].t or x.events[k].k end
+		local seg, visible = {}, false
+		for k = x.mark + 1, x.n do
+			local line = x.events[k].t or x.events[k].k
+			seg[#seg + 1] = line
+			visible = visible or not line:find("wait(", 1, true) and line:find("%S") ~= nil
+		end
 		x.mark = x.n
 		local text = concat(seg, "\n"):gsub("_%d+", "")
 		if text == x.last then x.same += 1 else x.same, x.last = 0, text end
-		local visible = text:gsub("[^\n]*wait%([^\n]*", ""):find("%S") ~= nil
 		if x.same > (visible and LIMITS.repeats or LIMITS.silent) then
 			x.parked = true
 			kill()
 		end
 		local at = W.now + nmath.max(ntonumber(t) or 0, 1 / 60)
+		sim.frames(at - W.now)
 		schedule(running(), at)
 		return yield()
 	end
+	local CAUGHT = {}
 	local function finished(co, ok, ...)
 		local x = execOf[co]
 		if x and x.co == co and costatus(co) == "dead" then
-			if ok then
+			if ok and rawequal((...), CAUGHT) then
+				if nselect(2, ...) then
+					x.ret = ntable.pack(nselect(3, ...))
+				else
+					x.err = cleanError((nselect(3, ...)))
+				end
+			elseif ok then
 				x.ret = ntable.pack(...)
 			else
 				x.err = cleanError((...))
@@ -1211,7 +1263,8 @@ function M.new(opts)
 
 	--- Start `f` as its own traced thread.
 	local function start(x, f, ...)
-		local co = cocreate(f)
+		-- caught inside the thread: the host describes the whole stack of a dead one, seconds of work after an overflow
+		local co = cocreate(function(...) return CAUGHT, npcall(f, ...) end)
 		x.co, x.mark = co, 0
 		execOf[co] = x
 		return co
@@ -1327,9 +1380,27 @@ function M.new(opts)
 			return ntable.unpack(out)
 		end)
 	end
+	-- The calls a decoder makes by the million, on plain values. Anything unusual takes the general way.
+	local function quick(library, name, f)
+		local slow = lib[library][name]
+		FN[slow] = nil
+		lib[library][name] = builtin(library .. "." .. name, f(slow))
+	end
+	quick("string", "byte", function(slow) return function(...)
+		local s, i, j = ...
+		if j == nil and ntype(s) == "string" and ntype(i) == "number" then return string.byte(s, i) end
+		return slow(...)
+	end end)
+	quick("string", "sub", function(slow) return function(...)
+		local s, i, j = ...
+		if ntype(s) == "string" and ntype(i) == "number" and ntype(j) == "number" then return string.sub(s, i, j) end
+		return slow(...)
+	end end)
 	local nchar, ngsub = nstring.char, nstring.gsub
 	lib.string.char = builtin("string.char", function(...)
-		if ntype((...)) == "userdata" then return nchar(plain((...), "number")) end
+		local a, b = ...
+		if b == nil and ntype(a) == "number" and nselect("#", ...) == 1 then return string.char(a) end
+		if ntype(a) == "userdata" then return nchar(plain(a, "number")) end
 		local s = nchar(...)
 		return #s >= 4 and capture(s) or s
 	end)
@@ -1361,6 +1432,19 @@ function M.new(opts)
 	for name, f in bit32 do lib.bit32[name] = pure("bit32." .. name, f, "number") end
 	for name, f in utf8 do lib.utf8[name] = ntype(f) == "function" and pure("utf8." .. name, f) or f end
 	for name, f in nbuffer do lib.buffer[name] = pure("buffer." .. name, f) end
+	quick("math", "floor", function(slow) return function(...)
+		local a = ...
+		if ntype(a) == "number" then return math.floor(a) end
+		return slow(...)
+	end end)
+	for name, f in { bxor = function(a, b) return bit32.bxor(a, b) end, band = function(a, b) return bit32.band(a, b) end, bor = function(a, b) return bit32.bor(a, b) end,
+		lshift = function(a, b) return bit32.lshift(a, b) end, rshift = function(a, b) return bit32.rshift(a, b) end } do
+		quick("bit32", name, function(slow) return function(...)
+			local a, b, c = ...
+			if c == nil and ntype(a) == "number" and ntype(b) == "number" then return f(a, b) end
+			return slow(...)
+		end end)
+	end
 	lib.buffer.tostring = builtin("buffer.tostring", function(b) return capture(nbuffer.tostring(b)) end)
 	for name, f in ntable do
 		lib.table[name] = builtin("table." .. name, function(t, ...)
@@ -1415,7 +1499,11 @@ function M.new(opts)
 		return ntable.find(t, v, at)
 	end)
 
-	lib.os.clock = builtin("os.clock", function() return W.now + ticks * 1e-7 end)
+	lib.os.clock = builtin("os.clock", function()
+		local at = W.now + (ticks + pending) * 1e-7
+		ticks += 1 -- two readings are never equal
+		return at
+	end)
 	lib.os.time = builtin("os.time", function(t) return t and os.time(t) or 1798000000 + nmath.floor(W.now) end)
 	lib.os.date = builtin("os.date", function(f, t) return os.date(plain(f, "string"), plain(t, "number") or 1798000000 + nmath.floor(W.now)) end)
 	lib.os.difftime = builtin("os.difftime", function(a, b) return a - (b or 0) end)
@@ -1487,6 +1575,12 @@ function M.new(opts)
 			inC = not own
 			if at == level then
 				if own then return { f = f, s = s, l = l, n = n, a = a, v = v } end
+				-- nothing of the script below: that is the engine starting the thread
+				repeat
+					s = dinfo(native, "s")
+					native += 1
+					if s == nil then return nil end
+				until W.chunks[s] == true
 				return { f = backing.pcall, s = "[C]", l = -1, n = "pcall", a = 0, v = true }
 			end
 		end
@@ -1787,6 +1881,12 @@ function M.new(opts)
 	local envOf = setmetatable({}, { __mode = "k" })
 	backing.getfenv = builtin("getfenv", function(f)
 		if ntype(f) == "function" and envOf[f] then return envOf[f] end
+		if f ~= nil and ntype(f) ~= "function" and not info(f) then
+			local level = ntonumber(f)
+			if ntype(f) == "table" or ntype(f) == "boolean" or not level then nerror(fmt("invalid argument #1 to 'getfenv' (number expected, got %s)", ntype(f)), 0) end
+			if level < 0 then nerror("invalid argument #1 to 'getfenv' (level must be non-negative)", 0) end
+			if level > 1 and not frame(level) then nerror("invalid argument #1 to 'getfenv' (invalid level)", 0) end
+		end
 		return env
 	end)
 	backing.setfenv = builtin("setfenv", function(f, t)
@@ -1816,31 +1916,51 @@ function M.new(opts)
 		local cache = opts.codeCache
 		local original = source
 		local entry = cache[source]
+		local options = { debugName = "=" .. name, environment = {}, injectGlobals = false, codegenEnabled = false }
+		local function maker(code)
+			local ok, make = npcall(luau.load, "return function(...) " .. code .. "\nend", options)
+			return ok and make or false
+		end
 		if not entry then
 			entry = {}
-			local okO, eO = npcall(luau.compile, source)
-			if not okO and #source > 200 then -- payloads written for Lua 5.3 (short ones may be version probes)
-				local ok, converted = npcall(rewrite.rewrite, source, false, true)
-				if ok and npcall(luau.compile, converted) then
-					okO, source, entry.converted = true, converted, converted
-					note("a stage uses Lua 5.3 bitwise operators; Roblox would refuse it, it was translated to bit32")
-				end
-			end
-			if not okO then
-				entry.err = cleanError(ntostring(eO)):gsub("^%s*:(%d+)", name .. ":%1")
-			else
+			local function instrument()
 				local ok, code, light, tokens = npcall(rewrite.rewrite, source, opts.fast, nil, opts.deep)
-				if ok then
-					entry.light, entry.tokens = light, tokens
-					if npcall(luau.compile, rewrite.PRELUDE .. code) then
-						entry.code = rewrite.PRELUDE .. code
-					elseif npcall(luau.compile, code) then
-						entry.code = code -- main chunk is at the local limit: hooks resolve as globals
+				if not ok then return false end
+				entry.light, entry.tokens = light, tokens
+				-- loaded right away: compiling it only to see whether it does would double the work
+				entry.make = {}
+				local made = maker(rewrite.PRELUDE .. code)
+				if made or npcall(luau.compile, rewrite.PRELUDE .. code) then
+					entry.code, entry.make[name] = rewrite.PRELUDE .. code, made
+					return true
+				end
+				return false, code
+			end
+			-- Compiling the original of a big stage costs as much as its rewritten form, which would not load
+			-- either; short ones may be probes for exact syntax errors.
+			local done, code = false, nil
+			if #source > 50000 or npcall(luau.compile, source) then done, code = instrument() end
+			if not done then
+				local okO, eO = npcall(luau.compile, source)
+				if not okO and #source > 200 then -- payloads written for Lua 5.3 (short ones may be version probes)
+					local ok, converted = npcall(rewrite.rewrite, source, false, true)
+					if ok and npcall(luau.compile, converted) then
+						okO, source, entry.converted = true, converted, converted
+						note("a stage uses Lua 5.3 bitwise operators; Roblox would refuse it, it was translated to bit32")
+						done, code = instrument()
 					end
 				end
-				if not entry.code then
-					entry.code, entry.raw = source, true
-					note("operators could not be instrumented in one chunk; it ran natively")
+				if not okO then
+					entry.err = cleanError(ntostring(eO)):gsub("^%s*:(%d+)", name .. ":%1")
+				elseif not done then
+					if code and npcall(luau.compile, code) then
+						-- main chunk is at the local limit: hooks resolve as globals, and so must the loop counter
+						entry.code = code:gsub(rewrite.TICK, " do "):gsub("__cL%(512%)", "__cL()")
+					end
+					if not entry.code then
+						entry.code, entry.raw = source, true
+						note("operators could not be instrumented in one chunk; it ran natively")
+					end
 				end
 			end
 			cache[original] = entry
@@ -1848,12 +1968,8 @@ function M.new(opts)
 		if entry.err then return nil, entry.err, entry end
 		W.chunks[name] = true
 		-- the code is loaded once and shared; every world gets its own closure of it
-		local options = { debugName = "=" .. name, environment = {}, injectGlobals = false, codegenEnabled = false }
 		entry.make = entry.make or {}
-		if entry.make[name] == nil then
-			local ok, make = npcall(luau.load, "return function(...) " .. entry.code .. "\nend", options)
-			entry.make[name] = ok and make or false
-		end
+		if entry.make[name] == nil then entry.make[name] = maker(entry.code) end
 		local ok, f = true, nil
 		if entry.make[name] then f = entry.make[name]() else ok, f = npcall(luau.load, entry.code, options) end
 		if not ok then return nil, cleanError(ntostring(f)), entry end
@@ -1915,7 +2031,14 @@ function M.new(opts)
 		if i.class ~= "DataModel" then return false end
 		return true, getService(plain(name, "string"))
 	end
-	METHODS.FindService = METHODS.GetService
+	-- FindService only sees services that exist: those of a running client, and those asked for with GetService
+	METHODS.FindService = function(self, i, name)
+		if i.class ~= "DataModel" then return false end
+		local n = plain(name, "string")
+		local c = ntype(n) == "string" and api.classes[n]
+		if c and c.service and not W.services[n] and not RUNNING_SERVICE[n] then return true, nil end
+		return true, getService(n)
+	end
 	METHODS.IsLoaded = function(self, i)
 		return true, sym({ expr = atom(self) .. ":IsLoaded()", ty = "boolean", val = true })
 	end
@@ -2853,9 +2976,14 @@ function M.new(opts)
 	end
 	G_.cloneref = function(o) return o end
 	G_.compareinstances = function(a, b) return rawequal(a, b) end
-	G_.iscclosure = function(f) return FN[f] ~= nil or info(f) ~= nil or (REF[f] ~= nil and REF[f].cclosure == true) end
-	G_.islclosure = function(f) return not G_.iscclosure(f) end
-	G_.isexecutorclosure = function(f) return FN[f] == nil and info(f) == nil end
+	-- executors raise for anything that is not a function; protectors probe that with a name such as "loadstring"
+	local function closure(f, name)
+		if ntype(f) ~= "function" and not info(f) then nerror(fmt("invalid argument #1 to '%s' (function expected, got %s)", name, f == nil and "no value" or ntype(f)), 0) end
+		return f
+	end
+	G_.iscclosure = function(f) return FN[closure(f, "iscclosure")] ~= nil or info(f) ~= nil or (REF[f] ~= nil and REF[f].cclosure == true) end
+	G_.islclosure = function(f) return not G_.iscclosure(closure(f, "islclosure")) end
+	G_.isexecutorclosure = function(f) return FN[closure(f, "isexecutorclosure")] == nil and info(f) == nil end
 	G_.isourclosure, G_.checkclosure, G_.is_synapse_function = G_.isexecutorclosure, G_.isexecutorclosure, G_.isexecutorclosure
 	G_.getrawmetatable = function(o)
 		local i = info(o)
@@ -2873,7 +3001,7 @@ function M.new(opts)
 		return opts.deep == true
 	end
 	G_["debug.getupvalues"] = function(f)
-		if G_.iscclosure(f) then return {} end
+		if ntype(f) ~= "function" or G_.iscclosure(f) then return {} end
 		if own(f) then
 			emit("debug.getupvalues(" .. ser(f) .. ")")
 			local u = W.upvalues[f]
@@ -2883,7 +3011,7 @@ function M.new(opts)
 		return finish("debug.getupvalues(" .. ser(f) .. ")", "upvalues", function(n) return sym({ expr = n, ty = "table", elem = "any" }) end)
 	end
 	G_["debug.getupvalue"] = function(f, k)
-		if G_.iscclosure(f) then return nil end
+		if ntype(f) ~= "function" or G_.iscclosure(f) then return nil end
 		if own(f) then
 			emit("debug.getupvalue(" .. serArgs(f, k) .. ")")
 			local u = W.upvalues[f]
@@ -3090,6 +3218,12 @@ function M.new(opts)
 			__newindex = function(_, k, v)
 				if ntype(v) == "function" and not FN[v] then refOf(v, nil, name and name .. "." .. ntostring(k) or ntostring(k)) end
 				local target = isName(k) and (name and name .. "." .. k or k) or (name or "getfenv()") .. "[" .. ser(k) .. "]"
+				-- a VM that sets the same closure again and again changes nothing worth showing twice
+				local old = rawget(store, k)
+				if W.light and ntype(v) == "function" and ntype(old) == "function" and REF[v] and REF[old] and REF[v].where == REF[old].where then
+					store[k] = v
+					return
+				end
 				-- bookkeeping of a protector's own VM ("_d1881c_f6bf5b7b78bb4383_142b35_") is not script code
 				if not (ntype(k) == "string" and k:find("^_") and k:find(("%x"):rep(12)) and ntype(v) == "number") then emit(target .. " = " .. ser(v)) end
 				store[k] = v
@@ -3161,9 +3295,9 @@ function M.new(opts)
 	W.direct = function(f) -- the explorer wants the function itself, not its hook
 		if hooked[f] then hooked[f].bypass = true end
 	end
-	local hooks = { V, I, X, E, NE, LT, LE, GT, GE, N, L, Z, Y, F, G, B, K, M_, T, U, H, Q }
+	local hooks = { V, I, X, E, NE, LT, LE, GT, GE, N, L, Z, Y, F, G, B, K, M_, T, U, H, Q, Sy }
 	backing.__catlog_rt = function() return ntable.unpack(hooks) end
-	for k, name in { "__cV", "__cI", "__cX", "__cE", "__cNE", "__cLT", "__cLE", "__cGT", "__cGE", "__cN", "__cL", "__cZ", "__cY", "__cF", "__cG", "__cB", "__cK", "__cM", "__cT", "__cU", "__cH", "__cQ" } do backing[name] = hooks[k] end
+	for k, name in { "__cV", "__cI", "__cX", "__cE", "__cNE", "__cLT", "__cLE", "__cGT", "__cGE", "__cN", "__cL", "__cZ", "__cY", "__cF", "__cG", "__cB", "__cK", "__cM", "__cT", "__cU", "__cH", "__cQ", "__cS" } do backing[name] = hooks[k] end
 	W.info, W.real, W.builtins = info, real, FN
 	return W
 end

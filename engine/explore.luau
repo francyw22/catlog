@@ -208,22 +208,38 @@ function M.new(opts)
 	end
 
 	-- a number inside a name, a decimal or an escape is not a counter; inside a string it can be
-	local function fixedNumber(text, s, e)
+	-- is position `s` inside a string literal? asked with growing positions, so it continues where it stopped
+	local function quoteScanner(text)
+		local at, inside = 1, false
+		return function(s)
+			while true do
+				local q = text:find('[\\"]', at)
+				if not q or q >= s then return inside end
+				if text:byte(q) == 92 then
+					at = q + 2
+				else
+					inside = not inside
+					at = q + 1
+				end
+			end
+		end
+	end
+	local function fixedNumber(text, s, e, inString)
 		if e - s > 14 then return true end
 		local prev, following = text:sub(s - 1, s - 1), text:sub(e + 1, e + 1)
-		local _, quotes = text:sub(1, s - 1):gsub("\\.", ""):gsub('"', "")
-		if quotes % 2 == 1 then return prev == "\\" or prev == "." or following == "." or text:sub(s, s) == "0" and e > s end
+		if inString(s) then return prev == "\\" or prev == "." or following == "." or text:sub(s, s) == "0" and e > s end
 		return prev:find("[%w_%.\\" .. ENTRY .. "]") ~= nil or following:find("[%.%w_]") ~= nil
 	end
 	-- counting loops: groups that only differ in numbers growing by one step
 	local function numbers(text)
 		local shape, values = {}, {}
 		local at = 1
+		local inString = quoteScanner(text)
 		while true do
 			local s, e = text:find("%d+", at)
 			if not s then break end
 			local prev = text:sub(s - 1, s - 1)
-			if fixedNumber(text, s, e) then
+			if fixedNumber(text, s, e, inString) then
 				local keep = text:sub(at, e)
 				shape[#shape + 1] = prev == "_" and keep:gsub("%d+$", "#") or keep
 			else
@@ -244,8 +260,10 @@ function M.new(opts)
 			if not hit then
 				local ev = x.events[k]
 				local text, values = ev.k, {}
-				if ev.k == "S" and not ev.t:find(ENTRY, 1, true) then text, values = numbers(ev.t) end
-				hit = { text, values, ev.k == "S" and not ev.t:find(ENTRY, 1, true) }
+				-- a statement of several KB is packed data, not the body of a counting loop
+				local usable = ev.k == "S" and #ev.t <= 4000 and not ev.t:find(ENTRY, 1, true)
+				if usable then text, values = numbers(ev.t) end
+				hit = { text, values, usable }
 				x.shapes[k] = hit
 			end
 			return hit
@@ -302,10 +320,11 @@ function M.new(opts)
 			local ev = x.events[i + k]
 			local a, b = x.shapes[i + k][2], x.shapes[i + k + p][2]
 			local n, at, out = 0, 1, {}
+			local inString = quoteScanner(ev.t)
 			while true do
 				local s, e = ev.t:find("%d+", at)
 				if not s then break end
-				local literal = fixedNumber(ev.t, s, e)
+				local literal = fixedNumber(ev.t, s, e, inString)
 				if not literal then n += 1 end
 				out[#out + 1] = ev.t:sub(at, s - 1)
 				if literal or a[n] == b[n] then
@@ -313,8 +332,7 @@ function M.new(opts)
 				else
 					local offset = a[n] - base
 					local text = offset == 0 and var or string.format("(%s %s %d)", var, offset < 0 and "-" or "+", math.abs(offset))
-					local _, quotes = ev.t:sub(1, s - 1):gsub("\\.", ""):gsub('"', "")
-					out[#out + 1] = quotes % 2 == 1 and '" .. ' .. text .. ' .. "' or text
+					out[#out + 1] = inString(s) and '" .. ' .. text .. ' .. "' or text
 				end
 				at = e + 1
 			end
@@ -806,7 +824,7 @@ function M.new(opts)
 			if not r.source and not r.trimmed and r.tree then
 				-- VM closures declare spare parameters
 				r.trimmed = true
-				local list = r.shown:split(", ")
+				local list = (r.shown or ""):split(", ")
 				while #list > 0 and not uses[list[#list]] and (r.generic or list[#list]:find("^arg%d")) do table.remove(list) end
 				r.shown = table.concat(list, ", ")
 			end
@@ -836,21 +854,44 @@ function M.new(opts)
 			return head .. "\n" .. indent(body) .. "\nend"
 		end
 		local function expand(n, text, lead)
-			return (text:gsub("([\t]*)([^\n\2]*)" .. ENTRY .. "(%d+)" .. EXIT, function(tabs, prefix, id)
-				local r = n.w.refs[tonumber(id)]
-				local code
-				if (refUses[r] or 0) > 1 then
-					if not hoisted[r] then
-						local base = r.named and r.named:match("^[%a_][%w_]*$") or "fn_" .. r.id
-						hoisted[r] = base
-						lead[#lead + 1] = "local " .. functionText(r, base)
-					end
-					code = hoisted[r]
+			-- a plain scan: a pattern that starts at the line would be quadratic on packed 40 KB strings
+			local first = text:find(ENTRY, 1, true)
+			if not first then return text end
+			local out, at = {}, 1
+			while first do
+				local id, stop = text:match("^(%d+)" .. EXIT .. "()", first + 1)
+				if not id then
+					out[#out + 1] = text:sub(at, first)
+					at = first + 1
 				else
-					code = functionText(r)
+					local before = text:sub(at, first - 1)
+					local cut = 0
+					while true do
+						local nl = before:find("\n", cut + 1, true)
+						if not nl then break end
+						cut = nl
+					end
+					local tabs = before:match("^\t*", cut + 1)
+					local r = n.w.refs[tonumber(id)]
+					local code
+					if (refUses[r] or 0) > 1 then
+						if not hoisted[r] then
+							local base = r.named and r.named:match("^[%a_][%w_]*$") or "fn_" .. r.id
+							hoisted[r] = base
+							lead[#lead + 1] = "local " .. functionText(r, base)
+						end
+						code = hoisted[r]
+					else
+						code = functionText(r)
+					end
+					out[#out + 1] = before
+					out[#out + 1] = tabs ~= "" and code:gsub("\n", "\n" .. tabs) or code
+					at = stop
 				end
-				return tabs .. prefix .. (tabs ~= "" and code:gsub("\n", "\n" .. tabs) or code)
-			end))
+				first = text:find(ENTRY, at, true)
+			end
+			out[#out + 1] = text:sub(at)
+			return table.concat(out)
 		end
 
 		local function ifText(n, word)
