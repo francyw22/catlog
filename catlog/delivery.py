@@ -207,8 +207,12 @@ def prepare_delivery(raw: bytes | None, status: str = '', *, ok=True, engine='en
     those helpers intentionally remove comments from normal recovered code.
     """
     if ok and is_engine_dump(raw):
-        # branches, errors, urls and unexplored paths are reported in comments
-        return raw
+        # the delivered file is the original source and the banner only; the
+        # engine's annotations (branches, errors, urls, unexplored paths,
+        # unused strings) are comments and never reach the user
+        cleaned = prepare_output(raw)
+        # comment stripping keeps line numbers; drop the blank runs it leaves
+        return re.sub(rb'\n{3,}', b'\n\n', cleaned.rstrip(b'\n')) + b'\n'
     original = raw or b''
     body = original
     removed = False
