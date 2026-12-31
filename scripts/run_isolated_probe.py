@@ -9,7 +9,7 @@ if abi>=3: rights|=1<<14
 class Ruleset(ctypes.Structure): _fields_=[('access',ctypes.c_uint64)]
 class PathRule(ctypes.Structure): _fields_=[('allowed',ctypes.c_uint64),('parent',ctypes.c_int32)]
 work=Path(tempfile.mkdtemp(prefix='catmio-isolated-'));root=Path(__file__).resolve().parents[1]
-shutil.copy(Path(os.environ.get('CATMIO_RESTRICTED_LUNE',str(root/'lune'))),work/'lune');shutil.copy(root/'main.luau',work/'main.luau');shutil.copytree(root/'core',work/'core');(work/'core/misc').mkdir(exist_ok=True)
+shutil.copy(Path(os.environ.get('CATMIO_RESTRICTED_LUNE',str(root/'lune'))),work/'lune');shutil.copytree(root/'engine',work/'engine');shutil.copytree(root/'core',work/'core');(work/'core/misc').mkdir(exist_ok=True)
 shutil.copy(sys.argv[1],work/'input.lua')
 def restrict():
  resource.setrlimit(resource.RLIMIT_AS,(4*1024**3,)*2);resource.setrlimit(resource.RLIMIT_FSIZE,(30*1024**2,)*2);resource.setrlimit(resource.RLIMIT_CPU,(45,45));os.setsid()
@@ -33,7 +33,7 @@ def restrict():
   if n>=0 and sec.seccomp_rule_add(ctx,0x00050000|errno.EPERM,n,0)!=0:os._exit(193)
  if sec.seccomp_load(ctx)!=0:os._exit(194)
 env={'PATH':'/usr/bin:/bin','LUNE_LUAU_JIT':'0','CATMIO_ENGINE_TIMEOUT':'35'}
-p=subprocess.Popen([str(work/'lune'),'run','main.luau','input.lua','output.lua'],cwd=work,env=env,preexec_fn=restrict,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+p=subprocess.Popen([str(work/'lune'),'run','engine/main.luau','input.lua','output.lua'],cwd=work,env=env,preexec_fn=restrict,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
 try:out,_=p.communicate(timeout=50)
 except subprocess.TimeoutExpired:
  os.killpg(p.pid,signal.SIGKILL);out,_=p.communicate();print('TIMEOUT')

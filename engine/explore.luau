@@ -14,6 +14,7 @@ local M = {}
 local clock = os.clock
 local MAX_FLIPS_PER_ROOT = 64
 local MAX_FLIPS_PER_CONDITION = 3
+local MAX_HEAP = 2.3e6 -- KB; the bot gives the engine 4 GB of address space
 
 --- Text of an event with run-specific details (counters, function ids) removed.
 local function signature(x, i)
@@ -115,15 +116,27 @@ function M.new(opts)
 			args = { n = 0 }
 			local count, vararg = debug.info(r.fn, "a")
 			local names = {}
-			if r.source then
+			if r.source and not (r.source == "..." and r.params and #r.params > 0) then
 				for name in r.source:gmatch("[^,]+") do names[#names + 1] = name end
 			elseif r.params then
 				for k, p in r.params do
+					local rest = p.Name == "..." or p.Type and p.Type.Name == "Tuple"
+					if rest and (count > 0 and not vararg) then break end
 					if count == 0 or k <= count or vararg then names[k] = p.Name end
 				end
+				for k = #names + 1, count do names[k] = "arg" .. k end -- it takes more than the reflection data lists
 			else
 				for k = 1, count do names[k] = "arg" .. k end
 				if vararg and count == 0 then names[1] = "arg1" end
+			end
+			-- `function(...)`: the caller's values get names, the renderer folds unused ones back
+			local last = r.params and r.params[#names]
+			local tuple = last and last.Type and last.Type.Name == "Tuple"
+			local tail
+			if vararg and count == 0 and (#names <= 1 and (#names == 0 or names[1] == "..." or names[1] == "arg1" or tuple) or tuple) then
+				names[math.max(#names, 1)] = nil
+				tail = #names + 1
+				for k = tail, tail + 4 do names[k] = "arg" .. k end
 			end
 			local out = {}
 			for k, name in names do
@@ -135,13 +148,15 @@ function M.new(opts)
 				else
 					out[k] = W.alloc(name)
 					args.n += 1
-					args[args.n] = W.param(r.params and r.params[k], out[k])
+					args[args.n] = W.param(not (tail and k >= tail) and r.params and r.params[k] and r.params[k].Name == name and r.params[k] or nil, out[k])
 				end
 			end
+			if tail then r.tail = r.tail or table.move(out, tail, #out, 1, {}) end
 			shown = table.concat(out, ", ")
-			r.generic = not r.source and not r.params
+			r.generic = tail ~= nil or not r.source and not r.params
 		end
 		r.shown = r.shown or shown
+		W.direct(r.fn)
 		W.resume(W.start(x, r.fn), table.unpack(args, 1, args.n))
 		W.drain(x)
 		W.exec = saved
@@ -384,13 +399,13 @@ function M.new(opts)
 				i += 1
 			elseif ev.k == "O" then
 				local e = loopEnd(x, i + 1, j) or j + 1
-				nodes[#nodes + 1] = { k = "Loop", t = ev.t, w = x.w, body = build(root, x, i + 1, e - 1) }
+				nodes[#nodes + 1] = { k = "Loop", t = ev.t, d = ev.d, close = ev.close, w = x.w, body = build(root, x, i + 1, e - 1) }
 				i = e + 1
 			elseif ev.k == "D" then
 				local name = ev.t:gsub("_%d+", "")
 				local tries = root.tried[name] or 0
 				local y, at
-				if tries < MAX_FLIPS_PER_CONDITION and root.flips < MAX_FLIPS_PER_ROOT and clock() < root.deadline then
+				if tries < MAX_FLIPS_PER_CONDITION and root.flips < MAX_FLIPS_PER_ROOT and clock() < root.deadline and gcinfo() < MAX_HEAP then
 					root.tried[name] = tries + 1
 					root.flips += 1
 					E.flips += 1
@@ -419,7 +434,14 @@ function M.new(opts)
 					if ev.id then
 						cx, cy = siteEnd(x, i + 1, ex, ev.id), siteEnd(y, at + 1, ey, ev.id)
 					end
-					if cx and cy then
+					local function silent(run, from, to)
+						for k = from, to do
+							if run.events[k].k ~= "X" then return false end
+						end
+						return true
+					end
+					-- an `if` that only moves a VM's program counter shows its effect later on
+					if cx and cy and not (silent(x, i + 1, cx - 1) and silent(y, at + 1, cy - 1)) then
 						ex, ey = cx - 1, cy - 1
 					else
 						-- no common end marker: whatever both runs finish with follows the `if`
@@ -436,6 +458,12 @@ function M.new(opts)
 					local a = build(root, x, i + 1, ex, limit)
 					local b = build(root, y, at + 1, ey, yend)
 					if not ev.v then a, b = b, a end
+					if #a == 0 and #b == 0 and not (root.told and root.told[name]) then -- `if d < best then best = d end`
+						root.told = root.told or {}
+						root.told[name] = true
+						if ev.v then a = { { k = "C", t = "only changes variables", w = x.w } } else b = { { k = "C", t = "only changes variables", w = x.w } } end
+						if not ev.v then a, b = b, a end
+					end
 					if #a > 0 or #b > 0 then
 						nodes[#nodes + 1] = makeIf({ k = "If", t = ev.t, neg = ev.neg, a = a, b = b, w = x.w })
 					end
@@ -463,6 +491,24 @@ function M.new(opts)
 		end
 	end
 
+	-- what a run does, without the literals in it
+	local function shape(x)
+		local out = {}
+		for k = 1, x.n do
+			local e = x.events[k]
+			if e.k ~= "X" then out[#out + 1] = e.k .. (e.t or ""):gsub('"[^"]*"', ""):gsub("%d+", "") end
+		end
+		return table.concat(out, "\n")
+	end
+	local function recorded(r)
+		r.seen, r.paths = r.seen or {}, r.paths or {}
+		return function(forced)
+			local x = runRef(r, forced)
+			r.seen[shape(x)] = true
+			if #r.paths < 8 and x.nd == #forced then r.paths[#r.paths + 1] = table.clone(forced) end
+			return x
+		end
+	end
 	local function exploreRef(r)
 		r.visited = true
 		if clock() > opts.deadline then
@@ -471,7 +517,7 @@ function M.new(opts)
 			return
 		end
 		E.callbacks += 1
-		local root = { tried = {}, flips = 0, deadline = math.min(opts.deadline, clock() + (opts.rootBudget or 6)), run = function(f) return runRef(r, f) end }
+		local root = { tried = {}, flips = 0, deadline = math.min(opts.deadline, clock() + (opts.rootBudget or 6)), run = recorded(r) }
 		local x = root.run({})
 		r.tree = build(root, x, 1, x.n)
 		if root.other then
@@ -502,6 +548,52 @@ function M.new(opts)
 		end
 	end
 
+	--[[
+	Callbacks share state: a Heartbeat loop does nothing until a button has set
+	`farm = true`. Every callback is run along its known paths, and after each
+	one the others are called again to see whether they now do something new.
+	]]
+	local function exploreStates(W)
+		local all, idle = {}, {}
+		for _, r in W.refs do
+			if r.seen and r.tree then
+				all[#all + 1] = r
+				if #r.tree == 0 then idle[#idle + 1] = r end
+			end
+		end
+		local limit = math.min(opts.deadline, clock() + math.min(math.max((opts.deadline - clock()) * 0.4, 0), 3))
+		local ceiling = math.min(MAX_HEAP, gcinfo() + 3e5)
+		local function over() return clock() > limit or gcinfo() > ceiling end
+		local function check(list, changed)
+			for _, r in list do
+				if over() then return end
+				r.more = r.more or {}
+				if r ~= changed and #r.more < 4 then
+					local x = runRef(r, {})
+					if x.n > 0 and not r.seen[shape(x)] and not x.timeout then
+						r.seen[shape(x)] = true
+						local tree = build({ tried = {}, flips = 0, deadline = math.min(limit, clock() + 1), run = recorded(r) }, x, 1, x.n)
+						if #tree > 0 then
+							r.more[#r.more + 1] = tree
+							exploreAll(tree)
+						end
+					end
+				end
+			end
+		end
+		check(all)
+		-- many callbacks: only those that did nothing are worth asking again
+		local list = #all <= 60 and all or idle
+		if #list == 0 then return end
+		for _, r in all do
+			for _, forced in table.clone(r.paths) do
+				if over() then return end
+				runRef(r, forced)
+				check(list, r)
+			end
+		end
+	end
+
 	--- Explore everything. `checkpoint(result)` is called when usable partial results exist.
 	function E.explore(source, checkpoint)
 		local started = clock()
@@ -514,6 +606,17 @@ function M.new(opts)
 			table.clear(opts.codeCache)
 			started = clock()
 			x = E.runMain(source, {}, (opts.deadline - started) * 0.6)
+		end
+		if opts.wantDeep and not opts.deep then
+			-- the script hooks or inspects its own functions: rewrite it so that this works
+			opts.deep = true
+			table.clear(opts.codeCache)
+			started = clock()
+			local y = E.runMain(source, {}, (opts.deadline - started) * 0.5)
+			if y and not y.timeout then x = y else
+				opts.deep = false
+				table.clear(opts.codeCache)
+			end
 		end
 		local W, cost = x.w, clock() - started
 		local out = { w = W, main = x, worlds = { W }, light = x.entry.light }
@@ -544,6 +647,7 @@ function M.new(opts)
 			exploreRef(r)
 			exploreAll(r.tree)
 		end
+		exploreStates(W)
 		return out
 	end
 
@@ -573,8 +677,93 @@ function M.new(opts)
 		return into
 	end
 
-	function E.render(out)
+	-- `f(arg1, arg2, ..., arg5)` where the rest is only ever passed on reads `f(...)`
+	local function foldTail(r)
+		r.folded = true
+		local trees = { r.tree or {}, r.again or {} }
+		for _, t in r.more or {} do trees[#trees + 1] = t end
+		local texts = {}
+		local function own(nodes)
+			for _, n in nodes do
+				if n.t then texts[#texts + 1] = n end
+				if n.a then own(n.a) own(n.b) end
+				if n.body then own(n.body) end
+			end
+		end
+		for _, t in trees do own(t) end
+		local function mentions(name)
+			local c = 0
+			for _, n in texts do eachWord(n.t, function(w) if w == name then c += 1 end end) end
+			return c
+		end
+		local nested = {}
+		local seen = { [r] = true }
+		local function inner(nodes)
+			eachRef(nodes, function(q)
+				if seen[q] or not q.tree then return end
+				seen[q] = true
+				for _, t in { q.tree, q.again or {} } do
+					local function walk(list)
+						for _, n in list do
+							if n.t then eachWord(n.t, function(w) nested[w] = true end) end
+							if n.a then walk(n.a) walk(n.b) end
+							if n.body then walk(n.body) end
+						end
+					end
+					walk(t)
+					inner(t)
+				end
+			end)
+		end
+		for _, t in trees do inner(t) end
+		for k = 1, #r.tail - 1 do
+			local run = table.concat(r.tail, ", ", k)
+			local total, free = 0, true
+			for q = k, #r.tail do
+				total += mentions(r.tail[q])
+				free = free and not nested[r.tail[q]]
+			end
+			local hits = 0
+			for _, n in texts do
+				local at = 1
+				while true do
+					local a, b = n.t:find(run, at, true)
+					if not a then break end
+					if n.t:find("^%s*[%)}]", b + 1) then hits += 1 end
+					at = b + 1
+				end
+			end
+			if free and hits > 0 and total == hits * (#r.tail - k + 1) then
+				for _, n in texts do
+					local at = 1
+					while true do
+						local a, b = n.t:find(run, at, true)
+						if not a then break end
+						n.t = n.t:sub(1, a - 1) .. "..." .. n.t:sub(b + 1)
+						at = a + 3
+					end
+				end
+				local list = {}
+				for name in (r.shown or ""):gmatch("[^,%s]+") do
+					if name == r.tail[k] then break end
+					list[#list + 1] = name
+				end
+				list[#list + 1] = "..."
+				r.shown, r.trimmed = table.concat(list, ", "), true
+				return
+			end
+		end
+	end
+
+	function E.render(out, final)
 		E.branches, E.skipped = 0, 0
+		if final then
+			for _, W in out.worlds do
+				for _, q in W.refs do
+					if q.tail and q.tree and not q.folded then foldTail(q) end
+				end
+			end
+		end
 		local uses, refUses = {}, {}
 		local seenRef = {}
 		local count
@@ -598,6 +787,7 @@ function M.new(opts)
 					seenRef[r] = true
 					if r.tree then count(r.tree) end
 					if r.again then count(r.again) end
+					for _, tree in r.more or {} do count(tree) end
 				end
 			end)
 		end
@@ -611,22 +801,36 @@ function M.new(opts)
 
 		local renderNodes
 		local hoisted, active, outer = {}, {}, {}
+		local live = 0 -- locals visible at this point of the function being written
 		local function functionText(r, name)
-			if r.generic and not r.trimmed and r.tree then
+			if not r.source and not r.trimmed and r.tree then
 				-- VM closures declare spare parameters
 				r.trimmed = true
 				local list = r.shown:split(", ")
-				while #list > 0 and not uses[list[#list]] do table.remove(list) end
+				while #list > 0 and not uses[list[#list]] and (r.generic or list[#list]:find("^arg%d")) do table.remove(list) end
 				r.shown = table.concat(list, ", ")
 			end
 			local head = (name and "function " .. name or "function") .. "(" .. (r.shown or "") .. ")"
 			if active[r] then return head .. " --[[ recursive ]] end" end
 			if not r.tree then return head .. " --[[ not explored ]] end" end
 			active[r] = true
+			local outerLocals = live
+			live = 0
 			local body = renderNodes(r.tree)
 			if r.again then
+				local last = r.tree[#r.tree]
+				if last and last.k == "S" and last.t:sub(1, 6) == "return" then body = "do\n" .. indent(body) .. "\nend" end -- nothing may follow a return
 				body ..= (body == "" and "" or "\n") .. "-- called again, its state has changed:\ndo\n" .. indent(renderNodes(r.again)) .. "\nend"
 			end
+			for _, tree in r.more or {} do
+				local text = renderNodes(tree)
+				if text ~= "" then
+					local last = r.tree[#r.tree]
+					if last and last.k == "S" and last.t:sub(1, 6) == "return" and not r.again and body:sub(1, 3) ~= "do\n" then body = "do\n" .. indent(body) .. "\nend" end
+					body ..= (body == "" and "" or "\n") .. "-- once another callback has changed the script's state:\ndo\n" .. indent(text) .. "\nend"
+				end
+			end
+			live = outerLocals
 			active[r] = nil
 			if body == "" then return head .. " end" end
 			return head .. "\n" .. indent(body) .. "\nend"
@@ -670,10 +874,12 @@ function M.new(opts)
 		function renderNodes(nodes)
 			local chunks = {}
 			local merged = false
-			local locals = 0
-			local function declare() -- Luau allows 200 locals per function; later ones become globals
-				locals += 1
-				return locals <= 150 and "local " or ""
+			local entry = live
+			local function declare(names) -- Luau allows 200 locals per function; later ones become globals
+				local count = select(2, (names or ""):gsub(",", "")) + 1
+				if live + count > 150 then return "" end
+				live += count
+				return "local "
 			end
 			for index, n in nodes do
 				local following = nodes[index + 1]
@@ -693,13 +899,48 @@ function M.new(opts)
 					if n.d then
 						local used = false
 						for name in n.d:gmatch("[%w_]+") do used = used or uses[name] ~= nil end
-						if used then text = (outer[n.d] and "" or declare()) .. n.d .. " = " .. text end
+						if used then text = (outer[n.d] and "" or declare(n.d)) .. n.d .. " = " .. text end
 					end
 					for _, l in lead do chunks[#chunks + 1] = declare() .. l:sub(7) end
 					if text:sub(1, 7) == "return " and index < #nodes then text = "do " .. text .. " end" end
 					chunks[#chunks + 1] = text
 				elseif n.k == "C" then
 					chunks[#chunks + 1] = "-- " .. n.t:gsub("\n", "\n-- ")
+				elseif n.k == "Loop" and n.close then -- a protected call
+					local used = false
+					for name in n.d:gmatch("[%w_]+") do used = used or uses[name] ~= nil end
+					local inner = renderNodes(n.body)
+					if not used then
+						if inner ~= "" then chunks[#chunks + 1] = inner end
+						continue
+					end
+					local names, list = declared(n.body, {}), {}
+					local function scan(nodesAfter)
+						for _, m in nodesAfter do
+							if m.t then eachWord(m.t, function(word)
+								if names[word] and not outer[word] then
+									outer[word] = true
+									list[#list + 1] = word
+								end
+							end) end
+							if m.a then scan(m.a) scan(m.b) end
+							if m.body then scan(m.body) end
+							eachRef({ { t = m.t, w = m.w } }, function(q)
+								if q.tree and not active[q] and not names[q] then
+									names[q] = true
+									scan(q.tree)
+								end
+							end)
+						end
+					end
+					scan(table.move(nodes, index + 1, #nodes, 1, {}))
+					if #list > 0 then
+						table.sort(list)
+						inner = renderNodes(n.body)
+						local text = table.concat(list, ", ")
+						if declare(text) ~= "" then chunks[#chunks + 1] = "local " .. text end
+					end
+					chunks[#chunks + 1] = declare(n.d) .. n.d .. " = " .. n.t .. "\n" .. indent(inner) .. "\nend)"
 				elseif n.k == "Loop" then
 					chunks[#chunks + 1] = n.t .. "\n" .. indent(renderNodes(n.body)) .. "\nend"
 				elseif n.k == "Given" then
@@ -736,13 +977,15 @@ function M.new(opts)
 							end
 							if #list > 0 then
 								table.sort(list)
-								chunks[#chunks + 1] = "local " .. table.concat(list, ", ")
+								local names = table.concat(list, ", ")
+								if declare(names) ~= "" then chunks[#chunks + 1] = "local " .. names end
 							end
 						end
 					end
 					chunks[#chunks + 1] = ifText(n, "if")
 				end
 			end
+			live = entry
 			return table.concat(chunks, "\n")
 		end
 

@@ -80,7 +80,7 @@ local function isNoise(name)
 end
 
 local function compose(out, final)
-	local body, uncalled = E.render(out)
+	local body, uncalled = E.render(out, final)
 	local lines = { BANNER, MARKER }
 	local declared, services, urls, missing, notes, stages = {}, {}, {}, {}, {}, {}
 	local function merge(into, seen, from)
@@ -109,7 +109,7 @@ local function compose(out, final)
 		not final and "; interrupted, not every path was explored" or open > 0 and "; " .. open .. " paths left unexplored" or "")
 	comment(lines, "urls", urls, 100)
 	for k = #missing, 1, -1 do
-		if isNoise(missing[k]) then table.remove(missing, k) end
+		if isNoise(missing[k]) or not missing[k]:find("^[%a_][%w_]*$") then table.remove(missing, k) end
 	end
 	comment(lines, "globals the script looked for but that do not exist here", missing, 60)
 	comment(lines, "notes", notes, 20)
@@ -119,12 +119,15 @@ local function compose(out, final)
 	end
 	if #declared > 0 then lines[#lines + 1] = table.concat(declared, "\n") .. "\n" end
 	lines[#lines + 1] = body
+	local bodyAt = #lines
 	if uncalled ~= "" then lines[#lines + 1] = "\n-- defined but never called:\n" .. uncalled end
 
 	-- a readable stage is the original script: it goes in whole
+	local first = #body > 200000 and bodyAt or nil -- a very long trace goes after the original code
 	for k, s in stages do
 		if not s.bytecode and not s.light and not s.err and #s.source > 200 then
-			lines[#lines + 1] = "\n-- ==== recovered source, stage " .. k .. (type(s.url) == "string" and " from " .. s.url or "") .. " ====\ndo\n" .. s.source .. "\nend"
+			if first then first += 1 end
+			table.insert(lines, (first or #lines + 1) - (first and 1 or 0), "\n-- ==== recovered source, stage " .. k .. (type(s.url) == "string" and " from " .. s.url or "") .. " ====\ndo\n" .. s.source .. "\nend")
 		end
 	end
 	local text = table.concat(lines, "\n")
@@ -140,6 +143,15 @@ local function compose(out, final)
 		end
 	end
 	if #strings > 0 and final then
+		local codes = {}
+		for _, stage in ipairs(stages) do
+			if stage.light then codes[#codes + 1] = stage.source end
+		end
+		for _, W in out.worlds do
+			for _, t in ipairs(W.texts) do
+				if #codes < 60 and not table.find(codes, t) then codes[#codes + 1] = t end
+			end
+		end
 		-- pieces of a longer string are left out
 		table.sort(strings, function(a, b)
 			if #a ~= #b then return #a > #b end
@@ -149,7 +161,12 @@ local function compose(out, final)
 		for _, s in ipairs(strings) do
 			if #kept >= 1500 then break end
 			if not all:find(s, 1, true) and not (#s < 12 and text:find(s, 1, true)) then
-				if not isNoise(s) then kept[#kept + 1] = s end
+				-- pieces of the protector's own code are left out, whole literals in it are not
+				local own = #s > 300 and not s:find("%s")
+				for _, code in codes do
+					own = own or code:find(s, 1, true) ~= nil and not code:find('"' .. s .. '"', 1, true) and not code:find("'" .. s .. "'", 1, true)
+				end
+				if not isNoise(s) and not own then kept[#kept + 1] = s end
 				all ..= s .. "\n"
 			end
 		end

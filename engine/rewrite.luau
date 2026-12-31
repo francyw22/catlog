@@ -20,6 +20,9 @@ Hooks (bound by the prelude, see `PRELUDE`):
   K(t, k)    `t[k]` read with a computed key
   M(s, name, ...)          `s:name(...)` for names of the string library
   B(id)      function number id was entered
+  U(f, get, set)           upvalues of a function (only when `deep`)
+  H() / Q(...)             is the running function hooked / call its hook (only when `deep`)
+  T()        stands for an empty endless loop, the usual way to freeze a tampered script
 
 Dense (minified or VM-obfuscated) code is `light`: it gets no structural
 markers, because its `if` statements are not the ones the author wrote. In
@@ -29,7 +32,7 @@ opcode dispatch, and a heavy VM cannot afford a hook on every step.
 
 local M = {}
 
-M.PRELUDE = "local __cV,__cI,__cX,__cE,__cNE,__cLT,__cLE,__cGT,__cGE,__cN,__cL,__cZ,__cY,__cF,__cG,__cB,__cK,__cM=__catlog_rt();"
+M.PRELUDE = "local __cV,__cI,__cX,__cE,__cNE,__cLT,__cLE,__cGT,__cGE,__cN,__cL,__cZ,__cY,__cF,__cG,__cB,__cK,__cM,__cT,__cU,__cH,__cQ=__catlog_rt();"
 
 local KEYWORDS = {}
 for w in ("and break do else elseif end false for function if in local nil not or repeat return then true until while"):gmatch("%a+") do
@@ -165,6 +168,13 @@ local PRI = {
 	["*"] = { 7, 7 }, ["/"] = { 7, 7 }, ["//"] = { 7, 7 }, ["%"] = { 7, 7 }, ["^"] = { 10, 9 },
 }
 local UNARY = 8
+-- the same with the bitwise operators of Lua 5.3, which Luau lacks
+local PRI53 = {
+	["|"] = { 4, 4, "bor" }, ["~"] = { 5, 5, "bxor" }, ["&"] = { 6, 6, "band" }, ["<<"] = { 7, 7, "lshift" }, [">>"] = { 7, 7, "rshift" },
+	[".."] = { 9, 8 }, ["+"] = { 10, 10 }, ["-"] = { 10, 10 },
+	["*"] = { 11, 11 }, ["/"] = { 11, 11 }, ["//"] = { 11, 11 }, ["%"] = { 11, 11 }, ["^"] = { 14, 13 },
+}
+for _, op in { "or", "and", "<", ">", "<=", ">=", "~=", "==" } do PRI53[op] = PRI[op] end
 local COMPARE = { ["=="] = "__cE(", ["~="] = "__cNE(", ["<"] = "__cLT(", ["<="] = "__cLE(", [">"] = "__cGT(", [">="] = "__cGE(" }
 local COMPOUND = { ["+="] = true, ["-="] = true, ["*="] = true, ["/="] = true, ["//="] = true, ["%="] = true, ["^="] = true, ["..="] = true }
 local STRING_METHOD = {}
@@ -179,7 +189,7 @@ function M.isDense(src, ntokens)
 	return ntokens > 1500 and ntokens / (lines + 1) > 30
 end
 
-function M.rewrite(src, fast)
+function M.rewrite(src, fast, lua53, deep)
 	local kind, text, starts, stops, n = lex(src)
 	local light = M.isDense(src, n)
 	local full = not light
@@ -213,6 +223,51 @@ function M.rewrite(src, fast)
 	-- statement separator that never produces `;;` nor glues to a following `(`
 	local function statementAfter(i, s)
 		after(i, " " .. s .. (kind[i + 1] == ";" and "" or ";"))
+	end
+
+	local PRI, UNARY = PRI, UNARY
+	if lua53 then -- translate only, no hooks
+		PRI, UNARY, full = PRI53, 12, false
+		before, after = function() end, function() end
+		statementAfter = before
+	end
+	local function around(s, m, name) -- `a op b` becomes `bit32.name(a, b)`
+		pre[s] = "bit32." .. name .. "(" .. (pre[s] or "")
+		post[p - 1] = (post[p - 1] or "") .. ")"
+		if m then rep[m] = "," end
+	end
+
+	-- scopes, tracked only for `deep`: which outer locals does each function use?
+	local fn = { up = {}, has = {} } -- the chunk itself
+	local scope, method = nil, false
+	local function open()
+		if deep then scope = { parent = scope, fn = fn } end
+	end
+	local function close()
+		if deep then scope = scope.parent end
+	end
+	local function declare(name)
+		if deep and scope then scope["$" .. name] = true end
+	end
+	local function refer(name)
+		if not deep then return end
+		local at = scope
+		while at and not at["$" .. name] do at = at.parent end
+		if not at then return end
+		local f = fn
+		while f and f ~= at.fn do
+			if not f.has[name] then
+				f.has[name] = true
+				f.up[#f.up + 1] = name
+			end
+			f = f.outer
+		end
+	end
+	local function upvalues(up)
+		if #up == 0 or #up > 60 then return ",nil,nil)" end
+		local set = {}
+		for k, name in up do set[k] = "if __i==" .. k .. " then " .. name .. "=__v end" end
+		return ",function() return " .. #up .. "," .. table.concat(up, ",") .. " end,function(__i,__v) " .. table.concat(set, " ") .. " end)"
 	end
 
 	local block, expr, body, typ
@@ -333,13 +388,26 @@ function M.rewrite(src, fast)
 		if full then
 			after(p - 1, " __cB(" .. id .. ");")
 		end
+		if deep then
+			after(p - 1, " if __cH() then return __cQ(" .. table.concat(names, ",") .. ") end;")
+			fn = { up = {}, has = {}, outer = fn }
+			open()
+			if method then declare("self") end
+			method = false
+			for _, name in names do declare(name) end
+		end
 		block()
-		return id .. ',"' .. table.concat(names, ","), expect("end")
+		local up = fn.up
+		if deep then
+			close()
+			fn = fn.outer
+		end
+		return id .. ',"' .. table.concat(names, ","), expect("end"), up
 	end
 
 	-- a trailing `[key]` is returned unapplied: only the caller knows if it is assigned to
 	local function applyIndex(ix)
-		if ix then
+		if ix and not lua53 then
 			before(ix[1], "__cK(")
 			rep[ix[2]] = ","
 			rep[ix[3]] = ")"
@@ -351,7 +419,7 @@ function M.rewrite(src, fast)
 			expr(0)
 			expect(")")
 		else
-			expect("name")
+			refer(text[expect("name")])
 		end
 		while true do
 			local k = kind[p]
@@ -378,7 +446,7 @@ function M.rewrite(src, fast)
 				local name = expect("name")
 				local open = p
 				args()
-				if STRING_METHOD[text[name]] and kind[open] == "(" and not (fast and light) then
+				if STRING_METHOD[text[name]] and kind[open] == "(" and not (fast and light) and not lua53 then
 					before(first, "__cM(")
 					rep[colon], rep[name] = "", ',"' .. text[name] .. '"'
 					rep[open] = open + 1 == p - 1 and "" or ","
@@ -424,10 +492,14 @@ function M.rewrite(src, fast)
 				expect("name")
 			end
 			expect("function")
-			local names, e = funcbody()
+			local names, e, up = funcbody()
 			if full then
 				before(s, "__cG(")
 				after(e, "," .. names .. '")')
+			end
+			if deep then
+				before(s, "__cU(")
+				after(e, upvalues(up))
 			end
 		elseif k == "if" then
 			p += 1
@@ -466,6 +538,12 @@ function M.rewrite(src, fast)
 		elseif kind[p] == "-" or kind[p] == "#" then
 			p += 1
 			expr(UNARY)
+		elseif lua53 and kind[p] == "~" then
+			local o = p
+			p += 1
+			expr(UNARY)
+			rep[o] = ""
+			around(o, nil, "bnot")
 		else
 			native = simple()
 		end
@@ -476,15 +554,24 @@ function M.rewrite(src, fast)
 		end
 		while true do
 			local op = kind[p]
+			local shift = lua53 and (op == "<" or op == ">") and kind[p + 1] == op and starts[p + 1] == starts[p] + 1
+			if shift then op ..= op end
 			local pri = PRI[op]
 			if not pri or pri[1] <= limit then
 				return native
 			end
 			local m = p
 			p += 1
+			if shift then
+				rep[p] = ""
+				p += 1
+			end
 			local rs = p
 			local rnative = expr(pri[2])
-			if op == "and" or op == "or" then
+			if pri[3] then
+				around(s, m, pri[3])
+				native = false
+			elseif op == "and" or op == "or" then
 				if not native then
 					before(s, "__cV(")
 					after(m - 1, ")")
@@ -495,7 +582,7 @@ function M.rewrite(src, fast)
 					native = true
 				else
 					before(s, COMPARE[op])
-					rep[m] = ","
+					if not lua53 then rep[m] = "," end
 					after(p - 1, ")")
 					native = false
 				end
@@ -537,6 +624,14 @@ function M.rewrite(src, fast)
 			if full then
 				statementAfter(e, "__cX(" .. id .. ")")
 			end
+		elseif k == "while" and (kind[p + 1] == "true" or kind[p + 1] == "number") and kind[p + 2] == "do" and kind[p + 3] == "end" and not lua53 then
+			for q = p, p + 3 do rep[q] = "" end
+			statementAfter(p + 3, "__cT()")
+			p += 4
+		elseif k == "repeat" and kind[p + 1] == "until" and (kind[p + 2] == "false" or kind[p + 2] == "nil") and not lua53 then
+			for q = p, p + 2 do rep[q] = "" end
+			statementAfter(p + 2, "__cT()")
+			p += 3
 		elseif k == "while" then
 			p += 1
 			local s = p
@@ -550,9 +645,10 @@ function M.rewrite(src, fast)
 		elseif k == "repeat" then
 			after(p, " __cL();")
 			p += 1
-			block()
+			block(true)
 			expect("until")
 			condition()
+			close()
 		elseif k == "do" then
 			p += 1
 			block()
@@ -560,7 +656,7 @@ function M.rewrite(src, fast)
 		elseif k == "for" then
 			local f = p
 			p += 1
-			expect("name")
+			local loop = { text[expect("name")] }
 			annotation()
 			if accept("=") then
 				repeat
@@ -576,11 +672,14 @@ function M.rewrite(src, fast)
 				else
 					expect("do")
 				end
+				open()
+				for _, name in loop do declare(name) end
 				block()
+				close()
 				expect("end")
 			else
 				while accept(",") do
-					expect("name")
+					loop[#loop + 1] = text[expect("name")]
 					annotation()
 				end
 				expect("in")
@@ -588,7 +687,10 @@ function M.rewrite(src, fast)
 					expr(0)
 				until not accept(",")
 				expect("do")
+				open()
+				for _, name in loop do declare(name) end
 				block()
+				close()
 				local e = expect("end")
 				if full then
 					ids += 1
@@ -607,14 +709,17 @@ function M.rewrite(src, fast)
 			expect("function")
 			local name = text[expect("name")]
 			local access = name
+			refer(name)
 			while kind[p] == "." or kind[p] == ":" do
 				local sep = text[p]
+				method = sep == ":"
 				p += 1
 				local part = text[expect("name")]
 				name ..= sep .. part
 				access ..= "." .. part
 			end
-			local names, e = funcbody()
+			local names, e, up = funcbody()
+			if deep then statementAfter(e, "__cU(" .. access .. upvalues(up)) end
 			if full then
 				statementAfter(e, "__cF(" .. access .. ',"' .. name .. '",' .. names .. '")')
 			end
@@ -622,13 +727,16 @@ function M.rewrite(src, fast)
 			p += 1
 			if accept("function") then
 				local name = text[expect("name")]
-				local names, e = funcbody()
+				declare(name)
+				local names, e, up = funcbody()
+				if deep then statementAfter(e, "__cU(" .. name .. upvalues(up)) end
 				if full then
 					statementAfter(e, "__cF(" .. name .. ',"' .. name .. '",' .. names .. '")')
 				end
 			else
+				local new = {}
 				repeat
-					expect("name")
+					new[#new + 1] = text[expect("name")]
 					if accept("<") then
 						expect("name")
 						expect(">")
@@ -640,6 +748,7 @@ function M.rewrite(src, fast)
 						expr(0)
 					until not accept(",")
 				end
+				for _, name in new do declare(name) end
 			end
 		elseif k == "return" then
 			p += 1
@@ -693,7 +802,8 @@ function M.rewrite(src, fast)
 		return false
 	end
 
-	function block()
+	function block(keep) -- `keep` leaves the scope open for the condition of `repeat`
+		open()
 		while not BLOCK_END[kind[p]] do
 			local last = statement()
 			accept(";")
@@ -701,6 +811,7 @@ function M.rewrite(src, fast)
 				break
 			end
 		end
+		if not keep then close() end
 	end
 
 	block()

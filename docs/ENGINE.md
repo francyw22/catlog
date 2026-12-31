@@ -1,7 +1,8 @@
 # Catlog engine
 
-`engine/` is the environment logger behind `.l`. It replaces the single-path
-tracer in `main.luau`, which now only runs when the new engine recovers nothing.
+`engine/` is the environment logger behind `.l`. It runs first on every script,
+whatever obfuscated it; the static unpackers only answer when it recovers
+nothing. The old tracer in the top-level `main.luau` is no longer run by anything.
 
     lune run engine/main.luau input.lua output.lua   # needs core/io/apidump.json in the cwd
 
@@ -10,6 +11,7 @@ tracer in `main.luau`, which now only runs when the new engine recovers nothing.
 | `rewrite.luau` | Luau parser; puts hooks around comparisons, conditions and loops, keeping line numbers |
 | `world.luau` | sandboxed Roblox and executor environment built on symbolic values |
 | `explore.luau` | replays the script with each decision reversed, merges the runs into `if`/`else`, renders code |
+| `simulate.luau` | living behaviour of objects the script made: events, tweens, joints, rays, curves, clamps |
 | `api.luau` | Roblox reflection data |
 | `main.luau` | command line, HTTP broker client, dump layout |
 
@@ -25,11 +27,53 @@ tracer in `main.luau`, which now only runs when the new engine recovers nothing.
    global is run the same way with symbolic arguments.
 5. Repeated events are folded into loops.
 
+A lookup such as `games[game.PlaceId]` or `commands[message]` asks one question
+per key, so every game and command in the table is dumped. A table whose values
+are all the same (`{ [id] = true }`) is shown whole in a single condition.
+
+## Environment checks
+
+HoneyLUA and Orvyn mix the results of real Roblox behaviour into their
+decryption key, so a wrong answer yields garbage instead of an error.
+`world.luau` therefore gives exact results for objects the script created
+itself (clones, attributes, tags, `Resize`, bounding boxes, locked parents,
+read-only properties, defaults), for `CFrame`, `TweenService:GetValue`,
+`DateTime`, `Font`, `Content`, `SharedTable`, translators and curve keys, and
+hides its own frames from `debug.info`. `Vector3` acts as a native vector:
+equal values are the same table key.
+
+The Eunc v5 benchmark scores 1074 of 1076 with strict values, which is what VM or
+minified code gets. The two misses: `GetPlayers` stays symbolic on purpose so
+player loops are still dumped, and one enum differs in the API dump.
+
+When a new protector exits silently, look for the check it failed and make that
+behaviour exact; do not special-case the protector.
+
 ## What a dump contains
 
 Code first, then functions that are defined but never called, readable stages
 in full, and decrypted strings that did not appear in the code. The header
 lists urls, missing globals and how many paths were left unexplored.
+
+## Tested protectors
+
+HoneyLUA, Orvyn, Ink, euzo, Prometheus (all presets, old and current), every
+Hercules module, Lua 5.1 bytecode VMs (FiOne, the IronBrew model) and the
+usual loaders: xor, base64, hex, buffers, byte tables, `setfenv`, coroutines.
+
+- Empty endless loops, used to freeze a tampered script, are skipped.
+- Stages written with Lua 5.3 bitwise operators are translated to `bit32`.
+
+## Reaching code that hides
+
+- **Shared state.** A Heartbeat loop that waits for a button to set a flag is
+  called again after every other callback has run (`exploreStates`).
+- **Failure paths.** `pcall`/`xpcall` around a remote, download, file or
+  `require` can fail, so the code for that case is explored too.
+- **Own closures.** When a script hooks or inspects its own functions it is
+  rewritten in `deep` mode, which knows the upvalues of every function.
+- **VM callbacks.** `function(...)` gets several named arguments; the unused
+  ones are folded back into `...`.
 
 ## Limits
 
@@ -40,3 +84,4 @@ lists urls, missing globals and how many paths were left unexplored.
   returns it. The engine does not get past key checks done on a server.
 - `CATMIO_ENGINE_TIMEOUT` bounds exploration. A heavy VM that is too slow is
   rerun with its opcode dispatch left native.
+- Luraph is not supported: its VM uses up the time budget before reaching the script.

@@ -1,10 +1,9 @@
-"""CatLog job runner: the Aspect engine, validated argv, throwaway workdirs.
+"""CatLog job runner: the engine, validated argv, throwaway workdirs.
 
 No shell, no user-built command, and no user-controlled filesystem path.
 
-The engine is Aspect (`catlog/4sp3ct.luau`, the environment logger leaked by
-@feariosz0 and fixed by neosnappp): it runs the input once inside a mocked
-Roblox/executor environment and writes observed behaviour as readable Luau.
+The engine is `engine/main.luau`: it runs the input many times inside a mocked
+Roblox/executor environment, one per path, and writes them as readable Luau.
 It is executed with Lune, directly (never through a shell), inside a private
 directory that is deleted before this function returns.
 """
@@ -24,7 +23,7 @@ import logging
 
 from catlog.output import is_engine_dump, payload_has_code
 from catlog.safe_io import read_regular
-from catlog.engines import detect
+from catlog.engines import specialist
 from catlog.process_policy import child_environment, validate_engine_args
 
 LOG = logging.getLogger("catlog.runner")
@@ -36,7 +35,6 @@ ROOT = HERE.parent
 
 
 ENGINE = ROOT / "engine" / "main.luau"
-LEGACY_ENGINE = ROOT / "main.luau"  # single-path tracer, only used when ENGINE recovers nothing
 APIDUMP = ROOT / "core" / "io" / "apidump.json"
 LUNE = ROOT / "lune"
 
@@ -160,27 +158,14 @@ _DIAGNOSTICS = ("core/misc/CRASH.txt", "core/misc/debug_load_err.txt")
 
 
 def _engine_cmd(input_name: str, output_path: Path, timeout: int, runtime_bin=None, extra_args=(),
-                workdir: Path | None = None, legacy: bool = False) -> list[str]:
+                workdir: Path | None = None) -> list[str]:
     """argv for one job. The input name is one we chose, never the upload's."""
     runtime = Path(runtime_bin) if runtime_bin else _lune_bin()
     if not runtime.is_file():
         raise EngineMissing(f"Lune is not installed at {_lune_bin()}")
-    engine = LEGACY_ENGINE if legacy else ENGINE
-    if not engine.is_file() or not APIDUMP.is_file():
+    if not ENGINE.is_file() or not APIDUMP.is_file():
         raise EngineMissing("the engine is missing from this checkout")
-    if legacy and workdir is not None:
-        # apply the audited engine hotfix inside the throwaway workdir; when
-        # the committed engine already matches, engine_path is a no-op
-        try:
-            from catlog.engine_patch import engine_path
-            engine = engine_path(ROOT, workdir)
-            if engine == LEGACY_ENGINE:
-                LOG.info("[CATLOG-ENGINE] stock engine in use (patch module skipped)")
-        except Exception:
-            LOG.warning("[CATLOG-ENGINE] engine patch failed; running stock engine",
-                        exc_info=True)
-            engine = LEGACY_ENGINE
-    return [str(runtime), "run", str(engine),
+    return [str(runtime), "run", str(ENGINE),
             input_name, str(output_path), *validate_engine_args(extra_args)]
 
 
@@ -201,7 +186,7 @@ def _read_recovered(workdir: Path, max_bytes: int) -> list[tuple[str, bytes]]:
 async def _run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
                   engine: str | None = None, runtime_bin=None, lute_bin=None,
-                  stellar_post=None, extra_args=(), legacy=False) -> JobResult:
+                  stellar_post=None, extra_args=()) -> JobResult:
     """Run the engine on ``source`` inside a throwaway directory.
 
     The directory is removed **before** this function returns. That matters:
@@ -217,8 +202,7 @@ async def _run_job(source: bytes, *, timeout: int = 180,
     """
     import time
 
-    detected = detect(source.decode('utf-8', 'replace'))
-    engine = detected if engine != 'generic' and detected in {'orvyn', 'volt', 'generic'} else (engine or detected)
+    engine = engine or 'envlog'
     if engine not in {'envlog', 'prom', 'orvyn', 'volt', 'generic'}:
         return JobResult(False, 'unknown engine', None, '', [], 0.0)
     if engine != 'envlog':
@@ -238,10 +222,10 @@ async def _run_job(source: bytes, *, timeout: int = 180,
         input_path = workdir / safe_name
         input_path.write_bytes(source)
         output_path = workdir / JOB_OUTPUT
-        cmd = (_engine_cmd(safe_name, output_path, timeout, workdir=workdir, legacy=legacy)
+        cmd = (_engine_cmd(safe_name, output_path, timeout, workdir=workdir)
                if runtime_bin is None and not extra_args
                else _engine_cmd(safe_name, output_path, timeout, runtime_bin, extra_args,
-                                workdir=workdir, legacy=legacy))
+                                workdir=workdir))
 
 
 
@@ -704,19 +688,47 @@ def _literals(data: bytes | None) -> int:
     return len({text for text in _LITERAL.findall(code) if len(text) > 1})
 
 
+async def _follow_loader(source: bytes, audited: JobResult | None, *, timeout: int,
+                         max_output: int, started: float) -> JobResult | None:
+    """Readable source behind a plain public loader; downloads only, never executes."""
+    import json
+    import time
+    from catlog.public_chain import resolve
+    public_url = ''
+    if audited is not None:
+        try:
+            audit = json.loads(dict(audited.recovered).get('recovery_audit.json', b'{}'))
+            public_url = audit.get('public_loader_url', '')
+        except (ValueError, TypeError):
+            pass
+    chain = await resolve(source, timeout=timeout, max_output=max_output,
+                          http_enabled=child_environment(timeout)['CATLOG_HTTP'] == 'on',
+                          public_url=public_url, fallback=audited.output if audited else None)
+    if chain is None:
+        return None
+    report = json.dumps(chain.metadata, sort_keys=True).encode()
+    extras = [('recovery_audit.json', report)] if len(report) + len(chain.output or b'') <= max_output else []
+    room = max_output - len(chain.output or b'') - sum(len(b) for _, b in extras)
+    for name, blob in getattr(chain, 'extras', []):
+        if room >= len(blob):
+            extras.append((name, blob))
+            room -= len(blob)
+    return JobResult(chain.ok, chain.status, chain.output, 'catlog_result.lua' if chain.output else '',
+                     extras, time.monotonic() - started)
+
+
 async def run_job(source: bytes, *, timeout: int = 180,
                   max_output: int = 8 * 1024 * 1024, name: str = "input.lua",
                   engine: str | None = None, runtime_bin=None, lute_bin=None,
                   stellar_post=None, extra_args=()) -> JobResult:
-    """Use audited exact specimens first, then retain the existing backends.
+    """Dump a script with the engine in ``engine/``; it always goes first.
 
-    Audited payload reconstruction is not wrapper-error equivalence. Unknown
-    inputs keep their real partial status. Explicit generic mode never executes
-    Lua. Captured audited stages can replace a weaker observed trace.
+    The static backends only answer when the engine recovered nothing, or when
+    one is asked for by name. The old tracer in ``main.luau`` is never run.
+    Explicit generic mode never executes Lua.
     """
     import time
     started = time.monotonic()
-    unfinished_chain = None
     if not isinstance(source, bytes) or not 0 < len(source) <= 4 * 1024 * 1024:
         return JobResult(False, 'input exceeds the configured size limit or is empty', None, '', [], 0.0)
     if (isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 1800
@@ -724,8 +736,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
             or not 1 <= max_output <= 64 * 1024 * 1024):
         return JobResult(False, 'invalid job resource budget', None, '', [], 0.0)
     # our own .obf layers: exact static unpack, nothing executed. This is the
-    # byte-exact recovery of record for catmio-obf loaders; the tracer still
-    # sees them through detect() when this hook does not authenticate
+    # byte-exact original source, so there is nothing left to trace.
     if engine in (None, 'envlog'):
         from catlog.obfuscator import looks_like_catmio_obf, unpack
         if 0 < len(source) <= 2 * 1024 * 1024 and looks_like_catmio_obf(source):
@@ -747,85 +758,41 @@ async def run_job(source: bytes, *, timeout: int = 180,
                                  payload, 'catlog_result.lua',
                                  [('recovery_audit.json', meta)] if len(meta) <= max_output - len(payload) else [],
                                  time.monotonic() - started)
-    if engine in (None, 'envlog', 'generic'):
-        audited = await asyncio.to_thread(_audited_result, source, max_output=max_output, started=started)
-        if audited is not None and audited.ok:
-            return audited
-        if engine != 'generic':
-            import json
-            from catlog.public_chain import resolve
-            public_url = ''
-            if audited is not None:
-                try:
-                    audit = json.loads(dict(audited.recovered).get('recovery_audit.json', b'{}'))
-                    public_url = audit.get('public_loader_url', '')
-                except (ValueError, TypeError):
-                    pass
 
-            chain = await resolve(source, timeout=max(0, timeout-(time.monotonic()-started)),
-                                  max_output=max_output,
-                                  http_enabled=child_environment(timeout)['CATLOG_HTTP']=='on',
-                                  public_url=public_url, fallback=audited.output if audited else None)
-            if chain is not None:
-                report = json.dumps(chain.metadata, sort_keys=True).encode()
-                extras = [('recovery_audit.json', report)] if len(report)+len(chain.output or b'') <= max_output else []
+    def left() -> int:
+        return int(timeout - (time.monotonic() - started))
 
+    # a backend somebody asked for by name (`.prom`, `router.py --volt`)
+    asked = None
+    if engine not in (None, 'envlog'):
+        asked = await _run_job(source, timeout=timeout, max_output=max_output, name=name, engine=engine)
+        if engine == 'generic' or left() < 3:
+            return asked
 
-                room = max_output - len(chain.output or b'') - sum(len(b) for _, b in extras)
-                for name, blob in getattr(chain, 'extras', []):
-                    if room >= len(blob):
-                        extras.append((name, blob))
-                        room -= len(blob)
-                unfinished_chain = JobResult(chain.ok, chain.status, chain.output,
-                                 'catlog_result.lua' if chain.output else '', extras, time.monotonic()-started)
-                if chain.ok:
-                    return unfinished_chain
-        if audited is not None:
-            return audited
-    selected = detect(source.decode('utf-8', 'replace'))
-    if engine == 'generic': selected = 'generic'
-    elif selected not in {'orvyn', 'volt', 'generic'}: selected = engine or selected
-    remaining = timeout - (time.monotonic() - started)
-    if remaining <= 0:
-        return JobResult(False, 'execution time limit reached during static recovery', None, '', [], time.monotonic()-started)
-    result = await _run_job(source, timeout=max(1, int(remaining)), max_output=max_output, name=name,
-                            engine=engine, runtime_bin=runtime_bin, lute_bin=lute_bin,
+    # every script goes through engine/main.luau, whatever obfuscated it
+    result = await _run_job(source, timeout=max(1, left()), max_output=max_output, name=name,
+                            engine='envlog', runtime_bin=runtime_bin, lute_bin=lute_bin,
                             stellar_post=stellar_post, extra_args=extra_args)
+    if asked is not None and asked.output and _literals(result.output) <= 1.25 * _literals(asked.output):
+        return asked
+    if result.output or result.status == 'script compilation failed':
+        return result
 
-
-    if selected == 'prom' and timeout - (time.monotonic() - started) >= 3:
-        # the static unpacker gives cleaner source when it succeeds, but it
-        # silently loses code on stronger presets: keep whichever shows more
-        traced = await _run_job(source, timeout=max(1, int(timeout - (time.monotonic() - started))),
-                                max_output=max_output, name=name, engine='envlog', runtime_bin=runtime_bin,
-                                lute_bin=lute_bin, stellar_post=stellar_post)
-        if traced.output and (not result.output or _literals(traced.output) > 1.25 * _literals(result.output)):
-            result = traced
-    if (selected == 'envlog' and not result.output and result.status != 'script compilation failed'
-            and timeout - (time.monotonic() - started) >= 3):
-        legacy = await _run_job(source, timeout=max(1, int(timeout - (time.monotonic() - started))),
-                                max_output=max_output, name=name, engine=engine, runtime_bin=runtime_bin,
-                                lute_bin=lute_bin, stellar_post=stellar_post, extra_args=extra_args, legacy=True)
-        if legacy.output:
-            result = legacy
-    if selected == 'envlog' and not result.output and unfinished_chain is not None:
-        return unfinished_chain
-
-    if selected == 'envlog':
-        for stage_name, blob in result.recovered:
-            if not re.fullmatch(r'stage_[0-9]{3}\.lua', stage_name):
-                continue
-            audited = await asyncio.to_thread(_audited_result, blob, max_output=max_output,
-                                               started=started, captured_stage=stage_name)
-            if audited is not None and audited.output and (
-                    audited.ok
-                    or not result.output
-
-
-                    or ((audited.metadata or {}).get('exact_specimen_match')
-                        and len(audited.output) > len(result.output or b''))):
-                return audited
-
+    # the engine recovered nothing: static recoveries, which never run the script
+    audited = await asyncio.to_thread(_audited_result, source, max_output=max_output, started=started)
+    if audited is not None and audited.ok:
+        return audited
+    if left() >= 2:
+        chain = await _follow_loader(source, audited, timeout=left(), max_output=max_output, started=started)
+        if chain is not None:
+            return chain
+    if audited is not None:
+        return audited
+    special = specialist(source.decode('utf-8', 'replace'))
+    if special and special != engine and left() >= 2:
+        unpacked = await _run_backend(source, engine=special, timeout=left(), max_output=max_output)
+        if unpacked.output:
+            return unpacked
 
     budget = timeout - (time.monotonic() - started)
 
@@ -837,8 +804,7 @@ async def run_job(source: bytes, *, timeout: int = 180,
         re.search(re.escape(_bs) + rb"[0-9xu]", source)
         or re.search(rb"(?:loadstring|load)[ ]*[(]", source)
         or re.search(rb"[A-Za-z0-9+/=_-]{64,}", source))
-    if (selected == 'envlog' and not result.ok and not result.output and budget >= 2
-            and candidates_likely and result.status != 'script compilation failed'):
+    if budget >= 2 and candidates_likely:
         rescue = await _run_backend(source, engine='generic', timeout=min(10, int(budget)),
                                     max_output=max_output)
         try:

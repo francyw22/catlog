@@ -66,14 +66,6 @@ class Recovery:
         return self.metadata['program_reconstructed']
 
 
-def known_input(source: bytes) -> bool:
-    """Cheap gate only; recover_exact still authenticates the installed output."""
-    if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE:
-        return False
-    digest = hashlib.sha256(source).hexdigest()
-    return any(digest in p.inputs for p in PROFILES)
-
-
 def recover_exact(source: bytes, *, max_output=8 * 1024 * 1024) -> Recovery | None:
     """Return an authenticated audited result only for an exact byte match."""
     if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE:
@@ -159,21 +151,3 @@ def recover_source(source: bytes, *, max_output=8 * 1024 * 1024) -> Recovery | N
             'live_roblox_verified': False, 'literal_loader_depth': depth,
             'scope': 'literal loader input; no source VM devirtualized',
         })
-
-
-def can_recover_without_runtime(source: bytes) -> bool:
-    """Preflight gate only; the runner still validates every byte and limit."""
-    if known_input(source):
-        return True
-    if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE:
-        return False
-    stripped = source.lstrip(b'\xef\xbb\xbf \t\r\n')
-    if not stripped.startswith((b'loadstring', b'load(', b'load ', b'return', b'assert')):
-        return False
-    try:
-        from catlog.generic.lexer import tokenize
-        from catlog.static_loaders import http_loader, literal_loader
-        tokens = tokenize(source.decode('utf-8-sig'))
-        return http_loader(tokens) is not None or literal_loader(tokens) is not None
-    except (ValueError, UnicodeError, RecursionError):
-        return False

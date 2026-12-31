@@ -71,19 +71,6 @@ def _pasted_loader_url(source):
     return match.group(1).decode('ascii')
 
 
-def request_url(source):
-    """Inspect a bounded whole-chunk loader without performing any request."""
-    if not isinstance(source, bytes) or not 0 < len(source) <= MAX_INPUT:
-        return None
-    if not source.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(
-            (b'loadstring', b'load(', b'load ', b'return', b'assert')):
-        return None
-    try:
-        return _unwrap(source)[1]
-    except (ValueError, UnicodeError, RecursionError):
-        return None
-
-
 def _source_candidate(raw):
     if not raw or b'\x00' in raw or script_body_error(raw):
         return False

@@ -1,8 +1,7 @@
-"""Unified entry point: detects which engine a script needs and runs it.
+"""Unified entry point: runs the engine on a script.
 
-Two engines live in this repo:
-  - envlog    lune + main.luau, the Luau environment logger / dumper
-  - prom      node + v1sexy/main.js, the Prometheus deobfuscator
+  - envlog    lune + engine/main.luau, used for every script by default
+  - prom      node + v1sexy/main.js, the Prometheus deobfuscator (--prom)
 """
 import os
 import logging
@@ -17,7 +16,6 @@ import time
 
 from catlog import binpath, lune_setup
 from catlog.output import payload_has_code
-from catlog.engines import detect as detect_engine
 from catlog.process_policy import child_environment, validate_engine_args
 
 LOG = logging.getLogger("catlog.router")
@@ -58,17 +56,6 @@ def _reason(log: str) -> str:
     lines = [l.strip() for l in log.splitlines()
              if l.strip() and not NOISE_RE.match(l)]
     return lines[-1][:300] if lines else "unknown error"
-
- 
- 
-PROM_WRAPPER = re.compile(r"return\s*\(\s*function\s*\(\s*\.\.\.\s*\)", re.I)
-PROM_STRTABLE = re.compile(r"local\s+\w+\s*=\s*\{\s*[\"'`\\]", re.I)
-PROM_REVERSE = re.compile(r"for\s+\w+\s*,\s*\w+\s+in\s+ipairs\s*\(\s*\{\s*\{", re.I)
-PROM_WATERMARK = re.compile(r"_WATERMARK\s*=", re.I)
-
-
-def detect(src: str) -> str:
-    return detect_engine(src)
 
 
 def _kill_tree(pid: int):
@@ -135,23 +122,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     raw_source = read_regular(in_path, 4 * 1024 * 1024)
     if not raw_source:
         return False, 'input exceeds the configured size limit or is not a regular source file', 0.0, engine or 'envlog'
-    static_only = False
-    if engine in (None, 'envlog', 'generic'):
-        from catlog.recovery import recover_source, can_recover_without_runtime
-        try:
-            audited = recover_source(raw_source)
-        except (ValueError, OSError):
-            return False, 'audited recovery unavailable', 0.0, engine or 'envlog'
-        static_only = can_recover_without_runtime(raw_source)
-        from catlog.public_chain import request_url
-        refresh = bool(engine != 'generic' and child_environment(timeout).get('CATLOG_HTTP') == 'on'
-                       and (request_url(raw_source) or (audited and audited.metadata.get('public_loader_url'))))
-        if audited is not None and not refresh:
-            out_path.write_bytes(audited.output)
-            return audited.ok, None if audited.ok else audited.status, 0.0, engine or 'envlog'
-    src = raw_source.decode('utf-8', errors='ignore')
-    detected = detect(src)
-    engine = detected if engine != 'generic' and detected in {'orvyn', 'volt', 'generic'} else (engine or detected)
+    engine = engine or 'envlog'
 
     started = time.perf_counter()
     try:
@@ -163,7 +134,7 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
     if engine not in {'envlog', 'prom', 'orvyn', 'volt', 'generic'}:
         return False, 'unknown engine', 0.0, engine
     lune_path = pathlib.Path(LUNE)
-    if engine == 'envlog' and not static_only:
+    if engine == 'envlog':
         lune_path = pathlib.Path(LUNE)
          
          
@@ -205,6 +176,9 @@ def run(in_path: pathlib.Path, out_path: pathlib.Path, engine=None,
             try:
                 report = json.loads(marker)
                 status = report['status']
+                # a static unpacker answered because the engine recovered nothing
+                if engine == 'envlog' and status.startswith(('finished: orvyn', 'finished: volt', 'Voltfuscator partial:')):
+                    engine = 'orvyn' if 'orvyn' in status else 'volt'
                  
                  
                 return bool(report['ok']), None if report['ok'] else status, float(report['seconds']), engine

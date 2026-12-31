@@ -44,8 +44,6 @@ from catlog.file_policy import protected_name, protected_url  # noqa: E402
 from catlog import daylimit
 from bot.timing import DeliveryTimer
 from catlog.delivery import prepare_delivery  # noqa: E402
-from catlog.recovery import known_input, can_recover_without_runtime  # noqa: E402
-from catlog.engines import detect as select_engine  # noqa: E402
 
 from urllib.parse import urlsplit  # noqa: E402
 
@@ -400,14 +398,12 @@ def register(b: CatLogBot) -> None:
                 source = main_entry.text.encode("utf-8", "surrogateescape")
                 source_name = main_entry.name
 
-            selected_engine = select_engine(source.decode('utf-8', 'replace'))
-            if selected_engine == 'envlog' and not (known_input(source) or can_recover_without_runtime(source)):
-                problem = engine_problem()
-                if problem:
-                    payload = prepare_delivery(None, problem, ok=False)
-                    await send_result(_result_files(payload))
-                    delivered = True
-                    return
+            problem = engine_problem()
+            if problem:
+                payload = prepare_delivery(None, problem, ok=False)
+                await send_result(_result_files(payload))
+                delivered = True
+                return
             b.busy.add(ctx.author.id)
             try:
                 async with b.sem:
@@ -415,8 +411,7 @@ def register(b: CatLogBot) -> None:
                      
                     result = await run_job(source, timeout=b.cfg.job_timeout,
                                           max_output=b.cfg.max_output_bytes,
-                                          name=source_name if "." in source_name else "input.lua",
-                                          engine=selected_engine)
+                                          name=source_name if "." in source_name else "input.lua")
                      
                      
                     payload = await asyncio.to_thread(_delivery_payload, result)

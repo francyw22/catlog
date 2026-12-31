@@ -48,7 +48,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 guest() { proot-distro login "$DISTRO" -- "$@"; }
 
-[ -f "$REPO_ROOT/main.luau" ] || die "run this from the repo root: sh scripts/install_mobile.sh"
+[ -f "$REPO_ROOT/engine/main.luau" ] || die "run this from the repo root: sh scripts/install_mobile.sh"
 command -v pkg >/dev/null 2>&1 || die "this script is for Termux (Android); it found no pkg."
 
 say "[1/7] Termux packages"
@@ -138,7 +138,7 @@ cd /opt/crock/catlog
 export LUNE_BIN=/opt/crock-bin/lune
 printf 'local m = 11\nlocal function twice(n) return n * m end\nassert(twice(4) == 44)\nprint("catlog_mobile_probe")\n' > /tmp/probe.lua
 # Inspect the engine log too: a coroutine failure may still return exit 0.
-/opt/crock-bin/lune run main.luau /tmp/probe.lua /tmp/probe_out.lua > /tmp/probe_engine.log 2>&1
+/opt/crock-bin/lune run engine/main.luau /tmp/probe.lua /tmp/probe_out.lua > /tmp/probe_engine.log 2>&1
 if grep -Eq 'COROUTINE ERROR|run status: script compilation failed|failed check error output' /tmp/probe_engine.log; then
     cat /tmp/probe_engine.log >&2
     echo "self-test failed: the engine reported an error" >&2
